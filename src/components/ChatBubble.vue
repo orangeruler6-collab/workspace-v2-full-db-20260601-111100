@@ -1,5 +1,26 @@
 <template>
   <div ref="chatRootRef" class="usagi-chat" :class="[petMoodClass, { dragging: dragState.dragging }]" :style="chatPositionStyle">
+    <aside v-if="!open && currentReminder" class="team-reminder-card" :class="`kind-${currentReminder.kind}`" role="status">
+      <button class="team-reminder-close" type="button" aria-label="知道了" title="知道啦" @click.stop="dismissReminder(currentReminder)">×</button>
+      <div class="team-reminder-kicker">
+        <span>{{ reminderKindMeta.icon }}</span>
+        <b>{{ reminderKindMeta.label }}</b>
+        <em v-if="unreadReminders.length > 1">还有 {{ unreadReminders.length - 1 }} 条</em>
+      </div>
+      <strong>{{ currentReminder.title }}</strong>
+      <p v-if="currentReminder.content">{{ currentReminder.content }}</p>
+      <div class="team-reminder-actions">
+        <button v-if="currentReminder.link" type="button" class="team-reminder-primary" @click.stop="openReminder(currentReminder)">
+          {{ currentReminder.action_label || '去看看' }} <span>→</span>
+        </button>
+        <button type="button" @click.stop="dismissReminder(currentReminder)">知道啦</button>
+      </div>
+    </aside>
+    <aside v-if="!open && !currentReminder && petReport" class="pet-report-bubble" role="status">
+      <button type="button" aria-label="关闭昨日战报" @click.stop="petReport = ''">×</button>
+      <strong>乌萨奇昨日战报</strong>
+      <p>{{ petReport }}</p>
+    </aside>
     <button
       v-if="!open"
       type="button"
@@ -12,7 +33,7 @@
       @keydown="nudgeChat"
       @click="openChat">
       <span class="pet-glow"></span>
-      <img class="pet-image" :src="petImage" alt="乌萨奇 AI 助手" />
+      <img class="pet-image" :src="petImage" alt="乌萨奇 AI 助手" draggable="false" @dragstart.prevent />
       <span class="pet-sleep-mark pet-sleep-one">Z</span>
       <span class="pet-sleep-mark pet-sleep-two">z</span>
       <span class="pet-dream-dot pet-dream-one"></span>
@@ -24,43 +45,79 @@
     <section v-else class="chat-panel" aria-label="乌萨奇 AI 助手">
       <header class="chat-head" @pointerdown="startDrag">
         <div class="mini-pet" aria-hidden="true">
-          <img :src="petImage" alt="" />
+          <img :src="petImage" alt="" draggable="false" @dragstart.prevent />
         </div>
         <div class="chat-title">
           <strong>乌萨奇 AI</strong>
           <span>{{ activeModuleLabel }} · {{ modelLabel }}</span>
         </div>
+        <button v-if="isReminderAdmin" type="button" class="reminder-manage-toggle" aria-label="管理置顶提醒" title="管理置顶提醒" @click.stop="toggleReminderManager">🔔</button>
         <button type="button" class="chat-close" aria-label="关闭" @click="closeChat">×</button>
       </header>
 
-      <div class="quick-actions">
-        <button v-for="action in quickActions" :key="action.text" type="button" @click="useQuickAction(action.text)">
-          {{ action.label }}
-        </button>
-      </div>
-
-      <div ref="msgsRef" class="chat-messages">
-        <div v-for="(msg, i) in messages" :key="i" class="message" :class="msg.role">
-          <span>{{ msg.content }}</span>
+      <section v-if="reminderManagerOpen" class="reminder-manager">
+        <header>
+          <div><strong>乌萨奇提醒站</strong><span>发布后会轻轻待在乌萨奇旁边，不弹窗。</span></div>
+          <button type="button" @click="resetReminderForm">新提醒</button>
+        </header>
+        <div v-if="reminderError" class="reminder-manager-error">{{ reminderError }}</div>
+        <label>提醒类型
+          <select v-model="reminderForm.kind">
+            <option value="notice">部门通知</option>
+            <option value="todo">事项待办</option>
+            <option value="warm">暖心话</option>
+          </select>
+        </label>
+        <label>标题<input v-model="reminderForm.title" maxlength="80" placeholder="例如：账号负责人文档更新啦" /></label>
+        <label>补充一句<input v-model="reminderForm.content" maxlength="240" placeholder="告诉大家为什么要看，温柔一点也可以" /></label>
+        <label>跳转链接<input v-model="reminderForm.link" placeholder="网页链接，或 module:styleLibrary" /></label>
+        <div class="reminder-manager-row">
+          <label>按钮文字<input v-model="reminderForm.action_label" maxlength="16" placeholder="去看看" /></label>
+          <label>展示到<input v-model="reminderForm.ends_at" type="datetime-local" /></label>
         </div>
-        <div v-if="loading" class="message bot loading">
-          <span>呜啦呜啦，正在翻资料...</span>
-        </div>
-      </div>
-
-      <form class="chat-form" @submit.prevent="send">
-        <input v-model="input" class="chat-input" placeholder="问我数据、文案、热点、排期..." :disabled="loading" />
-        <button type="submit" class="send-button" :disabled="loading || !input.trim()">
-          {{ loading ? '...' : '↑' }}
+        <button class="reminder-save" type="button" :disabled="reminderSaving || !reminderForm.title.trim()" @click="saveReminder">
+          {{ reminderSaving ? '发布中…' : (reminderForm.id ? '保存修改' : '发布提醒') }}
         </button>
-      </form>
+        <div v-if="managedReminders.length" class="reminder-history">
+          <article v-for="item in managedReminders" :key="item.id" :class="{ ended: !item.active }">
+            <div><strong>{{ item.title }}</strong><span>{{ kindLabel(item.kind) }} · {{ item.active ? '展示中' : '已结束' }}</span></div>
+            <button type="button" @click="editReminder(item)">编辑</button>
+            <button v-if="item.active" type="button" @click="endReminder(item)">结束</button>
+          </article>
+        </div>
+      </section>
+
+      <template v-else>
+        <div class="quick-actions">
+          <button v-for="action in quickActions" :key="action.text" type="button" @click="useQuickAction(action.text)">
+            {{ action.label }}
+          </button>
+        </div>
+
+        <div ref="msgsRef" class="chat-messages">
+          <div v-for="(msg, i) in messages" :key="i" class="message" :class="msg.role">
+            <span>{{ msg.content }}</span>
+          </div>
+          <div v-if="loading" class="message bot loading">
+            <span>呜啦呜啦，正在翻资料...</span>
+          </div>
+        </div>
+
+        <form class="chat-form" @submit.prevent="send">
+          <input v-model="input" class="chat-input" placeholder="问我数据、文案、热点、排期..." :disabled="loading" />
+          <button type="submit" class="send-button" :disabled="loading || !input.trim()">
+            {{ loading ? '...' : '↑' }}
+          </button>
+        </form>
+      </template>
     </section>
   </div>
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { chatMinimax, searchVector } from '../api/tools'
+import { endTeamReminder, listTeamReminders, markTeamReminderRead, saveTeamReminder } from '../api/teamReminders'
 import { ALL_MODULE_DEFINITIONS } from '../permissions'
 import usagiIdleImage from '../assets/usagi-pet-states/idle.png'
 import usagiHappyImage from '../assets/usagi-pet-states/happy.png'
@@ -72,7 +129,8 @@ const props = defineProps({
   activeModule: {
     type: String,
     default: 'dailyhot'
-  }
+  },
+  currentUser: { type: Object, default: null }
 })
 
 const DEFAULT_MODEL = 'gpt-5.5'
@@ -80,6 +138,14 @@ const open = ref(false)
 const input = ref('')
 const loading = ref(false)
 const petMood = ref('idle')
+const petReport = ref('')
+const reminders = ref([])
+const managedReminders = ref([])
+const reminderManagerOpen = ref(false)
+const reminderSaving = ref(false)
+const reminderError = ref('')
+const emptyReminderForm = () => ({ id: '', kind: 'notice', title: '', content: '', link: '', action_label: '去看看', ends_at: '', active: true })
+const reminderForm = ref(emptyReminderForm())
 const msgsRef = ref(null)
 const chatRootRef = ref(null)
 const chatPositions = ref({ pet: null, panel: null })
@@ -104,9 +170,12 @@ const LEGACY_CHAT_POSITION_KEYS = ['usagi_chat_position_v2', 'usagi_chat_positio
 const CHAT_MARGIN = 8
 let suppressNextClick = false
 let suppressClickTimer = null
+let dragCaptureTarget = null
 let sleepTimer = null
 let napTimer = null
 let feedbackTimer = null
+let reportTimer = null
+let reminderPollTimer = null
 const messages = ref([
   {
     role: 'bot',
@@ -114,9 +183,22 @@ const messages = ref([
   }
 ])
 
+const isReminderAdmin = computed(() => props.currentUser?.role === 'admin')
+const unreadReminders = computed(() => reminders.value.filter(item => !item.read))
+const currentReminder = computed(() => unreadReminders.value[0] || null)
+const reminderKindMeta = computed(() => {
+  const kind = currentReminder.value?.kind
+  if (kind === 'todo') return { icon: '📌', label: '乌萨奇待办' }
+  if (kind === 'warm') return { icon: '🌼', label: '乌萨奇想说' }
+  return { icon: '🔔', label: '部门提醒' }
+})
+
 const moduleAliases = {
   accountmonitor: '账号热榜',
+  xgltDashboard: '星广联投',
   dailyhot: '每日热点',
+  importedDouyinHotlist: '抖音热点榜',
+  hotspotRadar: '热点雷达',
   tools: '文案工具',
   copygen: '文案工具',
   workflow: '文案工作流',
@@ -144,8 +226,8 @@ const moduleAliases = {
 }
 
 const moduleHints = [
-  { id: 'accountmonitor', words: ['账号热榜', '账号监控', '账号榜', '爆款账号'] },
-  { id: 'dailyhot', words: ['热点', '热榜', '每日热点', '选题'] },
+  { id: 'importedDouyinHotlist', words: ['抖音热点榜', '抖音热榜', '热点榜', '每日热点', '账号热榜'] },
+  { id: 'hotspotRadar', words: ['热点雷达', '热点', '选题'] },
   { id: 'commentReply', words: ['评论回复', '自动回复', '评论维护', '互动管理', '未回复评论'] },
   { id: 'tools', words: ['工具', '转写', '抖音', 'b站', '评论'] },
   { id: 'copygen', words: ['文案工具', '发布文案', '封面标题', '简介'] },
@@ -169,8 +251,8 @@ const moduleHints = [
 ]
 
 const moduleAgentRoutes = [
-  { id: 'accountmonitor', label: '账号热榜', words: ['账号热榜', '账号监控', '爆款账号'], next: '看账号表现、爆款标签和重点关注账号；点中账号后可以继续送进文案工作流拆解。' },
-  { id: 'dailyhot', label: '每日热点', words: ['热点', '热榜', '每日热点', '今日热点', '今天热点', '选题池'], next: '浏览热点列表；点中具体热点后我可以继续拆切入点、框架和选题角度。' },
+  { id: 'importedDouyinHotlist', label: '抖音热点榜', words: ['抖音热点榜', '抖音热榜', '热点榜', '每日热点', '今日热点', '今天热点', '账号热榜'], next: '浏览抖音实时热点榜，查看热度和趋势。' },
+  { id: 'hotspotRadar', label: '热点雷达', words: ['热点雷达', '选题池', '热点分析'], next: '查看热点线索和 AI 评分，筛选适合跟进的选题。' },
   { id: 'commentReply', label: '评论回复', words: ['评论回复', '自动回复', '评论维护', '互动管理', '未回复评论'], next: '查看抖音账号登录状态，先抓取未回复评论，再批量处理规则判定为安全的回复。' },
   { id: 'tools', label: '文案工具', words: ['文案工具', '转写工具', '评论工具', '抖音转写', 'b站转写'], next: '处理单条转写、评论和基础文案工具；复杂多步骤写作建议进文案工作流。' },
   { id: 'copygen', label: '文案工具', words: ['发布文案', '封面标题', '视频简介', '发布推荐'], next: '生成发布文案、封面标题和视频简介。' },
@@ -317,6 +399,114 @@ function handleFeedback(event) {
   if (detail.type === 'success') return pulsePet('celebrate', 2300)
 }
 
+function handlePetReport(event) {
+  const detail = event?.detail || {}
+  const message = String(detail.message || '').trim()
+  if (!message) return
+  petReport.value = message
+  pulsePet(detail.mood || 'celebrate', Number(detail.duration) || 16000)
+  if (reportTimer) window.clearTimeout(reportTimer)
+  reportTimer = window.setTimeout(() => { petReport.value = '' }, Number(detail.duration) || 16000)
+}
+
+function kindLabel(kind) {
+  return kind === 'todo' ? '事项待办' : (kind === 'warm' ? '暖心话' : '部门通知')
+}
+
+async function loadReminders() {
+  if (!props.currentUser) {
+    reminders.value = []
+    managedReminders.value = []
+    return
+  }
+  try {
+    const data = await listTeamReminders()
+    reminders.value = Array.isArray(data.reminders) ? data.reminders : []
+    managedReminders.value = Array.isArray(data.all) ? data.all : []
+    reminderError.value = ''
+  } catch (error) {
+    if (reminderManagerOpen.value) reminderError.value = error.message || '提醒读取失败'
+  }
+}
+
+function startReminderPolling() {
+  if (reminderPollTimer) window.clearInterval(reminderPollTimer)
+  if (!props.currentUser) return
+  loadReminders()
+  reminderPollTimer = window.setInterval(loadReminders, 60000)
+}
+
+async function dismissReminder(item) {
+  if (!item?.id) return
+  const target = reminders.value.find(entry => entry.id === item.id)
+  if (target) target.read = true
+  try {
+    await markTeamReminderRead(item.id)
+  } catch (error) {
+    if (target) target.read = false
+  }
+}
+
+function openReminder(item) {
+  const link = String(item?.link || '').trim()
+  if (link.startsWith('module:')) {
+    window.dispatchEvent(new CustomEvent('usagi:navigate', { detail: { module: link.slice(7) } }))
+  } else if (link) {
+    window.open(link, '_blank', 'noopener,noreferrer')
+  }
+  dismissReminder(item)
+}
+
+function toggleReminderManager() {
+  reminderManagerOpen.value = !reminderManagerOpen.value
+  reminderError.value = ''
+  if (reminderManagerOpen.value) loadReminders()
+}
+
+function resetReminderForm() {
+  reminderForm.value = emptyReminderForm()
+  reminderError.value = ''
+}
+
+function editReminder(item) {
+  reminderForm.value = {
+    id: item.id,
+    kind: item.kind || 'notice',
+    title: item.title || '',
+    content: item.content || '',
+    link: item.link || '',
+    action_label: item.action_label || '去看看',
+    ends_at: item.ends_at || '',
+    active: item.active !== false
+  }
+}
+
+async function saveReminder() {
+  if (!isReminderAdmin.value || !reminderForm.value.title.trim()) return
+  reminderSaving.value = true
+  reminderError.value = ''
+  try {
+    await saveTeamReminder({ ...reminderForm.value, active: true })
+    resetReminderForm()
+    await loadReminders()
+    pulsePet('celebrate', 2600)
+  } catch (error) {
+    reminderError.value = error.message || '提醒发布失败'
+  } finally {
+    reminderSaving.value = false
+  }
+}
+
+async function endReminder(item) {
+  try {
+    await endTeamReminder(item.id)
+    if (reminderForm.value.id === item.id) resetReminderForm()
+    await loadReminders()
+  } catch (error) {
+    reminderError.value = error.message || '结束提醒失败'
+  }
+}
+
 function useQuickAction(text) {
   input.value = text
   send()
@@ -328,13 +518,19 @@ onMounted(() => {
   clearLegacyChatPositions()
   nextTick(() => ensureChatPosition())
   window.addEventListener('usagi:feedback', handleFeedback)
+  window.addEventListener('usagi:pet-report', handlePetReport)
   window.addEventListener('resize', clampCurrentPosition)
 })
+
+watch(() => props.currentUser?.id || props.currentUser?.username || '', startReminderPolling, { immediate: true })
 
 onUnmounted(() => {
   clearPetTimers()
   if (suppressClickTimer) window.clearTimeout(suppressClickTimer)
+  if (reportTimer) window.clearTimeout(reportTimer)
+  if (reminderPollTimer) window.clearInterval(reminderPollTimer)
   window.removeEventListener('usagi:feedback', handleFeedback)
+  window.removeEventListener('usagi:pet-report', handlePetReport)
   window.removeEventListener('resize', clampCurrentPosition)
   detachDragListeners()
 })
@@ -450,13 +646,23 @@ function clampCurrentPosition() {
 
 function startDrag(event) {
   if (event.button !== undefined && event.button !== 0) return
+  if (event.isPrimary === false) return
   const target = event.target
   if (open.value && target?.closest?.('button, input, textarea, select, a')) return
 
   const rect = getChatRect()
   if (!rect) return
+  event.preventDefault()
   detachDragListeners()
   ensureChatPosition()
+  dragCaptureTarget = event.currentTarget instanceof Element ? event.currentTarget : null
+  if (dragCaptureTarget?.setPointerCapture && event.pointerId !== undefined) {
+    try {
+      dragCaptureTarget.setPointerCapture(event.pointerId)
+    } catch {
+      dragCaptureTarget = null
+    }
+  }
   dragState.value = {
     dragging: true,
     pointerId: event.pointerId,
@@ -474,17 +680,21 @@ function startDrag(event) {
 
 function handleDragMove(event) {
   if (!dragState.value.dragging || event.pointerId !== dragState.value.pointerId) return
+  if (event.cancelable) event.preventDefault()
   const rect = getChatRect()
   if (!rect) return
   const dx = event.clientX - dragState.value.startX
   const dy = event.clientY - dragState.value.startY
   if (Math.hypot(dx, dy) > 4) dragState.value.moved = true
   chatPosition.value = clampPosition(dragState.value.startLeft + dx, dragState.value.startTop + dy, rect.width, rect.height)
-  event.preventDefault()
 }
 
 function stopDrag(event) {
+  if (!dragState.value.dragging) return
   if (event?.pointerId !== undefined && event.pointerId !== dragState.value.pointerId) return
+  const pointerId = dragState.value.pointerId
+  const captureTarget = dragCaptureTarget
+  dragCaptureTarget = null
   if (dragState.value.moved) {
     suppressNextClick = true
     if (suppressClickTimer) window.clearTimeout(suppressClickTimer)
@@ -503,6 +713,13 @@ function stopDrag(event) {
     moved: false
   }
   detachDragListeners()
+  if (captureTarget?.hasPointerCapture?.(pointerId)) {
+    try {
+      captureTarget.releasePointerCapture(pointerId)
+    } catch {
+      // The browser may already have released capture after pointerup/cancel.
+    }
+  }
   saveChatPosition()
 }
 
@@ -664,9 +881,9 @@ function detectAgentAction(text) {
   }
   if (hasHotIntent(raw)) {
     return {
-      type: 'dailyhot:open',
-      module: 'dailyhot',
-      message: '呀哈，我先打开每日热点。热点模块目前主要是页面浏览入口；等你点中具体热点，我可以继续帮你拆切入点、框架和选题角度。'
+      type: 'douyin-hotlist:open',
+      module: 'importedDouyinHotlist',
+      message: '呀哈，我先打开抖音热点榜。你可以直接查看当前热度和趋势，再决定要跟进的选题。'
     }
   }
   const moduleRoute = detectModuleRoute(raw)
@@ -830,7 +1047,7 @@ function buildSystemPrompt(context, targetModule, ventingMode = false) {
     '你是平台右下角的乌萨奇 AI 助手。角色灵感是 Chiikawa 里的乌萨奇：高能、跳脱、行动力强，有点怪但很机灵。',
     '说话可以活泼可爱一点，比如“呀哈，收到”“呜啦，我去看看”，但不要过度，不要模仿原作台词，不要自称官方角色。',
     '你是 web 小 agent：先判断用户想去哪里、能不能替用户执行，再决定聊天回答。每次都要落到具体动作。',
-    '先做意图路由：识别模块、对象、时间范围和指标；排期任务查排期看板，组别业绩/流水/毛利查流水看板，热点相关打开每日热点；其他模块先精准打开并说明下一步。',
+    '先做意图路由：识别模块、对象、时间范围和指标；排期任务查排期看板，组别业绩/流水/毛利查流水看板，热点相关优先打开抖音热点榜，需要分析筛选时打开热点雷达；其他模块先精准打开并说明下一步。',
     '对于“某人这周还有什么没干完/任务状态”这类问题，优先通过排期看板 agent 动作查询，不要只给用户筛选建议。查不到回执时再说明需要看排期数据。',
     '对于“某组这个月业绩/流水/毛利怎么样”这类问题，优先通过流水看板 agent 动作查询并回传摘要，不要只告诉用户去筛选。',
     '对于文案工作流，要按输入源、转写、汇总、背景搜索、平台素材、分析报告、确认创意、生成文案、发布推荐来组织回答；炸创意前必须提醒用户确认方向。',
@@ -925,6 +1142,11 @@ async function send() {
   touch-action: none;
   filter: drop-shadow(0 16px 26px rgba(61, 43, 96, 0.28));
   animation: pet-bob 3.4s ease-in-out infinite;
+  -webkit-user-drag: none;
+}
+
+.pet-button > * {
+  pointer-events: none;
 }
 
 .pet-drag-hint {
@@ -976,6 +1198,8 @@ async function send() {
   transform-origin: 50% 80%;
   animation: pet-breathe 4.2s ease-in-out infinite;
   filter: drop-shadow(0 11px 20px rgba(90, 62, 123, 0.22)) drop-shadow(0 2px 0 rgba(255, 255, 255, 0.16));
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 .pet-chip {
@@ -1143,6 +1367,9 @@ async function send() {
   height: 100%;
   object-fit: contain;
   filter: drop-shadow(0 5px 8px rgba(79, 58, 31, 0.18));
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 .chat-title {
@@ -1175,11 +1402,112 @@ async function send() {
   line-height: 1;
 }
 
+.reminder-manage-toggle {
+  width: 30px;
+  height: 30px;
+  border: 1px solid color-mix(in srgb, #f2b441 42%, var(--border));
+  border-radius: 50%;
+  background: color-mix(in srgb, #fff1a8 30%, var(--chip-bg));
+  cursor: pointer;
+  line-height: 1;
+}
+
 .chat-close:hover {
   border-color: var(--border-bright);
   color: var(--text);
   background: var(--surface2);
 }
+
+.reminder-manager {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--panel-bg-soft) 90%, #fff3b0);
+}
+
+.reminder-manager > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.reminder-manager > header div,
+.reminder-manager label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.reminder-manager > header strong { font-size: 14px; }
+.reminder-manager > header span { color: var(--text-dim); font-size: 10px; line-height: 1.45; }
+.reminder-manager > header button,
+.reminder-history button {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: var(--control-bg);
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 10px;
+}
+
+.reminder-manager label {
+  margin-bottom: 9px;
+  color: var(--text-dim);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.reminder-manager input,
+.reminder-manager select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 9px;
+  outline: none;
+  background: var(--input-bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.reminder-manager input:focus,
+.reminder-manager select:focus { border-color: var(--primary); }
+.reminder-manager-row { display: grid; grid-template-columns: .8fr 1.2fr; gap: 8px; }
+.reminder-manager-error { margin-bottom: 8px; color: var(--danger-text); font-size: 10px; }
+.reminder-save {
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  padding: 9px 12px;
+  background: linear-gradient(135deg, #ffc83d, #ff9f5a);
+  color: #4b2b00;
+  cursor: pointer;
+  font-weight: 900;
+}
+.reminder-save:disabled { cursor: not-allowed; opacity: .5; }
+.reminder-history { display: grid; gap: 6px; margin-top: 12px; }
+.reminder-history article {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-bg);
+}
+.reminder-history article.ended { opacity: .55; }
+.reminder-history article div { min-width: 0; }
+.reminder-history article strong,
+.reminder-history article span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reminder-history article strong { font-size: 10px; }
+.reminder-history article span { margin-top: 3px; color: var(--text-muted); font-size: 9px; }
 
 .quick-actions {
   display: flex;
@@ -1418,4 +1746,72 @@ async function send() {
     border-radius: 16px;
   }
 }
+</style>
+
+<style scoped>
+.team-reminder-card {
+  position: absolute;
+  right: 76px;
+  bottom: 26px;
+  width: min(350px, calc(100vw - 112px));
+  box-sizing: border-box;
+  padding: 13px 14px 12px;
+  border: 1px solid color-mix(in srgb, #f4be3d 55%, var(--border));
+  border-radius: 17px 17px 5px 17px;
+  background: color-mix(in srgb, var(--panel-bg) 93%, #fff0a3);
+  box-shadow: 0 16px 42px rgba(55, 38, 82, .18);
+  color: var(--text);
+  animation: pet-report-in .38s cubic-bezier(.2,.85,.25,1.2) both;
+  pointer-events: auto;
+}
+.team-reminder-card::after {
+  content: '';
+  position: absolute;
+  right: -8px;
+  bottom: 17px;
+  width: 14px;
+  height: 14px;
+  border-right: 1px solid color-mix(in srgb, #f4be3d 55%, var(--border));
+  border-bottom: 1px solid color-mix(in srgb, #f4be3d 55%, var(--border));
+  background: inherit;
+  transform: rotate(-45deg);
+}
+.team-reminder-card.kind-todo { border-color: color-mix(in srgb, #ff9b63 62%, var(--border)); }
+.team-reminder-card.kind-warm { border-color: color-mix(in srgb, #ef9ab4 58%, var(--border)); }
+.team-reminder-kicker { display: flex; align-items: center; gap: 5px; padding-right: 24px; }
+.team-reminder-kicker b { color: color-mix(in srgb, #bd7200 78%, var(--text)); font-size: 10px; }
+.team-reminder-kicker em { margin-left: auto; color: var(--text-muted); font-size: 9px; font-style: normal; }
+.team-reminder-card > strong { display: block; margin-top: 6px; font-size: 13px; line-height: 1.45; }
+.team-reminder-card > p { margin: 4px 0 0; color: var(--text-dim); font-size: 10px; line-height: 1.55; }
+.team-reminder-close {
+  position: absolute;
+  z-index: 2;
+  top: 6px;
+  right: 7px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 16px;
+}
+.team-reminder-actions { display: flex; gap: 7px; margin-top: 10px; }
+.team-reminder-actions button {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 6px 10px;
+  background: var(--control-bg);
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 750;
+}
+.team-reminder-actions .team-reminder-primary {
+  border-color: color-mix(in srgb, #f1a62b 64%, var(--border));
+  background: linear-gradient(135deg, #ffd653, #ffb45e);
+  color: #533100;
+}
+.pet-report-bubble{position:absolute;right:76px;bottom:50px;width:min(330px,calc(100vw - 112px));padding:13px 15px;border:1.5px solid color-mix(in srgb,var(--usagi-yellow,#ffd84f) 58%,var(--border));border-radius:17px 17px 5px 17px;background:color-mix(in srgb,var(--panel-bg) 94%,var(--usagi-cream,#fff2b8));box-shadow:0 18px 46px rgba(55,38,82,.2);color:var(--text);animation:pet-report-in .38s cubic-bezier(.2,.85,.25,1.2) both;pointer-events:auto}.pet-report-bubble::after{content:"";position:absolute;right:-9px;bottom:15px;width:16px;height:16px;border-right:1.5px solid color-mix(in srgb,var(--usagi-yellow,#ffd84f) 58%,var(--border));border-bottom:1.5px solid color-mix(in srgb,var(--usagi-yellow,#ffd84f) 58%,var(--border));background:inherit;transform:rotate(-45deg)}.pet-report-bubble strong{display:block;padding-right:20px;color:color-mix(in srgb,var(--usagi-orange,#b25000) 82%,var(--text));font-size:12px}.pet-report-bubble p{margin:6px 0 0;font-size:11px;line-height:1.65}.pet-report-bubble button{position:absolute;right:7px;top:6px;z-index:2;width:22px;height:22px;padding:0;border:0;background:transparent;color:var(--text-muted);font-size:16px;cursor:pointer}@keyframes pet-report-in{from{opacity:0;transform:translate(12px,8px) scale(.92)}to{opacity:1;transform:translate(0,0) scale(1)}}
+@media(max-width:620px){.team-reminder-card,.pet-report-bubble{right:60px;bottom:42px;width:min(290px,calc(100vw - 88px));padding:11px 12px}.pet-report-bubble p{font-size:10px}}
 </style>

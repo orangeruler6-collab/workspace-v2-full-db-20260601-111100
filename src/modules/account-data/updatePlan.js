@@ -5,10 +5,10 @@ const platformLabels = {
 
 const rawUpdatePlanRows = [
   {
-    "groupName": "内容小组",
+    "groupName": "内容一组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "刘登魁",
     "account": "花无缺",
     "contentDirection": "游戏深度体验/解说向",
     "durationText": "2-3min",
@@ -19,10 +19,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容一组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "刘登魁",
     "account": "花无缺",
     "contentDirection": "短视频（热点/常规游戏向内容）",
     "durationText": "1-2min",
@@ -33,10 +33,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容一组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "刘登魁",
     "account": "花无缺",
     "contentDirection": "非游热梗",
     "durationText": "1-2min",
@@ -47,10 +47,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容一组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "薛荐轩",
     "account": "最游话说",
     "contentDirection": "游戏深度体验/解说向",
     "durationText": "2-3min",
@@ -61,10 +61,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容一组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "薛荐轩",
     "account": "最游话说",
     "contentDirection": "短视频（热点/常规游戏向内容）",
     "durationText": "1-2min",
@@ -75,10 +75,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容一组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "薛荐轩",
     "account": "最游话说",
     "contentDirection": "非游热梗",
     "durationText": "1-2min",
@@ -89,10 +89,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容二组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "傅思敏",
     "account": "报告砖家",
     "contentDirection": "游戏深度体验/解说向",
     "durationText": "2-3min",
@@ -103,10 +103,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容二组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "傅思敏",
     "account": "报告砖家",
     "contentDirection": "短视频（热点/常规游戏向内容）",
     "durationText": "1-2min",
@@ -117,10 +117,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容二组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "傅思敏",
     "account": "报告砖家",
     "contentDirection": "非游热梗",
     "durationText": "1-2min",
@@ -131,10 +131,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容三组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "曹媛",
     "account": "策划克星阿强",
     "contentDirection": "游戏深度体验/解说向",
     "durationText": "2-3min",
@@ -145,10 +145,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容三组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "曹媛",
     "account": "策划克星阿强",
     "contentDirection": "短视频（热点/常规游戏向内容）",
     "durationText": "1-2min",
@@ -159,10 +159,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容三组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "曹媛",
     "account": "策划克星阿强",
     "contentDirection": "非游热梗",
     "durationText": "1-2min",
@@ -173,10 +173,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容四组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "陈健伊",
     "account": "天机妹",
     "contentDirection": "短视频（常规游戏向内容）",
     "durationText": "1-2min",
@@ -187,10 +187,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容四组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "陈健伊",
     "account": "天机妹",
     "contentDirection": "短视频（热点）",
     "durationText": "20-60s",
@@ -201,10 +201,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容四组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "陈健伊",
     "account": "麦小雯",
     "contentDirection": "短视频（热点）",
     "durationText": "20-60s",
@@ -215,10 +215,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容四组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "陈健伊",
     "account": "麦小雯",
     "contentDirection": "短视频（常规游戏向内容）",
     "durationText": "1-2min",
@@ -229,10 +229,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容五组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "杨鸿霆",
     "account": "木游话说",
     "contentDirection": "游戏深度体验/解说向",
     "durationText": "2-3min",
@@ -243,10 +243,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容五组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "杨鸿霆",
     "account": "木游话说",
     "contentDirection": "短视频（热点/常规游戏向内容）",
     "durationText": "1-2min",
@@ -257,10 +257,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容五组",
     "platform": "douyin",
-    "accountType": "重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "杨鸿霆",
     "account": "木游话说",
     "contentDirection": "非游热梗",
     "durationText": "1-2min",
@@ -271,10 +271,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容一组",
     "platform": "douyin",
-    "accountType": "真人出镜",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "薛荐轩",
     "account": "薛定谔的机",
     "contentDirection": "短视频（热点/常规游戏向内容）",
     "durationText": "1-2min",
@@ -285,10 +285,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容一组",
     "platform": "douyin",
-    "accountType": "真人出镜",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "刘登魁",
     "account": "葵仔不想肝",
     "contentDirection": "短视频（热点/常规游戏向内容）",
     "durationText": "1-2min",
@@ -299,10 +299,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容五组",
     "platform": "douyin",
-    "accountType": "文案解说",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "商光涵",
     "account": "麦冬冬",
     "contentDirection": "游戏深度体验/解说向",
     "durationText": "3-5min",
@@ -313,10 +313,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容五组",
     "platform": "douyin",
-    "accountType": "文案解说",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "商光涵",
     "account": "超玩教授",
     "contentDirection": "游戏深度体验/解说向",
     "durationText": "3-5min",
@@ -327,11 +327,11 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容二组",
     "platform": "douyin",
-    "accountType": "次重点账号",
-    "owner": "",
-    "account": "网瘾少女一条",
+    "accountType": "游戏",
+    "owner": "罗晓棋",
+    "account": "游梗要说",
     "contentDirection": "短视频（热点/常规游戏向内容）;非游热梗",
     "durationText": "20-60s",
     "videoLengthType": "short",
@@ -341,10 +341,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容三组",
     "platform": "douyin",
-    "accountType": "次重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "曹媛",
     "account": "灵梦小师妹",
     "contentDirection": "短视频（热点/常规游戏向内容）;非游热梗",
     "durationText": "1-2min",
@@ -355,10 +355,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容五组",
     "platform": "douyin",
-    "accountType": "次重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "商光涵",
     "account": "Lee小强",
     "contentDirection": "短视频（热点/常规游戏向内容）;非游热梗",
     "durationText": "1-2min",
@@ -369,10 +369,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容五组",
     "platform": "douyin",
-    "accountType": "次重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "吴楷煌",
     "account": "游小妹",
     "contentDirection": "短视频（热点/常规游戏向内容）;非游热梗",
     "durationText": "1-2min",
@@ -383,10 +383,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容五组",
     "platform": "douyin",
-    "accountType": "次重点账号",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "杨鸿霆",
     "account": "游热娃子",
     "contentDirection": "短视频（热点/常规游戏向内容）;非游热梗",
     "durationText": "1-2min",
@@ -397,10 +397,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容二组",
     "platform": "bilibili",
-    "accountType": "",
-    "owner": "",
+    "accountType": "科技数码",
+    "owner": "傅思敏",
     "account": "痞仔伯爵",
     "contentDirection": "商单+日常",
     "durationText": "4min+",
@@ -411,10 +411,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容二组",
     "platform": "bilibili",
-    "accountType": "",
-    "owner": "",
+    "accountType": "科技数码",
+    "owner": "赵良杰",
     "account": "暴走星号键",
     "contentDirection": "",
     "durationText": "4min+",
@@ -425,10 +425,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容二组",
     "platform": "bilibili",
-    "accountType": "",
-    "owner": "",
+    "accountType": "科技数码",
+    "owner": "赵良杰",
     "account": "雷鸭fist",
     "contentDirection": "",
     "durationText": "4min+",
@@ -439,10 +439,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容三组",
     "platform": "bilibili",
-    "accountType": "",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "曹媛",
     "account": "跑腿的包子",
     "contentDirection": "",
     "durationText": "4min+",
@@ -453,10 +453,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容三组",
     "platform": "bilibili",
-    "accountType": "",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "陈泓睿",
     "account": "中二探长",
     "contentDirection": "",
     "durationText": "4min+",
@@ -467,10 +467,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容三组",
     "platform": "bilibili",
-    "accountType": "",
-    "owner": "",
+    "accountType": "游戏",
+    "owner": "陈泓睿",
     "account": "团子好贵",
     "contentDirection": "",
     "durationText": "4min+",
@@ -481,10 +481,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容一组",
     "platform": "bilibili",
-    "accountType": "",
-    "owner": "",
+    "accountType": "科技数码",
+    "owner": "薛荐轩",
     "account": "薛定谔的机",
     "contentDirection": "",
     "durationText": "4min+",
@@ -495,10 +495,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容一组",
     "platform": "bilibili",
-    "accountType": "",
-    "owner": "",
+    "accountType": "科技数码",
+    "owner": "许树杰",
     "account": "李野王SG",
     "contentDirection": "",
     "durationText": "4min+",
@@ -509,10 +509,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容一组",
     "platform": "bilibili",
-    "accountType": "",
-    "owner": "",
+    "accountType": "科技数码",
+    "owner": "廖李星",
     "account": "游电工厂",
     "contentDirection": "",
     "durationText": "4min+",
@@ -523,10 +523,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容一组",
     "platform": "bilibili",
-    "accountType": "",
-    "owner": "",
+    "accountType": "科技数码",
+    "owner": "许国锬",
     "account": "硬件侠",
     "contentDirection": "",
     "durationText": "4min+",
@@ -537,10 +537,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容六组",
     "platform": "bilibili",
-    "accountType": "",
-    "owner": "",
+    "accountType": "科技数码",
+    "owner": "林语婷",
     "account": "情风师兄",
     "contentDirection": "",
     "durationText": "4min+",
@@ -551,10 +551,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容六组",
     "platform": "bilibili",
-    "accountType": "",
-    "owner": "",
+    "accountType": "科技数码",
+    "owner": "叶子健",
     "account": "上官北丶",
     "contentDirection": "",
     "durationText": "4min+",
@@ -565,10 +565,10 @@ const rawUpdatePlanRows = [
     "note": ""
   },
   {
-    "groupName": "内容小组",
+    "groupName": "内容六组",
     "platform": "bilibili",
-    "accountType": "",
-    "owner": "",
+    "accountType": "科技数码",
+    "owner": "林孝添",
     "account": "王路飞CP",
     "contentDirection": "",
     "durationText": "4min+",

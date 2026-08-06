@@ -147,6 +147,7 @@ export default defineConfig({
       'style.usagi.local',
       'api.usagi.local',
       'content-board.changwankeji.com',
+      'mcn.changwankeji.com',
       'frp-hat.com',
       'www.racvv49tc.nyat.app',
       'www-nas.racvv49tc.nyat.app',

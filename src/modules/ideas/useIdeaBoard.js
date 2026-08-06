@@ -1,6 +1,10 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { getCurrentAuthUser, request } from '../../api/client'
-import { addIdea, addIdeaComment, deleteIdeaById, deleteIdeaComment, listIdeas, recordIdeaClick, toggleIdeaFavorite, updateIdea } from '../../api/ideas'
+import {
+  addIdea, addIdeaComment, deleteIdeaById, deleteIdeaComment,
+  getIdeaWeeklyLeaderboard, getIdeaWeeklyOverview, listIdeas, recordIdeaClick,
+  readIdeaWebSource, syncIdeaOwnerRoster, toggleIdeaFavorite, updateIdea
+} from '../../api/ideas'
 import { useConfirm } from '../../composables/useConfirm'
 import { useToast } from '../../composables/useToast'
 
@@ -10,17 +14,22 @@ export const IDEA_TABS = [
   { key: 'mine', label: '我的' },
   { key: 'douyin', label: '抖音' },
   { key: 'bilibili', label: 'B站' },
+  { key: 'web', label: '网页' },
   { key: 'hot', label: '热点' },
 ]
 
+function normalizeIdeaCategory(value) {
+  return value === 'digital' ? 'digital' : 'game'
+}
+
 function currentLoginUser() {
   const authUser = getCurrentAuthUser()
-  if (authUser) return authUser.username || authUser.display_name || '匿名'
+  if (authUser) return authUser.username || authUser.display_name || '未登录用户'
   try {
     const raw = localStorage.getItem('usagi_login')
-    return raw ? JSON.parse(raw).user || '匿名' : '匿名'
+    return raw ? JSON.parse(raw).user || '未登录用户' : '未登录用户'
   } catch (e) {
-    return '匿名'
+    return '未登录用户'
   }
 }
 
@@ -32,43 +41,95 @@ function normalizeVideoUrl(url) {
   return value
 }
 
-export function extractVideoUrls(text) {
+export function sourceIdentityKey(value) {
+  const url = normalizeVideoUrl(value)
+  const bvid = url.match(/\b(BV[0-9A-Za-z]{10})\b/i)?.[1]
+  if (bvid) return `bilibili:${bvid.toLowerCase()}`
+
+  try {
+    const parsed = new URL(url)
+    const host = parsed.hostname.toLowerCase()
+    const douyinId = parsed.pathname.match(/\/video\/(\d+)/i)?.[1]
+    if (host.endsWith('douyin.com') && douyinId) return `douyin:${douyinId}`
+    if (host === 'b23.tv' || host === 'v.douyin.com') {
+      return `${host}${parsed.pathname.replace(/\/+$/, '')}`.toLowerCase()
+    }
+    parsed.hash = ''
+    return parsed.toString().toLowerCase()
+  } catch (e) {
+    return url.toLowerCase()
+  }
+}
+
+function appendUniqueUrl(urls, seen, value) {
+  const url = normalizeVideoUrl(value)
+  const key = sourceIdentityKey(url)
+  if (url && !seen.has(key)) {
+    seen.add(key)
+    urls.push(url)
+  }
+}
+
+export function extractSourceUrls(text) {
   const raw = String(text || '')
-  const patterns = [
-    /(?:https?:\/\/)?v\.douyin\.com\/[^\s"'<>\u4e00-\u9fa5]+/gi,
-    /(?:https?:\/\/)?(?:www\.)?douyin\.com\/video\/\d+[^\s"'<>\u4e00-\u9fa5]*/gi,
-    /(?:https?:\/\/)?(?:www\.)?bilibili\.com\/video\/BV[\w]+[^\s"'<>\u4e00-\u9fa5]*/gi,
-    /(?:https?:\/\/)?b23\.tv\/[^\s"'<>\u4e00-\u9fa5]+/gi,
-    /\bBV[\w]{10}\b/g,
-  ]
   const urls = []
   const seen = new Set()
-  const seenBvIds = new Set()
-  for (const pattern of patterns) {
+  const broadMatches = raw.match(/https?:\/\/[^\s<>"']+/gi) || []
+  broadMatches.forEach(match => appendUniqueUrl(urls, seen, match))
+
+  const videoOnlyPatterns = [
+    /(?:www\.)?douyin\.com\/video\/\d+[^\s"'<>\u4e00-\u9fa5]*/gi,
+    /v\.douyin\.com\/[^\s"'<>\u4e00-\u9fa5]+/gi,
+    /(?:www\.)?bilibili\.com\/video\/BV[\w]+[^\s"'<>\u4e00-\u9fa5]*/gi,
+    /b23\.tv\/[^\s"'<>\u4e00-\u9fa5]+/gi,
+    /\bBV[\w]{10}\b/g,
+  ]
+  videoOnlyPatterns.forEach(pattern => {
     const matches = raw.match(pattern) || []
-    for (const match of matches) {
-      const url = normalizeVideoUrl(match)
-      const key = url.toLowerCase()
-      const bvMatch = url.match(/\b(BV[\w]{10})\b/i)
-      const bvKey = bvMatch ? bvMatch[1].toLowerCase() : ''
-      if (bvKey && seenBvIds.has(bvKey)) continue
-      if (url && !seen.has(key)) {
-        seen.add(key)
-        if (bvKey) seenBvIds.add(bvKey)
-        urls.push(url)
-      }
-    }
-  }
+    matches.forEach(match => appendUniqueUrl(urls, seen, match))
+  })
   return urls
+}
+
+export function extractVideoUrls(text) {
+  return extractSourceUrls(text).filter(url => getSourcePlatform(url) !== 'web')
 }
 
 export function extractVideoUrl(text) {
   return extractVideoUrls(text)[0] || ''
 }
 
-function getVideoPlatform(videoUrl) {
-  const isBilibili = videoUrl.includes('bilibili.com') || videoUrl.includes('b23.tv')
-  return isBilibili ? 'bilibili' : 'douyin'
+function getSourcePlatform(sourceUrl) {
+  const url = String(sourceUrl || '').toLowerCase()
+  if (url.includes('bilibili.com') || url.includes('b23.tv')) return 'bilibili'
+  if (url.includes('douyin.com')) return 'douyin'
+  return 'web'
+}
+
+function compactText(value) {
+  return String(value || '').replace(/\s+/g, ' ').trim()
+}
+
+function lowSignalTranscript(value) {
+  const text = compactText(value)
+    .replace(/\[(音乐|音樂|music|掌声|掌聲|笑声|笑聲|无声|無聲)\]/gi, '')
+    .replace(/（(音乐|音樂|music|掌声|掌聲|笑声|笑聲|无声|無聲)）/gi, '')
+    .trim()
+  const meaningful = (text.match(/[\u3400-\u9fffA-Za-z0-9]/g) || []).length
+  if (meaningful < 36) return true
+  const clauses = text.split(/[。！？!?，,\n]/).map(item => item.trim()).filter(item => item.length >= 4)
+  if (clauses.length >= 6 && new Set(clauses).size / clauses.length < 0.35) return true
+  return false
+}
+
+function manualReviewResult(platform, pageTitle = '') {
+  return {
+    usable: false,
+    category: 'game',
+    shortTitle: compactText(pageTitle).slice(0, 36) || (platform === 'web' ? '待整理的网页素材' : '待整理的视频素材'),
+    summary: '没有识别到稳定、可总结的内容，请在编辑模式中补充。',
+    tags: ['待人工整理']
+  }
 }
 
 export function useIdeaBoard() {
@@ -87,6 +148,14 @@ export function useIdeaBoard() {
     current: ''
   })
   const activeTab = ref('all')
+  const activeCategory = ref('game')
+  const boardView = ref('plaza')
+  const weeklyOverview = ref(null)
+  const weeklyProgress = ref(null)
+  const weeklyLeaderboard = ref([])
+  const selectedWeek = ref('')
+  const selectedProgressWeek = ref('')
+  const syncingRoster = ref(false)
   const editingIdea = ref(null)
   const commentDrafts = ref({})
   const savingCommentIds = ref(new Set())
@@ -106,6 +175,7 @@ export function useIdeaBoard() {
     video_title: '',
     summary: '',
     note: '',
+    category: 'game',
     tagsText: ''
   })
   const savingEdit = ref(false)
@@ -114,14 +184,75 @@ export function useIdeaBoard() {
   const filteredIdeas = computed(() => {
     let list = ideas.value
     if (activeTab.value === 'favorites') list = list.filter(item => item.is_favorited)
-    if (activeTab.value === 'mine') list = list.filter(item => item.user_name === currentUser.value)
+    if (activeTab.value === 'mine') list = list.filter(item => item.is_mine)
     if (activeTab.value === 'douyin') list = list.filter(item => item.platform === 'douyin')
     if (activeTab.value === 'bilibili') list = list.filter(item => item.platform === 'bilibili')
+    if (activeTab.value === 'web') list = list.filter(item => item.platform === 'web')
     if (activeTab.value === 'hot') list = list.filter(item => item.platform === 'hot')
+    list = list.filter(item => normalizeIdeaCategory(item.category) === activeCategory.value)
     return list
   })
 
-  const uniqueUsers = computed(() => new Set(ideas.value.map(item => item.user_name)).size)
+  const uniqueUsers = computed(() => new Set(ideas.value.map(item => item.display_user_name || item.user_name).filter(Boolean)).size)
+  const currentTask = computed(() => weeklyOverview.value?.my_task || null)
+  const isAdminUser = computed(() => getCurrentAuthUser()?.role === 'admin')
+
+  async function fetchWeeklyOverview() {
+    try {
+      const data = await getIdeaWeeklyOverview()
+      weeklyOverview.value = data
+      if (!selectedWeek.value) selectedWeek.value = data.current_week || ''
+      if (!selectedProgressWeek.value) {
+        selectedProgressWeek.value = data.current_week || ''
+        weeklyProgress.value = data
+      }
+    } catch (e) {
+      showToast('周任务加载失败：' + (e.message || '请稍后重试'), 'error')
+    }
+  }
+
+  async function fetchWeeklyLeaderboard() {
+    try {
+      const data = await getIdeaWeeklyLeaderboard(selectedWeek.value)
+      weeklyLeaderboard.value = data.rankings || []
+    } catch (e) {
+      showToast('周榜加载失败：' + (e.message || '请稍后重试'), 'error')
+    }
+  }
+
+  async function changeLeaderboardWeek() {
+    await fetchWeeklyLeaderboard()
+  }
+
+  async function fetchWeeklyProgress() {
+    try {
+      weeklyProgress.value = await getIdeaWeeklyOverview(selectedProgressWeek.value)
+    } catch (e) {
+      showToast('周进度加载失败：' + (e.message || '请稍后重试'), 'error')
+    }
+  }
+
+  async function changeProgressWeek() {
+    await fetchWeeklyProgress()
+  }
+
+  async function refreshWeekly() {
+    await fetchWeeklyOverview()
+    await Promise.all([fetchWeeklyLeaderboard(), fetchWeeklyProgress()])
+  }
+
+  async function syncRoster() {
+    syncingRoster.value = true
+    try {
+      await syncIdeaOwnerRoster()
+      await fetchWeeklyOverview()
+      showToast('负责人名单已同步，下周任务开始使用新名单', 'success')
+    } catch (e) {
+      showToast('名单同步失败：' + (e.message || '已保留最近成功快照'), 'error')
+    } finally {
+      syncingRoster.value = false
+    }
+  }
 
   async function fetchIdeas() {
     try {
@@ -132,7 +263,8 @@ export function useIdeaBoard() {
           comments: Array.isArray(item.comments) ? item.comments : [],
           favorite_count: Number(item.favorite_count || 0),
           click_count: Number(item.click_count || 0),
-          is_favorited: Boolean(item.is_favorited)
+          is_favorited: Boolean(item.is_favorited),
+          category: normalizeIdeaCategory(item.category)
         }))
       }
     } catch(e) {
@@ -140,142 +272,110 @@ export function useIdeaBoard() {
     }
   }
 
-  async function doParseSingle() {
-    if (!inputUrl.value.trim()) return
-    parsing.value = true
-    parseError.value = ''
-
-    const rawInput = inputUrl.value.trim()
-    const videoUrl = extractVideoUrl(rawInput)
-    if (!videoUrl) {
-      parseError.value = '未检测到视频链接，请输入包含抖音或B站链接的文本'
-      parsing.value = false
-      return
+  async function analyzeSourceText({ sourceUrl, platform, text, pageTitle = '', description = '' }) {
+    const sourceText = compactText(text)
+    if (platform !== 'web' && lowSignalTranscript(sourceText)) {
+      return manualReviewResult(platform, pageTitle)
     }
+    if (!sourceText && !description) return manualReviewResult(platform, pageTitle)
 
-    const note = rawInput.replace(videoUrl, '').trim() || inputNote.value.trim()
-    let timer = null
     try {
-      const isBilibili = videoUrl.includes('bilibili.com') || videoUrl.includes('b23.tv')
-      const platform = isBilibili ? 'bilibili' : 'douyin'
-      const transcribeApi = isBilibili ? '/api/transcribe/bilibili' : '/api/transcribe/douyin'
-      const timeoutMs = isBilibili ? 300000 : 180000
-
-      const controller = new AbortController()
-      timer = setTimeout(() => controller.abort(), timeoutMs)
-      const data = await request(transcribeApi, {
-        method: 'POST',
-        body: { url: videoUrl },
-        signal: controller.signal
-      })
-      clearTimeout(timer)
-      timer = null
-      if (!data.text) {
-        parseError.value = data.error || '解析失败'
-        parsing.value = false
-        return
-      }
-
-      const fullText = data.text || ''
       const aiData = await request('/api/chat-minimax', {
         method: 'POST',
         body: {
-          system: '你是一个短视频内容分析专家。从视频转写文本中提取信息，输出JSON格式：\n{ "short_title": "8字以内的爆款标题", "summary": "50字以内的视频内容总结", "tags": ["标签1", "标签2", "标签3"] }\n要求：标题要有吸引力，标签精准。只输出JSON，不要其他内容。',
-          message: '视频链接：' + videoUrl + '\n\n转写文本：\n' + fullText.substring(0, 3000)
+          system: `你是创意选题编辑。请判断素材是否具备清晰、可复述的信息，再整理成创意卡片。
+同时判断分类：仅当素材核心是 AI、软件、硬件、笔记本、手机、电脑、芯片、相机等数码内容时，category 输出 digital；游戏及其他所有非数码内容都输出 game。不要输出其他分类。
+以下内容视为不可用：纯音乐或环境音、碎片化直播闲聊、重复口头禅、无法形成明确事件/观点的乱码转写。
+不要逐字复述原文，不要把转写稿或网页正文直接复制进摘要。
+只输出 JSON：
+{"usable":true,"category":"game|digital","source_type":"spoken_video|article|music_or_ambient|livestream_chatter|unclear","short_title":"18字以内","summary":"30到70字的一句话摘要","tags":["标签1","标签2","标签3"],"reason":"不可用时简述原因"}
+可用素材的标题要说明具体事件或观点，标签最多4个；不可用时 usable=false，摘要和标签留空。`,
+          message: `素材类型：${platform === 'web' ? '网页' : '视频'}
+素材链接：${sourceUrl}
+页面标题：${compactText(pageTitle).slice(0, 240)}
+页面描述：${compactText(description).slice(0, 500)}
+
+待整理内容：
+${sourceText.slice(0, 5000)}`
         }
       })
-      let shortTitle = ''
-      let summary = ''
-      let tags = []
-
-      try {
-        const match = aiData.reply.match(/\{[\s\S]*\}/)
-        if (match) {
-          const parsed = JSON.parse(match[0])
-          shortTitle = parsed.short_title || ''
-          summary = parsed.summary || ''
-          tags = Array.isArray(parsed.tags) ? parsed.tags.slice(0, 4) : []
+      const match = String(aiData.reply || '').match(/\{[\s\S]*\}/)
+      if (!match) throw new Error('AI 未返回可解析结果')
+      const parsed = JSON.parse(match[0])
+      const usable = parsed.usable !== false && String(parsed.usable).toLowerCase() !== 'false'
+      if (!usable) return manualReviewResult(platform, pageTitle)
+      const shortTitle = compactText(parsed.short_title).slice(0, 36)
+      const summary = compactText(parsed.summary).slice(0, 140)
+      const tags = Array.isArray(parsed.tags)
+        ? parsed.tags.map(tag => compactText(tag).slice(0, 16)).filter(Boolean).slice(0, 4)
+        : []
+      if (!shortTitle || !summary) return manualReviewResult(platform, pageTitle)
+      return { usable: true, category: normalizeIdeaCategory(parsed.category), shortTitle, summary, tags }
+    } catch (e) {
+      if (platform === 'web' && (pageTitle || description)) {
+        const summary = compactText(description).slice(0, 120)
+        if (summary) {
+          return {
+            usable: true,
+            category: normalizeIdeaCategory([pageTitle, description].join(' ')),
+            shortTitle: compactText(pageTitle).slice(0, 36) || '网页素材',
+            summary,
+            tags: ['网页素材']
+          }
         }
-      } catch(e) {}
-
-      if (!shortTitle) shortTitle = platform === 'bilibili' ? 'B站视频' : '抖音视频'
-      if (!summary) summary = fullText.substring(0, 200).trim()
-
-      const createData = await addIdea({
-        user_name: currentUser.value,
-        platform,
-        video_url: videoUrl,
-        video_title: shortTitle,
-        summary,
-        tags,
-        note,
-      })
-      if (createData.id) {
-        await fetchIdeas()
-        inputUrl.value = ''
-        inputNote.value = ''
-      } else {
-        parseError.value = createData.error || '保存失败'
       }
-    } catch(e) {
-      if (timer) clearTimeout(timer)
-      parseError.value = e.name === 'AbortError' ? '请求超时' : '网络错误：' + e.message
-    } finally {
-      parsing.value = false
+      return manualReviewResult(platform, pageTitle)
     }
   }
 
-  async function transcribeAndSaveIdea(videoUrl, note) {
+  async function processAndSaveIdea(sourceUrl, note) {
     let timer = null
     try {
-      const platform = getVideoPlatform(videoUrl)
-      const isBilibili = platform === 'bilibili'
-      const transcribeApi = isBilibili ? '/api/transcribe/bilibili' : '/api/transcribe/douyin'
-      const timeoutMs = isBilibili ? 900000 : 300000
+      const platform = getSourcePlatform(sourceUrl)
+      let sourceText = ''
+      let pageTitle = ''
+      let description = ''
 
-      const controller = new AbortController()
-      timer = setTimeout(() => controller.abort(), timeoutMs)
-      const data = await request(transcribeApi, {
-        method: 'POST',
-        body: { url: videoUrl },
-        signal: controller.signal
+      if (platform === 'web') {
+        const page = await readIdeaWebSource(sourceUrl)
+        sourceText = page.text || ''
+        pageTitle = page.title || ''
+        description = page.description || ''
+      } else {
+        const isBilibili = platform === 'bilibili'
+        const transcribeApi = isBilibili ? '/api/transcribe/bilibili' : '/api/transcribe/douyin'
+        const timeoutMs = isBilibili ? 900000 : 300000
+        const controller = new AbortController()
+        timer = setTimeout(() => controller.abort(), timeoutMs)
+        const data = await request(transcribeApi, {
+          method: 'POST',
+          body: { url: sourceUrl },
+          signal: controller.signal
+        })
+        clearTimeout(timer)
+        timer = null
+        if (!data.text && data.error) throw new Error(data.error)
+        sourceText = data.text || ''
+        pageTitle = data.title || data.video_title || data.desc || ''
+      }
+
+      const analysis = await analyzeSourceText({
+        sourceUrl,
+        platform,
+        text: sourceText,
+        pageTitle,
+        description
       })
-      clearTimeout(timer)
-      timer = null
-      if (!data.text) throw new Error(data.error || '解析失败')
-
-      const fullText = data.text || ''
-      const aiData = await request('/api/chat-minimax', {
-        method: 'POST',
-        body: {
-          system: '你是一个短视频内容分析专家。从视频转写文本中提取信息，输出JSON格式：\n{ "short_title": "8字以内的爆款标题", "summary": "50字以内的视频内容总结", "tags": ["标签1", "标签2", "标签3"] }\n要求：标题要有吸引力，标签精准。只输出JSON，不要其他内容。',
-          message: '视频链接：' + videoUrl + '\n\n转写文本：\n' + fullText.substring(0, 3000)
-        }
-      })
-      let shortTitle = ''
-      let summary = ''
-      let tags = []
-
-      try {
-        const match = aiData.reply.match(/\{[\s\S]*\}/)
-        if (match) {
-          const parsed = JSON.parse(match[0])
-          shortTitle = parsed.short_title || ''
-          summary = parsed.summary || ''
-          tags = Array.isArray(parsed.tags) ? parsed.tags.slice(0, 4) : []
-        }
-      } catch(e) {}
-
-      if (!shortTitle) shortTitle = platform === 'bilibili' ? 'B站视频' : '抖音视频'
-      if (!summary) summary = fullText.substring(0, 200).trim()
 
       const createData = await addIdea({
+        weekly_task: Boolean(currentTask.value),
         user_name: currentUser.value,
         platform,
-        video_url: videoUrl,
-        video_title: shortTitle,
-        summary,
-        tags,
+        video_url: sourceUrl,
+        video_title: analysis.shortTitle,
+        summary: analysis.summary,
+        tags: analysis.tags,
+        category: analysis.category,
         note,
       })
       if (!createData.id) throw new Error(createData.error || '保存失败')
@@ -287,21 +387,22 @@ export function useIdeaBoard() {
   }
 
   async function doParse() {
+    if (parsing.value) return
     const rawInput = inputUrl.value.trim()
     if (!rawInput) return
 
-    const videoUrls = extractVideoUrls(rawInput)
-    if (!videoUrls.length) {
-      parseError.value = '未检测到视频链接，请粘贴抖音或B站链接'
+    const sourceUrls = extractSourceUrls(rawInput)
+    if (!sourceUrls.length) {
+      parseError.value = '未检测到素材链接，请粘贴抖音、B站或普通网页链接'
       return
     }
 
-    const inlineNote = videoUrls.length === 1 ? rawInput.replace(extractVideoUrl(rawInput), '').trim() : ''
+    const inlineNote = sourceUrls.length === 1 ? rawInput.replace(sourceUrls[0], '').trim() : ''
     const note = inputNote.value.trim() || inlineNote
     parsing.value = true
     parseError.value = ''
     parseProgress.value = {
-      total: videoUrls.length,
+      total: sourceUrls.length,
       done: 0,
       failed: 0,
       current: ''
@@ -309,15 +410,15 @@ export function useIdeaBoard() {
 
     const failures = []
     try {
-      for (const videoUrl of videoUrls) {
+      for (const sourceUrl of sourceUrls) {
         parseProgress.value = {
           ...parseProgress.value,
-          current: videoUrl
+          current: sourceUrl
         }
         try {
-          await transcribeAndSaveIdea(videoUrl, note)
+          await processAndSaveIdea(sourceUrl, note)
         } catch (e) {
-          failures.push({ url: videoUrl, message: e.name === 'AbortError' ? '请求超时' : e.message || '处理失败' })
+          failures.push({ url: sourceUrl, message: e.name === 'AbortError' ? '请求超时' : e.message || '处理失败' })
           parseProgress.value = {
             ...parseProgress.value,
             failed: failures.length
@@ -330,8 +431,8 @@ export function useIdeaBoard() {
         }
       }
 
-      await fetchIdeas()
-      const successCount = videoUrls.length - failures.length
+      await Promise.all([fetchIdeas(), refreshWeekly()])
+      const successCount = sourceUrls.length - failures.length
       if (successCount > 0) {
         inputUrl.value = ''
         inputNote.value = ''
@@ -518,14 +619,19 @@ export function useIdeaBoard() {
 
   function openEditIdea(idea) {
     editingIdea.value = idea
+    const requiresManualReview = (Array.isArray(idea.tags) && idea.tags.includes('待人工整理')) ||
+      compactText(idea.summary).length > 140
     editForm.value = {
       id: idea.id,
       platform: idea.platform || 'douyin',
       video_url: idea.video_url || '',
       video_title: idea.video_title || '',
-      summary: idea.summary || '',
-      note: idea.note || '',
-      tagsText: Array.isArray(idea.tags) ? idea.tags.join(', ') : ''
+      summary: requiresManualReview ? '' : (idea.summary || ''),
+        note: idea.note || '',
+        category: normalizeIdeaCategory(idea.category),
+        tagsText: Array.isArray(idea.tags)
+        ? idea.tags.filter(tag => tag !== '待人工整理').join(', ')
+        : ''
     }
   }
 
@@ -537,11 +643,12 @@ export function useIdeaBoard() {
   async function saveIdeaEdit() {
     const form = editForm.value
     if (!form.video_url.trim()) {
-      showToast('请填写视频链接', 'error')
+      showToast('请填写素材链接', 'error')
       return
     }
     savingEdit.value = true
     try {
+      const nextCategory = normalizeIdeaCategory(form.category)
       const tags = form.tagsText
         .split(/[,，\n]/)
         .map(tag => tag.trim())
@@ -554,14 +661,18 @@ export function useIdeaBoard() {
         video_title: form.video_title.trim(),
         summary: form.summary.trim(),
         note: form.note.trim(),
+        category: nextCategory,
         tags
       })
       if (data.error || data.updated === 0) {
         showToast(data.error || '没有更新权限或记录不存在', 'error')
         return
       }
+      // Keep a manually reclassified card visible instead of leaving the
+      // board on its former category and making it appear to disappear.
+      activeCategory.value = nextCategory
       closeEditIdea()
-      fetchIdeas().catch(() => {})
+      await fetchIdeas()
       showToast('创意已更新', 'success')
     } catch(e) {
       showToast('保存失败：' + (e.message || '未知错误'), 'error')
@@ -571,6 +682,7 @@ export function useIdeaBoard() {
   }
 
   function getAvatar(name) {
+    name = String(name || '用户')
     const emojis = ['🐰', '🌸', '🌙', '⭐', '🔥', '💎', '🎮', '🎯']
     let hash = 0
     for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash)
@@ -579,8 +691,20 @@ export function useIdeaBoard() {
 
   function platformLabel(platform) {
     if (platform === 'bilibili') return '📺 B站'
+    if (platform === 'web') return '🌐 网页'
     if (platform === 'hot') return '热点'
     return '🎵 抖音'
+  }
+
+  function needsManualReview(idea) {
+    const tags = Array.isArray(idea && idea.tags) ? idea.tags : []
+    return tags.includes('待人工整理') || compactText(idea && idea.summary).length > 140
+  }
+
+  function cardSummaryText(idea) {
+    if (!idea || !idea.summary) return ''
+    if (needsManualReview(idea)) return '这条素材没有形成可靠摘要，请进入编辑模式补充。'
+    return compactText(idea.summary)
   }
 
   function formatTime(ts) {
@@ -595,8 +719,11 @@ export function useIdeaBoard() {
   }
 
   onMounted(() => {
-    fetchIdeas()
-    refreshTimer = setInterval(fetchIdeas, 30000)
+    Promise.all([fetchIdeas(), fetchWeeklyOverview()]).then(() => Promise.all([fetchWeeklyLeaderboard(), fetchWeeklyProgress()]))
+    refreshTimer = setInterval(() => {
+      fetchIdeas()
+      refreshWeekly()
+    }, 30000)
   })
 
   onUnmounted(() => {
@@ -605,6 +732,8 @@ export function useIdeaBoard() {
 
   return {
     activeTab,
+    activeCategory,
+    boardView,
     canEditIdea,
     canDeleteComment,
     closeEditIdea,
@@ -612,6 +741,9 @@ export function useIdeaBoard() {
     commentDrafts,
     commentMenu,
     currentUser,
+    currentTask,
+    changeLeaderboardWeek,
+    changeProgressWeek,
     deleteIdea,
     doParse,
     editForm,
@@ -621,23 +753,33 @@ export function useIdeaBoard() {
     getAvatar,
     platformLabel,
     ideas,
+    isAdminUser,
     inputNote,
     inputUrl,
+    selectedWeek,
+    selectedProgressWeek,
     parseError,
     parseProgress,
     parsing,
     removeIdeaComment,
     saveIdeaEdit,
     savingEdit,
+    syncRoster,
+    syncingRoster,
     submitIdeaComment,
     isSavingComment,
     isSavingFavorite,
+    cardSummaryText,
+    needsManualReview,
     openEditIdea,
     openCommentMenu,
     recordClick,
     toggleFavorite,
     closeCommentMenu,
     tabs: IDEA_TABS,
-    uniqueUsers
+    uniqueUsers,
+    weeklyLeaderboard,
+    weeklyOverview,
+    weeklyProgress
   }
 }

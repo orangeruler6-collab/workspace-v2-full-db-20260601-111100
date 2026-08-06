@@ -560,6 +560,13 @@ def read_profit_spreadsheet(year=0, month=0, mode='one_price'):
 def main(payload):
     action = payload.get('action')
     params = payload.get('params') or {}
+    if action == 'read_document':
+        url = str(params.get('url') or '').strip()
+        if not url:
+            return {'error': 'missing document url'}
+        ensure_wecom_config()
+        text = read_wecom_document(url)
+        return {'ok': True, 'title': '企业微信云文档', 'text': text, 'content': text}
     if action == 'read_profit_spreadsheet':
         return read_profit_spreadsheet(int(params.get('year') or 0), int(params.get('month') or 0), params.get('mode') or 'one_price')
     return {'code': -1, 'msg': 'unknown action'}

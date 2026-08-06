@@ -120,11 +120,54 @@ async function processVideos(
       const index = nextIndex;
       nextIndex += 1;
       const video = candidates[index];
-      await processVideo(input, hooks, result, video, index, candidates.length, douyinMediaUrls.get(video.id));
+      const timeout = createVideoTimeoutSignal(hooks.signal);
+      try {
+        await processVideo(
+          input,
+          { ...hooks, signal: timeout.signal },
+          result,
+          video,
+          index,
+          candidates.length,
+          douyinMediaUrls.get(video.id)
+        );
+      } catch (error) {
+        if (!timeout.timedOut() || hooks.signal?.aborted) throw error;
+        const message = `单视频转写超过 ${Math.round(timeout.timeoutMs / 1000)} 秒，已跳到下一条`;
+        result.failed += 1;
+        await markTranscriptFailed(input.platform, input.accountId, video.id, message).catch(() => undefined);
+        const event = buildVideoEvent(result, { video, status: "failed", error: message });
+        appendVideoResult(result, event);
+        hooks.onVideoResult?.(event);
+      } finally {
+        timeout.dispose();
+      }
     }
   }
 
   await Promise.all(Array.from({ length: Math.min(concurrency, candidates.length) }, worker));
+}
+
+function createVideoTimeoutSignal(parent?: AbortSignal) {
+  const configured = Number.parseInt(process.env.VIDEO_TRANSCRIBE_ITEM_TIMEOUT_MS || "", 10);
+  const timeoutMs = Number.isFinite(configured) ? Math.max(configured, 30_000) : 300_000;
+  const controller = new AbortController();
+  let didTimeOut = false;
+  const abortFromParent = () => controller.abort(parent?.reason);
+  if (parent) parent.addEventListener("abort", abortFromParent, { once: true });
+  const timer = setTimeout(() => {
+    didTimeOut = true;
+    controller.abort(new Error(`单视频转写超过 ${Math.round(timeoutMs / 1000)} 秒`));
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    timeoutMs,
+    timedOut: () => didTimeOut,
+    dispose() {
+      clearTimeout(timer);
+      if (parent) parent.removeEventListener("abort", abortFromParent);
+    }
+  };
 }
 
 async function preloadDouyinMediaUrls(

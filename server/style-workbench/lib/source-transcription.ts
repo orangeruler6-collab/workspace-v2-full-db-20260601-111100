@@ -1,5 +1,6 @@
 import { extractRewriteSourceMaterial, RewriteSourceExtraction, SourceMaterial } from "./source-extraction";
 import { isSupportedVideoSourceLink, transcribeLinkSource, LinkTranscriptionResult } from "./transcription";
+import { getVideoComparableKey } from "./platform-links";
 
 type ResolveRewriteSourceMaterialOptions = {
   linkMode?: "all" | "video-only";
@@ -13,40 +14,45 @@ export async function resolveRewriteSourceMaterial(
   const extracted = extractRewriteSourceMaterial(input);
   if (!extracted.materials.some((material) => material.urls.length)) return extracted;
 
-  const materials = await Promise.all(
-    extracted.materials.map(async (material) => {
-      if (!material.urls.length) return material;
-
-      const transcriptBlocks: string[] = [];
-      const errors: string[] = [];
-      for (const url of material.urls) {
-        throwIfAborted(options.signal);
-        if (options.linkMode === "video-only" && !isSupportedVideoSourceLink(url)) continue;
-        try {
-          const result = await transcribeLinkSource({
-            url,
-            titleHint: material.text,
-            signal: options.signal
-          });
-          if (result.source === "metadata" || !result.text.trim()) {
-            throw new Error(result.fallbackReason || "只解析到视频标题，没有取得可用视频文稿。");
-          }
-          transcriptBlocks.push(formatLinkTranscript(result));
-        } catch (error) {
-          if (isAbortError(error, options.signal)) throw error;
-          errors.push(`${url}：${error instanceof Error ? error.message : "链接转写失败"}`);
-        }
+  const videosByKey = new Map<string, string>();
+  for (const url of extracted.materials.flatMap((material) => material.urls)) {
+    if (!isSupportedVideoSourceLink(url)) continue;
+    const key = getVideoComparableKey(url) || url.toLowerCase();
+    if (!videosByKey.has(key)) videosByKey.set(key, url);
+  }
+  const videoUrls = [...videosByKey.values()];
+  const outcomes = new Map<string, { result?: LinkTranscriptionResult; error?: string }>();
+  await mapWithConcurrency(videoUrls, 2, async (url) => {
+    throwIfAborted(options.signal);
+    const titleHint = extracted.materials.find((material) => material.urls.includes(url))?.text;
+    try {
+      const result = await transcribeLinkSource({ url, titleHint, signal: options.signal });
+      if (result.source === "metadata" || !result.text.trim()) {
+        throw new Error(result.fallbackReason || "只解析到视频标题，没有取得可用视频文稿。");
       }
+      outcomes.set(getVideoComparableKey(url) || url.toLowerCase(), { result });
+    } catch (error) {
+      if (isAbortError(error, options.signal)) throw error;
+      outcomes.set(getVideoComparableKey(url) || url.toLowerCase(), { error: error instanceof Error ? error.message : "链接转写失败" });
+    }
+  });
 
-      return {
-        ...material,
-        transcribedText: transcriptBlocks.join("\n\n").trim(),
-        transcriptionError: errors.join("\n")
-      } satisfies SourceMaterial;
-    })
-  );
+  const materials = extracted.materials.map((material) => {
+    const transcriptBlocks: string[] = [];
+    const errors: string[] = [];
+    for (const url of material.urls) {
+      const outcome = outcomes.get(getVideoComparableKey(url) || url.toLowerCase());
+      if (outcome?.result) transcriptBlocks.push(formatLinkTranscript(outcome.result));
+      if (outcome?.error) errors.push(`${url}：${outcome.error}`);
+    }
+    return {
+      ...material,
+      transcribedText: transcriptBlocks.join("\n\n").trim(),
+      transcriptionError: errors.join("\n")
+    } satisfies SourceMaterial;
+  });
 
-  const linkMaterials = materials.filter((material) => material.urls.length);
+  const linkMaterials = materials.filter((material) => material.urls.some((url) => isSupportedVideoSourceLink(url)));
   const attemptedLinkMaterials = linkMaterials.filter((material) => material.transcribedText?.trim() || material.transcriptionError?.trim());
   const successfulLinkMaterials = linkMaterials.filter((material) => material.transcribedText?.trim());
   if (attemptedLinkMaterials.length && !successfulLinkMaterials.length) {
@@ -109,4 +115,16 @@ function formatLinkTranscript(result: LinkTranscriptionResult) {
   lines.push(`视频文稿：\n${result.text}`);
   if (result.fallbackReason) lines.push(`转写说明：${result.fallbackReason}`);
   return lines.join("\n");
+}
+
+async function mapWithConcurrency<T>(items: T[], limit: number, worker: (item: T) => Promise<void>) {
+  let cursor = 0;
+  async function run() {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      await worker(items[index]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
 }

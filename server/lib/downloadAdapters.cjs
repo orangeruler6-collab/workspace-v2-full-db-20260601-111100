@@ -1,4 +1,5 @@
 const fs = require('fs');
+const http = require('http');
 const https = require('https');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -56,6 +57,171 @@ function bilibiliCookiesFile() {
     process.env.APPDATA && path.join(process.env.APPDATA, 'ChangWanContentBoard', 'auth', 'bilibili-cookies.txt')
   ];
   return candidates.find(isExecutableFile) || '';
+}
+
+function bilibiliCookies() {
+  const file = bilibiliCookiesFile();
+  if (!file) return { file: '', header: '', session: 'missing' };
+  const now = Math.floor(Date.now() / 1000);
+  const pairs = [];
+  let session = 'missing';
+  try {
+    String(fs.readFileSync(file, 'utf8')).split(/\r?\n/).forEach(rawLine => {
+      const line = rawLine.replace(/^#HttpOnly_/, '');
+      if (!line || line.startsWith('#')) return;
+      const columns = line.split('\t');
+      if (columns.length < 7) return;
+      const expires = Number(columns[4] || 0);
+      const name = columns[5];
+      const value = columns.slice(6).join('\t');
+      const live = !expires || expires > now;
+      if (name === 'SESSDATA') session = live ? 'valid' : 'expired';
+      if (live && name && value) pairs.push(name + '=' + value);
+    });
+  } catch(e) {
+    return { file, header: '', session: 'unreadable' };
+  }
+  return { file, header: pairs.join('; '), session };
+}
+
+function localJson(url, options) {
+  return new Promise(resolve => {
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch (e) {
+      resolve({ ok: false, error: 'invalid local URL' });
+      return;
+    }
+    if (!['127.0.0.1', 'localhost', '::1'].includes(parsed.hostname)) {
+      resolve({ ok: false, error: 'local endpoint required' });
+      return;
+    }
+    const settings = options && typeof options === 'object' ? options : {};
+    const payload = settings.body === undefined
+      ? ''
+      : typeof settings.body === 'string' ? settings.body : JSON.stringify(settings.body);
+    const client = parsed.protocol === 'https:' ? https : http;
+    const req = client.request(parsed, {
+      method: settings.method || 'GET',
+      headers: Object.assign({}, settings.headers, payload ? {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(payload)
+      } : {})
+    }, res => {
+      let data = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => { data += chunk; });
+      res.on('end', () => {
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          resolve({ ok: false, error: 'HTTP ' + res.statusCode });
+          return;
+        }
+        try { resolve({ ok: true, data: JSON.parse(data) }); }
+        catch (e) { resolve({ ok: false, error: 'invalid local JSON' }); }
+      });
+    });
+    req.on('error', err => resolve({ ok: false, error: err.message || String(err) }));
+    req.setTimeout(settings.timeout || 3000, () => req.destroy(new Error('local request timeout')));
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+function writeBilibiliCookiesFile(cookies) {
+  const file = process.env.BILIBILI_COOKIES_FILE
+    || process.env.APPDATA && path.join(process.env.APPDATA, 'ChangWanContentBoard', 'auth', 'bilibili-cookies.txt');
+  if (!file) return { ok: false, error: 'Bilibili cookie file path unavailable' };
+  const items = (cookies || [])
+    .filter(cookie => /(^|\.)bilibili\.com$/i.test(String(cookie.domain || '')))
+    .filter(cookie => cookie.name && cookie.value);
+  if (!items.some(cookie => cookie.name === 'SESSDATA')) {
+    return { ok: false, error: 'data collection browser is not logged in' };
+  }
+  const lines = [
+    '# Netscape HTTP Cookie File',
+    '# Synced from the data collection Profile 1 browser bridge',
+    ''
+  ];
+  items.sort((a, b) => String(a.name).localeCompare(String(b.name))).forEach(cookie => {
+    const domain = String(cookie.domain || '.bilibili.com');
+    const fileDomain = cookie.httpOnly ? '#HttpOnly_' + domain : domain;
+    const includeSubdomains = domain.startsWith('.') ? 'TRUE' : 'FALSE';
+    const secure = cookie.secure ? 'TRUE' : 'FALSE';
+    const rawExpires = cookie.expirationDate === undefined ? cookie.expires : cookie.expirationDate;
+    const expires = Number(rawExpires) > 0 ? Math.floor(Number(rawExpires)) : 0;
+    lines.push([
+      fileDomain,
+      includeSubdomains,
+      cookie.path || '/',
+      secure,
+      expires,
+      cookie.name,
+      cookie.value
+    ].join('\t'));
+  });
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const backup = file + '.bak-before-profile-sync';
+    if (fs.existsSync(file) && !fs.existsSync(backup)) fs.copyFileSync(file, backup);
+    const temp = file + '.tmp';
+    fs.writeFileSync(temp, lines.join('\n') + '\n', { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(temp, file);
+    return { ok: true, file, count: items.length };
+  } catch (e) {
+    return { ok: false, error: e.message || String(e) };
+  }
+}
+
+function openCliProfileId(status) {
+  const connected = status && Array.isArray(status.profiles)
+    ? status.profiles.filter(profile => profile && profile.extensionConnected && profile.contextId)
+    : [];
+  const configured = String(process.env.BILIBILI_DOWNLOAD_OPENCLI_PROFILE || 'collector-link-crawl').trim();
+  let configuredId = configured;
+  const configFile = process.env.OPENCLI_BROWSER_PROFILES_FILE
+    || process.env.USERPROFILE && path.join(process.env.USERPROFILE, '.opencli', 'browser-profiles.json');
+  try {
+    if (configFile && fs.existsSync(configFile)) {
+      const config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+      configuredId = config && config.aliases && config.aliases[configured] || configured;
+    }
+  } catch (e) {}
+  if (connected.some(profile => profile.contextId === configuredId)) return configuredId;
+  // Profile 1 is normally the only bridge opened for downloading. This keeps
+  // downloads working after an extension reinstall changes its opaque id.
+  if (connected.length === 1) return connected[0].contextId;
+  return '';
+}
+
+async function syncBilibiliCookiesFromDataCollectionBrowser() {
+  const base = String(process.env.OPENCLI_DAEMON_URL || 'http://127.0.0.1:19825').replace(/\/+$/, '');
+  const headers = { 'X-OpenCLI': '1' };
+  const status = await localJson(base + '/status', { headers, timeout: 2500 });
+  if (!status.ok || !status.data) {
+    return { ok: false, skipped: true, error: status.error || 'data collection browser bridge is not running' };
+  }
+  const contextId = openCliProfileId(status.data);
+  if (!contextId) {
+    return { ok: false, skipped: true, error: 'data collection Profile 1 is not connected' };
+  }
+  const command = await localJson(base + '/command', {
+    method: 'POST',
+    headers,
+    timeout: 7000,
+    body: {
+      id: 'bilibili_cookie_sync_' + process.pid + '_' + Date.now(),
+      action: 'cookies',
+      domain: 'bilibili.com',
+      contextId,
+      session: 'bilibili-download',
+      timeout: 5
+    }
+  });
+  if (!command.ok || !command.data || !command.data.ok) {
+    return { ok: false, error: command.error || command.data && command.data.error || 'Profile 1 cookie sync failed' };
+  }
+  return writeBilibiliCookiesFile(command.data.data || []);
 }
 
 function runCommand(command, args, options) {
@@ -121,6 +287,30 @@ function newMediaFiles(outputDir, before) {
       try { return fs.statSync(b).size - fs.statSync(a).size; }
       catch(e) { return 0; }
     });
+}
+
+function matchingBilibiliMediaFiles(outputDir, bvid, page) {
+  const id = String(bvid || '').toLowerCase();
+  if (!id) return [];
+  const requestedPage = Number(page || 0);
+  const pagePattern = requestedPage > 1
+    ? new RegExp('(?:^|[_\\-.])p' + requestedPage + '(?:[_\\-.]|$)', 'i')
+    : null;
+  return walkFiles(outputDir)
+    .filter(file => getMediaKind(file) === 'video')
+    .filter(file => path.basename(file).toLowerCase().includes(id))
+    .filter(file => !pagePattern || pagePattern.test(path.basename(file)))
+    .sort((a, b) => {
+      try { return fs.statSync(b).size - fs.statSync(a).size; }
+      catch(e) { return 0; }
+    });
+}
+
+function printedMediaFiles(stdout) {
+  return String(stdout || '').split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+    .filter(file => path.isAbsolute(file) && fs.existsSync(file) && getMediaKind(file));
 }
 
 function detectTools(root) {
@@ -283,11 +473,11 @@ function resolutionMeetsQuality(resolution, requestedHeight) {
   if (!resolution || !requestedHeight) return true;
   const shortEdge = Math.min(resolution.width, resolution.height);
   const longEdge = Math.max(resolution.width, resolution.height);
-  return shortEdge >= requestedHeight && longEdge >= Math.round(requestedHeight * 16 / 9);
+  return shortEdge >= requestedHeight || longEdge >= Math.round(requestedHeight * 16 / 9);
 }
 
 async function verifyDownloadedQuality(result, tools, input) {
-  if (!result.ok || !Array.isArray(result.files) || !result.files.length) return result;
+  if (!Array.isArray(result.files) || !result.files.length) return result;
   const requestedHeight = requestedVideoHeight(input.quality);
   const resolutions = [];
   for (const file of result.files) {
@@ -296,19 +486,42 @@ async function verifyDownloadedQuality(result, tools, input) {
     if (resolution) resolutions.push(Object.assign({ file }, resolution));
   }
   result.resolutions = resolutions;
-  if (!requestedHeight || !resolutions.length) return result;
-
-  const accepted = resolutions.filter(item => resolutionMeetsQuality(item, requestedHeight));
-  if (accepted.length) {
-    result.files = result.files.filter(file => accepted.some(item => item.file === file) || getMediaKind(file) !== 'video');
-    return result;
-  }
-
+  if (!resolutions.length) return result;
   const best = resolutions.sort((a, b) => (b.width * b.height) - (a.width * a.height))[0];
-  result.ok = false;
-  result.error = result.tool + ' 实际只下载到 ' + best.width + 'x' + best.height
-    + '，未达到 ' + requestedHeight + 'P；继续尝试其他高画质下载方式';
+  result.files = result.files.filter(file => file === best.file || getMediaKind(file) !== 'video');
+  result.ok = true;
+  result.error = '';
+  result.requestedHeight = requestedHeight;
+  result.actualResolution = { width: best.width, height: best.height };
+  result.qualityFallback = Boolean(requestedHeight && !resolutionMeetsQuality(best, requestedHeight));
+  result.meetsRequestedQuality = !result.qualityFallback;
+  result.warning = result.qualityFallback
+    ? '源视频清晰度为 ' + best.width + 'x' + best.height + '，已按原始可用画质返回。'
+    : '';
   return result;
+}
+
+async function validateBilibiliSession(cookies) {
+  const localStatus = cookies && cookies.session || 'missing';
+  if (!cookies || !cookies.header || localStatus !== 'valid') {
+    return { status: localStatus, loggedIn: false };
+  }
+  const result = await getJson('https://api.bilibili.com/x/web-interface/nav', {
+    'User-Agent': BILI_UA,
+    'Referer': 'https://www.bilibili.com/',
+    Cookie: cookies.header
+  }, 15000);
+  if (!result.ok) {
+    return { status: 'unknown', loggedIn: false, error: result.error || 'session validation failed' };
+  }
+  const payload = result.data || {};
+  const loggedIn = payload.code === 0 && Boolean(payload.data && payload.data.isLogin);
+  return {
+    status: loggedIn ? 'valid' : 'invalid',
+    loggedIn,
+    code: payload.code,
+    message: payload.message || ''
+  };
 }
 
 async function tryBilibiliPlayurl(input) {
@@ -316,10 +529,12 @@ async function tryBilibiliPlayurl(input) {
   const pageInfo = parseBilibiliPage(input);
   const requestedPage = pageInfo.page || 1;
   const pageUrl = downloadUrlForBvid(input.bvid, input.url, requestedPage);
+  const cookies = bilibiliCookies();
   const headers = {
     'User-Agent': BILI_UA,
     'Referer': 'https://www.bilibili.com/'
   };
+  if (cookies.header) headers.Cookie = cookies.header;
   const view = await getJson('https://api.bilibili.com/x/web-interface/view?bvid=' + encodeURIComponent(input.bvid), headers, 30000);
   if (!view.ok) return { ok: false, tool: 'BiliPlayurl', files: [], error: 'view api failed: ' + view.error };
   const data = view.data && view.data.data || {};
@@ -350,7 +565,8 @@ async function tryBilibiliPlayurl(input) {
   const downloaded = await downloadHttpFile(mediaUrl, filePath, {
     'User-Agent': BILI_UA,
     'Referer': pageUrl,
-    'Origin': 'https://www.bilibili.com'
+    'Origin': 'https://www.bilibili.com',
+    ...(cookies.header ? { Cookie: cookies.header } : {})
   }, input.timeout || 15 * 60 * 1000);
   const files = downloaded.ok && fs.existsSync(filePath) && fs.statSync(filePath).size > 0 ? [filePath] : [];
   return {
@@ -397,21 +613,39 @@ async function tryYtDlp(tool, input) {
   const url = downloadUrlForBvid(input.bvid, input.url, pageInfo.page);
   const before = new Set(walkFiles(input.outputDir));
   const outPattern = path.join(input.outputDir, '%(title).100B_' + (pageInfo.page ? 'P' + pageInfo.page + '_' : '') + '%(id)s.%(ext)s');
-  const cookiesFile = bilibiliCookiesFile();
+  const cookies = bilibiliCookies();
+  const requestedHeight = requestedVideoHeight(input.quality);
+  if (requestedHeight >= 1080 && ['missing', 'expired', 'unreadable', 'invalid'].includes(input.bilibiliAuthStatus)) {
+    return {
+      ok: false,
+      skipped: true,
+      tool: 'yt-dlp',
+      error: 'B站登录态失效，跳过必然失败的 1080P 下载重试'
+    };
+  }
+  const format = requestedHeight
+    ? 'bv*[height<=' + requestedHeight + ']+ba/bestvideo[height<=' + requestedHeight + ']+bestaudio/best[height<=' + requestedHeight + ']'
+    : 'bv*+ba/bestvideo+bestaudio/best';
   const args = [
     '-f',
-    'bv*+ba/bestvideo+bestaudio/best',
+    format,
     '--merge-output-format',
     'mp4',
     '--no-playlist',
     '--restrict-filenames',
+    '--print',
+    'after_move:filepath',
     '-o',
     outPattern
   ];
-  if (cookiesFile) args.push('--cookies', cookiesFile);
+  if (cookies.file) args.push('--cookies', cookies.file);
   args.push(url);
   const result = await runCommand(tool, args, { timeout: input.timeout || 15 * 60 * 1000 });
-  const files = newMediaFiles(input.outputDir, before);
+  const files = Array.from(new Set(
+    newMediaFiles(input.outputDir, before)
+      .concat(printedMediaFiles(result.stdout))
+      .concat(result.ok ? matchingBilibiliMediaFiles(input.outputDir, input.bvid, pageInfo.page) : [])
+  ));
   return {
     ok: result.ok && files.length > 0,
     tool: 'yt-dlp',
@@ -455,40 +689,93 @@ async function downloadBilibili(input) {
   if (!input.outputDir) throw new Error('outputDir required');
   fs.mkdirSync(input.outputDir, { recursive: true });
 
+  const cookieSync = await syncBilibiliCookiesFromDataCollectionBrowser();
+  const cookies = bilibiliCookies();
+  const auth = await validateBilibiliSession(cookies);
+  const runInput = Object.assign({}, input, { bilibiliAuthStatus: auth.status });
   const attempts = [];
-  const order = [
-    () => tryBBDown(tools.bbdown, input),
-    () => tryYtDlp(tools.ytdlp, input),
-    () => tryOpenCli(tools.opencli, input),
-    () => tryBilibiliPlayurl(input)
-  ];
+  const authUnavailable = ['missing', 'expired', 'unreadable', 'invalid'].includes(auth.status);
+  const order = authUnavailable
+    ? [
+        () => tryBBDown(tools.bbdown, runInput),
+        () => tryOpenCli(tools.opencli, runInput),
+        () => tryBilibiliPlayurl(runInput),
+        () => tryYtDlp(tools.ytdlp, runInput)
+      ]
+    : [
+        () => tryBBDown(tools.bbdown, runInput),
+        () => tryYtDlp(tools.ytdlp, runInput),
+        () => tryOpenCli(tools.opencli, runInput),
+        () => tryBilibiliPlayurl(runInput)
+      ];
+  let bestFallback = null;
 
   for (const run of order) {
-    const result = await verifyDownloadedQuality(await run(), tools, input);
+    const result = await verifyDownloadedQuality(await run(), tools, runInput);
     attempts.push(result);
     if (result.ok) {
+      if (result.qualityFallback) {
+        const pixels = result.actualResolution
+          ? Number(result.actualResolution.width || 0) * Number(result.actualResolution.height || 0)
+          : 0;
+        const currentPixels = bestFallback && bestFallback.actualResolution
+          ? Number(bestFallback.actualResolution.width || 0) * Number(bestFallback.actualResolution.height || 0)
+          : -1;
+        if (!bestFallback || pixels > currentPixels) bestFallback = result;
+        continue;
+      }
       return {
         ok: true,
         platform: 'bilibili',
         tool: result.tool,
         files: result.files,
         attempts,
-        tools
+        tools,
+        qualityFallback: Boolean(result.qualityFallback),
+        requestedHeight: result.requestedHeight || 0,
+        actualResolution: result.actualResolution || null,
+        warning: result.warning || '',
+        authStatus: auth.status,
+        cookieSync: cookieSync.ok ? 'data-collection-browser' : 'file'
       };
     }
   }
 
+  if (bestFallback) {
+    const actual = bestFallback.actualResolution;
+    const loginWarning = authUnavailable && requestedVideoHeight(input.quality) >= 1080
+      ? 'B站登录态已失效，1080P 需要重新登录；本次已快速回退到 '
+        + (actual ? actual.width + 'x' + actual.height : '当前可用清晰度') + '。'
+      : bestFallback.warning || '';
+    return {
+      ok: true,
+      platform: 'bilibili',
+      tool: bestFallback.tool,
+      files: bestFallback.files,
+      attempts,
+      tools,
+      qualityFallback: true,
+      requestedHeight: bestFallback.requestedHeight || requestedVideoHeight(input.quality),
+      actualResolution: actual || null,
+      warning: loginWarning,
+      authStatus: auth.status,
+      cookieSync: cookieSync.ok ? 'data-collection-browser' : 'file'
+    };
+  }
+
   const details = attempts.filter(item => !item.skipped).map(item => item.tool + ': ' + (item.error || 'failed')).join(' | ');
-  const requestedHeight = requestedVideoHeight(input.quality);
+  const cookieHint = auth.status === 'valid'
+    ? ''
+    : ' B 站登录 Cookie 缺失或已过期，请用桌面的“数据收集专用”快捷方式重新登录并刷新 Cookie。';
   return {
     ok: false,
     platform: 'bilibili',
     files: [],
     attempts,
     tools,
-    error: requestedHeight >= 1080
-      ? '未取得真实 1080P 文件。B站登录 Cookie 可能已过期，请用桌面的“数据收集专用”快捷方式重新登录并刷新 Cookie。' + (details ? ' ' + details : '')
-      : details || 'No available downloader. Install BBDown or a real yt-dlp executable.'
+    authStatus: auth.status,
+    cookieSync: cookieSync.ok ? 'data-collection-browser' : 'file',
+    error: '未取得可播放的视频文件。' + cookieHint + (details ? ' ' + details : '')
   };
 }
 

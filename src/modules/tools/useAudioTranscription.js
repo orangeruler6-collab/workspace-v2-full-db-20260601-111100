@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { transcribeAudioFile } from '../../api/tools'
+import { correctTranscriptText, transcribeAudioFile } from '../../api/tools'
 import { cleanTranscriptText } from './textCleanup'
 
 const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'wav', 'aac', 'flac', 'ogg', 'opus', 'mpeg', 'mpga']
@@ -16,7 +16,7 @@ function extractError(error, fallback) {
   return error.message || String(error) || fallback
 }
 
-export function useAudioTranscription(showToast) {
+export function useAudioTranscription(showToast, options = {}) {
   const audioFile = ref(null)
   const audioFileName = ref('')
   const audioTranscribing = ref(false)
@@ -26,6 +26,23 @@ export function useAudioTranscription(showToast) {
   const audioError = ref('')
   const audioSource = ref('')
   const audioFixing = ref(false)
+  const aiCorrectionApplied = ref(false)
+
+  async function maybeCorrectTranscript(text) {
+    if (!options.aiCorrectionEnabled?.value || !text) return text
+    audioProgressText.value = 'AI 正在纠正错别字'
+    try {
+      const result = await correctTranscriptText(text)
+      const corrected = String(result.reply || result.text || '').trim()
+      if (!corrected || /^error:/i.test(corrected)) throw new Error(result.error || corrected || '纠错结果为空')
+      if (text.length >= 80 && corrected.length < text.length * 0.55) throw new Error('纠错结果异常缩短')
+      aiCorrectionApplied.value = true
+      return corrected
+    } catch (error) {
+      showToast('AI 纠错失败，已保留原始转写', 'warning')
+      return text
+    }
+  }
 
   function setAudioFile(file) {
     if (!file) return
@@ -51,6 +68,7 @@ export function useAudioTranscription(showToast) {
     audioResult.value = ''
     audioError.value = ''
     audioSource.value = ''
+    aiCorrectionApplied.value = false
 
     let timeout = null
     let progressTimer = null
@@ -67,7 +85,8 @@ export function useAudioTranscription(showToast) {
       if (timeout) window.clearTimeout(timeout)
       if (progressTimer) window.clearInterval(progressTimer)
 
-      const text = cleanTranscriptText(data.text || data.transcript_text || '')
+      const rawText = cleanTranscriptText(data.text || data.transcript_text || '')
+      const text = await maybeCorrectTranscript(rawText)
       audioResult.value = text
       audioSource.value = data.source || data.model || 'siliconflow'
 
@@ -80,7 +99,7 @@ export function useAudioTranscription(showToast) {
       }
 
       audioProgress.value = 100
-      audioProgressText.value = 'MP3 转写完成'
+      audioProgressText.value = aiCorrectionApplied.value ? '转写完成 · AI 已纠错' : 'MP3 转写完成'
       showToast('MP3 音频转写完成', 'success')
     } catch (e) {
       if (timeout) window.clearTimeout(timeout)

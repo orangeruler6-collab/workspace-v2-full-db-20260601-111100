@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { execFile } = require('child_process');
 const { Readable, Transform } = require('stream');
 
 const DOWNLOAD_SIZE_LIMITS = {
@@ -15,6 +16,7 @@ const moduleCache = new Map();
 function createStyleWorkbenchRoutes(options) {
   const root = options.root || path.join(__dirname, '..', '..');
   const repoRoot = options.repoRoot || path.join(__dirname, '..', '..');
+  const runPython = options.runPython;
   const libraryRoot = process.env.STYLE_LIBRARY_DIR || path.join(root, 'data', 'style-library');
   process.env.STYLE_LIBRARY_DIR = libraryRoot;
 
@@ -52,7 +54,46 @@ function createStyleWorkbenchRoutes(options) {
   }
 
   function signal(body) {
-    return body && body._req ? body._req.signal : undefined;
+    if (!body || !body._req) return undefined;
+    if (body._req.signal) return body._req.signal;
+    if (body._req._usagiAbortController) return body._req._usagiAbortController.signal;
+    const controller = new AbortController();
+    body._req._usagiAbortController = controller;
+    body._req.once('aborted', function() { controller.abort(); });
+    if (body._res && typeof body._res.once === 'function') {
+      body._res.once('close', function() {
+        if (!body._res.writableEnded) controller.abort();
+      });
+    }
+    return controller.signal;
+  }
+
+  function closeDedicatedCollectorChrome() {
+    if (process.platform !== 'win32') return Promise.resolve();
+    const profileDirectory = String(process.env.OPENCLI_CHROME_PROFILE_DIRECTORY || 'Profile 1').replace(/'/g, "''");
+    const script = [
+      "$needle='--profile-directory=" + profileDirectory + "'",
+      "$needleQuoted='--profile-directory=\"" + profileDirectory + "\"'",
+      "Get-CimInstance Win32_Process -Filter \"name = 'chrome.exe'\" |",
+      "Where-Object { $_.CommandLine -and ($_.CommandLine.Contains($needle) -or $_.CommandLine.Contains($needleQuoted)) } |",
+      "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+    ].join(' ');
+    return new Promise(function(resolve) {
+      execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script], { windowsHide: true }, function() {
+        resolve();
+      });
+    });
+  }
+
+  function enrichBilibiliVideosInBackground(opencli, storage, account, videos) {
+    Promise.resolve().then(async function() {
+      for (const video of videos) {
+        const hydrated = await opencli.hydrateBilibiliVideoStats(video).catch(function() { return null; });
+        if (hydrated) await storage.saveVideo(account, hydrated).catch(function() { return null; });
+      }
+    }).finally(function() {
+      return closeDedicatedCollectorChrome();
+    }).catch(function() {});
   }
 
   function bool(value) {
@@ -264,12 +305,21 @@ function createStyleWorkbenchRoutes(options) {
       if (methodName === 'DELETE') return storage.deleteAccounts(stringList(body.accountIds));
       throw new Error('请求方法不正确。');
     }),
+    '/api/accounts/delete': method('POST', async function(body) {
+      const accountIds = stringList(body.accountIds);
+      if (!accountIds.length) throw new Error('请选择要删除的达人账号。');
+      const result = await lib('storage').deleteAccounts(accountIds);
+      if (!result.deleted.length) throw new Error('没有找到可删除的达人账号，请刷新账号库后重试。');
+      return result;
+    }),
     '/api/collect': method('POST', async function(body) {
       const storage = lib('storage');
       const opencli = lib('opencli');
       const accountProfile = lib('account-profile');
       const collectTarget = lib('collect-target');
       const targetPlatform = platform(body.platform);
+      let browserCleanupDeferred = false;
+      try {
       const target = collectTarget.resolveCollectTarget(targetPlatform, String(body.name || body.uidOrUrl || ''));
       if (!target.lookupName) throw new Error('请输入账号名、主页链接或 UID。');
       const requestedLimit = Number(body.limit || 20);
@@ -311,6 +361,9 @@ function createStyleWorkbenchRoutes(options) {
         account: transientAccount,
         limit: limit,
         order: order,
+        // Persist the Bilibili list first. Per-video details are hydrated after
+        // the HTTP response so the gateway does not report a false fetch error.
+        hydrateDetails: targetPlatform === 'bilibili' ? false : undefined,
         fromDate: body.fromDate,
         toDate: body.toDate,
         signal: signal(body)
@@ -339,6 +392,10 @@ function createStyleWorkbenchRoutes(options) {
       });
       const selectedVideos = collectTarget.selectCollectedVideos(collected.videos || [], limit, order, body.fromDate, body.toDate);
       const videos = await storage.saveVideos(account, selectedVideos);
+      if (targetPlatform === 'bilibili' && videos.length) {
+        browserCleanupDeferred = true;
+        enrichBilibiliVideosInBackground(opencli, storage, account, videos);
+      }
       return {
         account: await storage.getAccountSummary(account),
         videos: videos,
@@ -346,6 +403,9 @@ function createStyleWorkbenchRoutes(options) {
         rawCount: collected.rawCount,
         filteredCount: selectedVideos.length
       };
+      } finally {
+        if (targetPlatform === 'bilibili' && !browserCleanupDeferred) await closeDedicatedCollectorChrome();
+      }
     }),
     '/api/accounts/transcripts-export': function(body, reply) {
       if (String(body._method || 'GET').toUpperCase() !== 'GET') {
@@ -386,6 +446,7 @@ function createStyleWorkbenchRoutes(options) {
           projectId: body.projectId,
           name: body.name,
           description: body.description,
+          createdBy: body.createdBy,
           sourceAccountIds: stringList(body.sourceAccountIds),
           sourceMaterialIds: stringList(body.sourceMaterialIds)
         }).then(function(project) { return storage.getProjectSummary(project); });
@@ -416,6 +477,45 @@ function createStyleWorkbenchRoutes(options) {
           sourceMaterialIds: stringList(body.sourceMaterialIds)
         });
         return { project: await storage.getProjectSummary(project) };
+      }
+      if (body.action === 'import_bf' || body.action === 'import_vector') {
+        if (typeof runPython !== 'function') throw new Error('向量素材导入服务不可用');
+        const collection = body.action === 'import_bf' ? 'bf' : String(body.collection || 'wenan');
+        if (!['wenan', 'bf', 'cases', 'knowledge', 'projects'].includes(collection)) throw new Error('不支持的向量素材库');
+        const sourceIds = stringList(body.sourceIds);
+        if (!sourceIds.length) throw new Error('请选择至少一份向量素材');
+        const existingSources = await storage.getCopySources();
+        const imported = [];
+        for (const sourceId of sourceIds) {
+          const sourceUrl = `${collection}://${sourceId}`;
+          const existing = existingSources.find(function(item) { return item.url === sourceUrl; });
+          if (existing) {
+            imported.push(existing);
+            continue;
+          }
+          const result = await runPython('chroma_combined.py', 'get', {
+            collection: collection,
+            id: sourceId
+          }, 30);
+          const item = result && (result.item || result.data);
+          const transcript = String(item && (item.text || item.content) || '').trim();
+          if (!result || result.error || !transcript) {
+            throw new Error(`向量素材读取失败：${sourceId}`);
+          }
+          const title = String(item.hook || item.content_direction || item.case_tags || item.golden_line || item.source || '').trim()
+            || transcript.replace(/\s+/g, ' ').slice(0, 48)
+            || (collection === 'bf' ? 'BF 文档' : collection === 'cases' ? '案例素材' : collection === 'knowledge' ? '部门知识' : collection === 'projects' ? '项目沉淀' : '文案素材');
+          imported.push(await storage.saveCopySource({
+            platform: 'unknown',
+            title: title,
+            preserveTitle: true,
+            url: sourceUrl,
+            resolvedUrl: String(item.link || ''),
+            transcript: transcript,
+            source: 'manual'
+          }));
+        }
+        return { sources: imported };
       }
       const result = await transcription.transcribeLinkSource({
         url: String(body.url || ''),
@@ -536,10 +636,24 @@ function createStyleWorkbenchRoutes(options) {
       throw new Error('请求方法不正确。');
     }),
     '/api/write': method('POST', function(body) {
-      return lib('ai').writeCopy(body, { signal: signal(body) });
+      const input = lib('write-validation').writeCopyInputSchema.parse(body);
+      return lib('ai').writeCopy(input, { signal: signal(body) });
     }),
     '/api/write/brief': method('POST', function(body) {
-      return lib('ai').prepareWriteBrief(body, { signal: signal(body) });
+      const input = lib('write-validation').writeCopyInputSchema.parse(body);
+      return lib('ai').prepareWriteBrief(input, { signal: signal(body) });
+    }),
+    '/api/write/source-health': method('GET', async function() {
+      const results = await Promise.all([
+        lib('feishu').checkFeishuRuntime(),
+        lib('wecom').checkWecomRuntime()
+      ]);
+      return {
+        feishu: results[0],
+        wecom: results[1],
+        douyin: { configured: true, available: true, mode: 'platform-transcriber' },
+        bilibili: { configured: true, available: true, mode: 'platform-transcriber' }
+      };
     }),
     '/api/engagement': ok(function(body) {
       const storage = lib('storage');
@@ -608,20 +722,42 @@ function createStyleWorkbenchRoutes(options) {
       const hotlist = lib('douyin-hotlist');
       const methodName = String(body._method || 'GET').toUpperCase();
       if (methodName === 'GET') {
-        return hotlist.getDouyinHotlist({ windowDays: body.windowDays ? Number(body.windowDays) : undefined, windowKey: body.window });
+        if (body.breakouts) return hotlist.getDouyinHotlistBreakouts(body.minLikes ? Number(body.minLikes) : undefined);
+        if (body.historyList) return hotlist.listDouyinHotlistHistory(body.limit ? Number(body.limit) : undefined).then(function(history) { return { history: history }; });
+        if (body.historyId) return hotlist.getDouyinHotlistHistory(String(body.historyId));
+        return hotlist.getDouyinHotlist({
+          windowDays: body.windowDays ? Number(body.windowDays) : undefined,
+          windowKey: body.window,
+          fromDate: body.fromDate ? String(body.fromDate) : undefined,
+          toDate: body.toDate ? String(body.toDate) : undefined
+        });
       }
       if (body.action === 'addAccount') {
-        return hotlist.addDouyinHotlistAccount({ query: String(body.query || ''), signal: signal(body) });
+        return hotlist.addDouyinHotlistAccount({
+          query: String(body.query || ''),
+          platform: body.platform === 'bilibili' ? 'bilibili' : 'douyin',
+          signal: signal(body)
+        });
       }
       if (body.action === 'removeAccount') {
         return hotlist.removeDouyinHotlistAccount(String(body.accountId || ''));
+      }
+      if (body.action === 'refreshStatus') {
+        return { task: hotlist.getDouyinHotlistRefreshTask() };
+      }
+      if (body.action === 'startRefresh') {
+        return hotlist.startDouyinHotlistRefresh({
+          accountIds: Array.isArray(body.accountIds) ? body.accountIds : undefined,
+          limit: body.limit ? Number(body.limit) : undefined,
+          windowDays: body.windowDays ? Number(body.windowDays) : undefined,
+          windowKey: body.window
+        });
       }
       return hotlist.refreshDouyinHotlist({
         accountIds: Array.isArray(body.accountIds) ? body.accountIds : undefined,
         limit: body.limit ? Number(body.limit) : undefined,
         windowDays: body.windowDays ? Number(body.windowDays) : undefined,
-        windowKey: body.window,
-        signal: signal(body)
+        windowKey: body.window
       });
     })
   };

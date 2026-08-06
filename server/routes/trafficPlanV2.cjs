@@ -4,6 +4,8 @@ const path = require('path');
 const childProcess = require('child_process');
 const createLogger = require('../lib/logger.cjs');
 const createSqliteAdapter = require('../lib/sqlite.cjs');
+const { MAX_BATCH_SIZE, collectDouyinCreatorWorksBatch } = require('../lib/douyinCreatorWorks.cjs');
+const { assertProductionChrome } = require('../lib/productionChrome.cjs');
 let XLSX = null;
 try {
   XLSX = require('xlsx');
@@ -15,11 +17,11 @@ const logger = createLogger('routes:trafficPlanV2');
 
 const GROUP_ACCOUNTS = [
   { groupName: '内容一部', aliases: ['内容一组'], members: ['薛荐轩', '廖李星', '高明镇', '林孝添', '叶子健', '许国锬', '许树杰', '林语婷', '许梦婷'], accounts: ['最游话说', '薛定谔的机', '李野王SG', '游电工厂', '硬件侠', '情风师兄', '上官北丶', '王路飞CP', '素材'] },
-  { groupName: '内容二组', members: ['傅思敏', '赵良杰', '陈乐恒', '吴恒', '李扬林', '施律彬', '罗晓棋'], accounts: ['痞仔伯爵', '暴走星号键', '雷鸭Fist', '报告砖家', '沙雕101', '网瘾少女一条', '素材'] },
+  { groupName: '内容二组', members: ['傅思敏', '赵良杰', '陈乐恒', '吴恒', '李扬林', '施律彬', '罗晓棋', '丁鸿'], accounts: ['痞仔伯爵', '暴走星号键', '雷鸭Fist', '报告砖家', '沙雕101', '网瘾少女一条', '素材'] },
   { groupName: '内容三组', members: ['曹媛', '陈泓睿', '林文涛', '刘佳琳', '肖子璇'], accounts: ['策划克星阿强', '中二探长', '团子好贵', '嘿小虎', '灵梦小师妹', '跑腿的包子', '饭十七', '皮皮说游戏', '娱乐小狮酱', '甄有话说', '素材'] },
   { groupName: '内容四组', members: ['姚希', '陈健伊', '宋丽佳', '林宇辰'], accounts: ['天机妹', '花蛮楼', '麦小雯', '夏天丶Cat', '有事找学姐', '小张同学', '素材'] },
   { groupName: '内容五组', members: ['朱信宇', '林心语', '商光涵', '杨鸿霆', '吴楷煌'], accounts: ['游小妹', '游热娃子', '超玩教授', 'Lee小强', '木游话说', '麦冬冬', '素材'] },
-  { groupName: '内容六组', members: ['张莹珊', '刘思嫚', '吴皓轩', '邓姝', '叶进生', '叶颖', '刘登魁'], accounts: ['花无缺', '葵仔不想肝', '游戏永动机', '畅玩百晓生', '素材'] },
+  { groupName: '内容六组', members: ['张莹珊', '刘思嫚', '吴皓轩', '邓姝', '叶进生', '叶颖', '刘登魁', '陈雯淅'], accounts: ['花无缺', '葵仔不想肝', '游戏永动机', '畅玩百晓生', '不玩就分手', '夏洛', '游点慌', '游侠蹦蹦', '素材'] },
   { groupName: 'MCN经纪组', aliases: ['MCN经济组', '经济组'], members: ['张家豪', '钟文祯', '龙星羽', '吴羿玄'], accounts: ['素材'] }
 ];
 
@@ -27,12 +29,10 @@ const PRICE_TABLES = [
   {
     platform: 'douyin',
     items: [
-      { id: 'douyin-play-qianchuan-new', service: 'play', name: '千川（新）', unitPrice: 25, quantityUnit: '万', minimumQuantity: 1, priceTiers: [{ min: 1, max: 9, unitPrice: 25 }, { min: 10, unitPrice: 23 }] },
-      { id: 'douyin-play-qianchuan-10w', service: 'play', name: '普通千川', unitPrice: 25, quantityUnit: '万', minimumQuantity: 1, priceTiers: [{ min: 1, max: 9, unitPrice: 25 }, { min: 10, unitPrice: 23 }] },
       { id: 'douyin-play-qianchuan-25', service: 'play', name: '普通千川25档', unitPrice: 25, quantityUnit: '万', minimumQuantity: 1 },
-      { id: 'douyin-play-qianchuan-high-10w', service: 'play', name: '商业流', unitPrice: 48, quantityUnit: '万', minimumQuantity: 1 },
+      { id: 'douyin-play-qianchuan-45', service: 'play', name: '千川45档（星图不排）', unitPrice: 45, quantityUnit: '万', minimumQuantity: 1 },
       { id: 'douyin-play-tech', service: 'play', name: '千川无视版(hkj)', unitPrice: 55, quantityUnit: '万', minimumQuantity: 3 },
-      { id: 'douyin-like-tech', service: 'like', name: '黑科技', unitPrice: 8, quantityUnit: '千' },
+      { id: 'douyin-like-tech', service: 'like', name: '黑科技', unitPrice: 17, quantityUnit: '千' },
       { id: 'douyin-like-qianchuan-1000', service: 'like', name: '千川', unitPrice: 110, quantityUnit: '千', minimumQuantity: 1 },
       { id: 'douyin-comment-custom', service: 'comment', name: '自定义', unitPrice: 0.8, quantityUnit: '个' },
       { id: 'douyin-favorite-standard', service: 'favorite', name: '默认', unitPrice: 0.1, quantityUnit: '个' },
@@ -55,6 +55,12 @@ const PRICE_TABLES = [
     ]
   }
 ];
+
+const RETIRED_TRAFFIC_OPTION_IDS = new Set([
+  'douyin-play-qianchuan-new',
+  'douyin-play-qianchuan-10w',
+  'douyin-play-qianchuan-high-10w'
+]);
 
 const DEFAULT_PRESETS = [
   {
@@ -509,6 +515,13 @@ function money(value) {
   return Math.round(num(value) * 100) / 100;
 }
 
+function targetPlayFromCpm(discountedPrice, targetCpm) {
+  const amount = money(discountedPrice);
+  const cpm = money(targetCpm);
+  if (!amount || !cpm) return 0;
+  return Math.ceil((amount / cpm * 1000) / 5000) * 5000;
+}
+
 function cleanCell(value) {
   return text(value).replace(/^\uFEFF/, '').replace(/\t/g, '').trim();
 }
@@ -600,7 +613,8 @@ function mergePriceTablesWithDefaults(savedTables) {
     const platform = normalizePlatform(table && table.platform);
     const builtin = PRICE_TABLES.find(function(item) { return item.platform === platform; });
     if (!builtin) return table;
-    const savedItems = Array.isArray(table.items) ? table.items : [];
+    const savedItems = (Array.isArray(table.items) ? table.items : [])
+      .filter(function(item) { return item && !RETIRED_TRAFFIC_OPTION_IDS.has(item.id); });
     const savedById = new Map(savedItems.map(function(item) { return [item && item.id, item]; }).filter(function(pair) { return pair[0]; }));
     const mergedBuiltinItems = builtin.items.map(function(defaultItem) {
       const savedItem = savedById.get(defaultItem.id);
@@ -715,6 +729,20 @@ function normalizePlatform(value) {
   return 'douyin';
 }
 
+function normalizePriceTier(value, platform) {
+  const raw = text(value).toLowerCase();
+  if (/long|custom|60\s*(?:s|秒)\s*\+|60\s*(?:s|秒)\s*以上|定制/.test(raw)) return 'long';
+  if (/short|standard|20\s*[-~－—]\s*60|21\s*[-~－—]\s*60|植入/.test(raw)) return 'short';
+  return normalizePlatform(platform) === 'bilibili' && /定制/.test(raw) ? 'long' : 'short';
+}
+
+function detectPriceTier(value, platform) {
+  const raw = text(value);
+  if (/60\s*(?:s|秒)\s*\+|60\s*(?:s|秒)\s*以上|定制视频|定制报价/i.test(raw)) return 'long';
+  if (/(?:20|21)\s*[-~－—]\s*60\s*(?:s|秒)?|植入视频/i.test(raw)) return 'short';
+  return '';
+}
+
 function defaultTargetCpm(platform) {
   return normalizePlatform(platform) === 'bilibili' ? 150 : 30;
 }
@@ -739,7 +767,36 @@ function extractProjectName(raw) {
 
 function extractPlatform(raw) {
   const match = text(raw).match(/(?:平台|合作平台)\s*[：:]\s*([^\n\r]+)/i);
-  return normalizePlatform(match && match[1] || raw);
+  const value = text(match && match[1] || raw);
+  if (/抖音|douyin/i.test(value) && /b站|bilibili|哔哩/i.test(value)) return 'douyin';
+  return normalizePlatform(value);
+}
+
+function extractAccountMeta(raw, accountNames, defaultPlatform) {
+  const result = new Map();
+  const names = (Array.isArray(accountNames) ? accountNames : []).map(function(name) {
+    return { name: name, key: normalizeText(name) };
+  }).filter(function(item) { return item.key; });
+  const defaultTier = detectPriceTier(raw, defaultPlatform) || 'short';
+  text(raw).split(/\r?\n/).forEach(function(line) {
+    const clean = text(line);
+    if (!clean) return;
+    const explicitPlatform = /b站|bilibili|哔哩/i.test(clean)
+      ? 'bilibili'
+      : /抖音|douyin/i.test(clean)
+        ? 'douyin'
+        : '';
+    const tier = detectPriceTier(clean, explicitPlatform || defaultPlatform);
+    names.forEach(function(item) {
+      if (normalizeText(clean).indexOf(item.key) < 0) return;
+      const previous = result.get(item.key) || {};
+      result.set(item.key, {
+        platform: explicitPlatform || previous.platform || defaultPlatform,
+        priceTier: tier || previous.priceTier || defaultTier
+      });
+    });
+  });
+  return { rows: result, defaultTier: defaultTier };
 }
 
 function normalizeDate(value) {
@@ -804,7 +861,7 @@ function isAmountLabelOnlyName(name) {
     .replace(/[：:]+$/g, '')
     .replace(/[0-9][\d,.]*(?:元|块|万|w|W|k|K)?/g, '')
     .replace(/\*/g, '');
-  return /^(费用|报价|金额|价格|合作价|合作金额|实际合作金额|实际合作价格|平台报价|对客折扣|对客返点|折扣|返点|返利)$/.test(key);
+  return /^(费用|合作费用|总费用|合作总费用|报价|金额|价格|合作价|合作金额|实际合作金额|实际合作价格|平台报价|对客折扣|对客返点|折扣|返点|返利)$/.test(key);
 }
 
 function knownAccounts() {
@@ -826,10 +883,14 @@ function knownAccounts() {
 }
 
 function findKnownAccountInText(value) {
-  const alias = canonicalMaintenanceAccountName(value);
-  if (alias && alias !== text(value)) return alias;
   const key = normalizeText(value);
   if (!key) return '';
+  const exact = knownAccounts().find(function(account) {
+    return normalizeText(account) === key;
+  });
+  if (exact) return exact;
+  const alias = canonicalMaintenanceAccountName(value);
+  if (alias && alias !== text(value)) return alias;
   const found = knownAccounts().find(function(account) {
     const accountKey = normalizeAccountKey(account);
     return accountKey && key.indexOf(accountKey) >= 0;
@@ -953,8 +1014,15 @@ function extractAmounts(raw, candidateNames) {
     }
     if (!name || labelOnlyName && !fallbackNames.length) return;
     if (name && (original || discounted)) {
+      const explicitPlatform = /b站|bilibili|哔哩/i.test(clean)
+        ? 'bilibili'
+        : /抖音|douyin/i.test(clean)
+          ? 'douyin'
+          : '';
       const next = {
         accountName: name,
+        platform: explicitPlatform,
+        priceTier: detectPriceTier(clean, explicitPlatform),
         originalPrice: original || discounted,
         discountRate: discountRate || (original ? Math.round(discounted / original * 10000) / 100 : 100),
         discountedPrice: discounted || original
@@ -966,10 +1034,54 @@ function extractAmounts(raw, candidateNames) {
   return map;
 }
 
+function extractNamedMoneyLines(raw, candidateNames, defaultPlatform) {
+  const map = new Map();
+  const candidates = (Array.isArray(candidateNames) ? candidateNames : [])
+    .map(text)
+    .filter(Boolean);
+  text(raw).split(/\r?\n/).forEach(function(line) {
+    const clean = text(line);
+    if (!clean) return;
+    const matches = candidates.map(function(candidate) {
+      return { accountName: candidate, index: normalizeText(clean).indexOf(normalizeText(candidate)) };
+    }).filter(function(item) { return item.index >= 0; }).sort(function(a, b) { return a.index - b.index; });
+    matches.forEach(function(match, index) {
+      const next = matches[index + 1];
+      const segment = clean.slice(match.index, next ? next.index : undefined);
+      const currencyAmounts = Array.from(segment.matchAll(/(?:[￥¥]\s*)?([0-9][\d,.]*)\s*(?:\u5143|\u5757)/g))
+        .map(function(item) { return money(item[1]); })
+        .filter(Boolean);
+      const calculated = segment.match(/=\s*([0-9][\d,.]*)/);
+      const formulaStart = segment.match(/([0-9][\d,.]*)\s*(?:\*|x|×)/i);
+      const discountedPrice = money(calculated && calculated[1]) || currencyAmounts[currencyAmounts.length - 1] || 0;
+      const originalPrice = money(formulaStart && formulaStart[1]) || currencyAmounts[0] || discountedPrice;
+      if (!discountedPrice || !originalPrice) return;
+      const explicitPlatform = /b站|bilibili|哔哩/i.test(segment)
+        ? 'bilibili'
+        : /抖音|douyin/i.test(segment)
+          ? 'douyin'
+          : normalizePlatform(defaultPlatform);
+      const item = {
+        accountName: match.accountName,
+        platform: explicitPlatform,
+        priceTier: /60\s*s?\s*\+/i.test(segment) ? 'long' : detectPriceTier(segment, explicitPlatform),
+        originalPrice: originalPrice,
+        discountRate: money(discountedPrice / originalPrice * 100),
+        discountedPrice: discountedPrice
+      };
+      const key = normalizeText(match.accountName);
+      map.set(key, mergeAccountAmount(map.get(key), item));
+    });
+  });
+  return map;
+}
+
 function mergeAccountAmount(existing, incoming) {
   if (!existing) return incoming;
   return {
     accountName: existing.accountName || incoming.accountName,
+    platform: incoming.platform || existing.platform || '',
+    priceTier: incoming.priceTier || existing.priceTier || '',
     originalPrice: money(incoming.originalPrice || existing.originalPrice || 0),
     discountRate: money(incoming.discountRate || existing.discountRate || 0),
     discountedPrice: money(incoming.discountedPrice || existing.discountedPrice || 0)
@@ -1028,7 +1140,7 @@ function mergeParsedAccounts(accounts, schedules, defaultScheduleDate, targetCpm
       originalPrice: originalPrice || discountedPrice,
       discountRate: money(normalized.discountRate || previous.discountRate || (originalPrice && discountedPrice ? discountedPrice / originalPrice * 100 : 100)),
       discountedPrice: discountedPrice,
-      targetPlay: targetCpm && discountedPrice ? Math.round(discountedPrice / targetCpm * 1000) : (normalized.targetPlay || previous.targetPlay || 0)
+      targetPlay: targetPlayFromCpm(discountedPrice, targetCpm) || normalized.targetPlay || previous.targetPlay || 0
     });
   });
   return merged;
@@ -1116,6 +1228,7 @@ function firstIdentityText(field, platform) {
 function enrichAccountIdentity(input, standards) {
   if (!input) return null;
   const item = Object.assign({}, input || {});
+  const canonicalAccount = canonicalMaintenanceAccountName(item.accountName);
   const standard = findAccountStandardInRows(
     standards || readDefaultAccountStandards(),
     item.accountName,
@@ -1130,13 +1243,18 @@ function enrichAccountIdentity(input, standards) {
     ? firstIdentityText('accountId', platform, standard.accountId, standard.douyinId, item.accountId, item.douyinId)
     : firstIdentityText('accountId', platform, item.accountId, item.douyinId, standard.accountId, standard.douyinId);
   const priceTableOriginal = money(standard.originalPrice || standard.quotePrice);
-  const originalPrice = priceTableOriginal || money(item.originalPrice);
+  const inputOriginalPrice = money(item.originalPrice);
+  const inputPriceIsExplicit = text(item.originalPriceSource) === 'parsed-project';
+  const originalPrice = inputPriceIsExplicit
+    ? (inputOriginalPrice || priceTableOriginal)
+    : (priceTableOriginal || inputOriginalPrice);
   const discountedPrice = money(item.discountedPrice);
   const discountRate = originalPrice && discountedPrice
     ? money(discountedPrice / originalPrice * 100)
     : money(item.discountRate);
   return Object.assign({}, item, {
-    accountName: canonicalMaintenanceAccountName(item.accountName),
+    accountName: canonicalAccount,
+    accountGroup: accountGroup(canonicalAccount) || normalizeGroupName(item.accountGroup || item.groupName) || '未分组',
     platform: platform,
     xingtuId: preferStandard
       ? firstIdentityText('xingtuId', platform, standard.xingtuId, item.xingtuId)
@@ -1151,7 +1269,9 @@ function enrichAccountIdentity(input, standards) {
       : firstIdentityText('cooperationCode', platform, item.cooperationCode, standard.cooperationCode),
     originalPrice: originalPrice,
     discountRate: discountRate,
-    originalPriceSource: priceTableOriginal ? 'price-table' : text(item.originalPriceSource)
+    originalPriceSource: inputPriceIsExplicit
+      ? 'parsed-project'
+      : (priceTableOriginal ? 'price-table' : text(item.originalPriceSource))
   });
 }
 
@@ -1159,44 +1279,109 @@ function resolveApplicationIdentity(execution, app, standards) {
   const executionSource = execution || {};
   const appSource = app || {};
   const platform = normalizePlatform(appSource.platform || executionSource.platform);
+  const executionMatchesPlatform = normalizePlatform(executionSource.platform) === platform;
   return enrichAccountIdentity({
     accountName: cleanTrafficAccountName(appSource.accountName || executionSource.accountName),
     platform: platform,
-    xingtuId: firstIdentityText('xingtuId', platform, executionSource.xingtuId, appSource.xingtuId),
-    douyinId: firstIdentityText('douyinId', platform, executionSource.douyinId, executionSource.accountId, appSource.douyinId, appSource.accountId),
-    accountId: firstIdentityText('accountId', platform, executionSource.accountId, executionSource.douyinId, appSource.accountId, appSource.douyinId),
-    uid: firstIdentityText('uid', platform, executionSource.uid, appSource.uid),
-    cooperationCode: firstIdentityText('cooperationCode', platform, executionSource.cooperationCode, appSource.cooperationCode)
+    xingtuId: firstIdentityText('xingtuId', platform, appSource.xingtuId, executionMatchesPlatform ? executionSource.xingtuId : ''),
+    douyinId: firstIdentityText('douyinId', platform, appSource.douyinId, appSource.accountId, executionMatchesPlatform ? executionSource.douyinId : '', executionMatchesPlatform ? executionSource.accountId : ''),
+    accountId: firstIdentityText('accountId', platform, appSource.accountId, appSource.douyinId, executionMatchesPlatform ? executionSource.accountId : '', executionMatchesPlatform ? executionSource.douyinId : ''),
+    uid: firstIdentityText('uid', platform, appSource.uid, executionMatchesPlatform ? executionSource.uid : ''),
+    cooperationCode: firstIdentityText('cooperationCode', platform, appSource.cooperationCode, executionMatchesPlatform ? executionSource.cooperationCode : '')
   }, standards) || {};
 }
 
-function accountStandardTargetPlay(accountName, platform) {
-  const standard = accountStandardFor(accountName, platform);
-  return Math.round(num(standard && standard.metrics && standard.metrics.play));
-}
-
 function resolveTargetPlay(account, accountName, platform, discountedPrice, targetCpm) {
+  if (targetCpm && discountedPrice) return targetPlayFromCpm(discountedPrice, targetCpm);
   return Math.round(
     num(account && account.targetPlay) ||
-    num(account && account.targetMetrics && account.targetMetrics.play) ||
-    accountStandardTargetPlay(accountName, platform) ||
-    (targetCpm && discountedPrice ? discountedPrice / targetCpm * 1000 : 0)
+    num(account && account.targetMetrics && account.targetMetrics.play)
   );
+}
+
+function importLabeledValue(raw, labels) {
+  const labelPattern = Array.isArray(labels) ? labels.join('|') : labels;
+  const match = text(raw).match(new RegExp('(?:' + labelPattern + ')\\s*[:\\uFF1A]\\s*([^\\r\\n]+)', 'i'));
+  return text(match && match[1]).replace(/\s*@.*$/, '').trim();
+}
+
+function importProjectName(raw) {
+  return importLabeledValue(raw, [
+    '\\u4ea7\\u54c1',
+    '\\u9879\\u76ee',
+    '\\u5408\\u4f5c\\u4ea7\\u54c1',
+    '\\u6807\\u7684',
+    '\\u6e38\\u620f'
+  ]) || '未命名项目';
+}
+
+function importPlatform(raw) {
+  const value = importLabeledValue(raw, ['\\u5e73\\u53f0', '\\u5408\\u4f5c\\u5e73\\u53f0']) || text(raw);
+  const lower = value.toLowerCase();
+  if (lower.includes('bilibili') || lower.includes('b' + String.fromCharCode(0x7ad9)) || value.includes(String.fromCharCode(0x54d4, 0x54e9))) return 'bilibili';
+  if (lower.includes('douyin') || value.includes(String.fromCharCode(0x6296, 0x97f3))) return 'douyin';
+  if (lower.includes('kuaishou') || value.includes(String.fromCharCode(0x5feb, 0x624b))) return 'kuaishou';
+  return 'douyin';
+}
+
+function declaredSingleProjectPlatform(raw) {
+  const value = importLabeledValue(raw, ['\\u5e73\\u53f0', '\\u5408\\u4f5c\\u5e73\\u53f0']);
+  if (!value) return '';
+  const lower = value.toLowerCase();
+  const platforms = new Set();
+  if (lower.includes('bilibili') || lower.includes('b' + String.fromCharCode(0x7ad9)) || value.includes(String.fromCharCode(0x54d4, 0x54e9))) platforms.add('bilibili');
+  if (lower.includes('douyin') || value.includes(String.fromCharCode(0x6296, 0x97f3))) platforms.add('douyin');
+  if (lower.includes('kuaishou') || value.includes(String.fromCharCode(0x5feb, 0x624b))) platforms.add('kuaishou');
+  if (lower.includes('xiaohongshu') || value.includes(String.fromCharCode(0x5c0f, 0x7ea2, 0x4e66))) platforms.add('xiaohongshu');
+  return platforms.size === 1 ? Array.from(platforms)[0] : '';
+}
+
+function importScheduleDate(raw) {
+  const value = importLabeledValue(raw, ['\\u6863\\u671f', '\\u63a8\\u5e7f\\u6863\\u671f']) || text(raw);
+  const match = value.match(/(20\d{2})\D+(\d{1,2})\D+(\d{1,2})/);
+  if (match) return [match[1], match[2].padStart(2, '0'), match[3].padStart(2, '0')].join('-');
+  const shortMatch = value.match(/(?:^|\D)(\d{1,2})[.\-/](\d{1,2})(?:\D|$)/);
+  if (!shortMatch) return '';
+  return [new Date().getFullYear(), shortMatch[1].padStart(2, '0'), shortMatch[2].padStart(2, '0')].join('-');
+}
+
+function importTalentNames(raw) {
+  const value = importLabeledValue(raw, ['\\u8fbe\\u4eba', '\\u8fbe\\u4eba\\u6635\\u79f0', '\\u8d26\\u53f7', '\\u8d26\\u53f7\\u540d']);
+  if (!value) return [];
+  return value.split(/[\u3001\uFF0C,/&\s]+/).map(function(name) {
+    const cleaned = text(name).replace(/(?:60\s*s?\\+?|\d+[\d,.]*\\s*(?:\\u5143|\\u5757)).*$/i, '').trim();
+    return findKnownAccountInText(cleaned) || cleaned;
+  }).filter(Boolean);
 }
 
 function parseProjectText(rawText, fallbackGroup) {
   const raw = text(rawText);
-  const projectName = extractProjectName(raw);
-  const platform = extractPlatform(raw);
+  const projectName = importProjectName(raw);
+  const platform = importPlatform(raw);
+  // A top-level platform declaration describes the whole order. Account-level
+  // notes may mention other platforms (for example, an old B站 quote) but
+  // must not turn a single-platform 抖音 order into a B站 execution.
+  const lockedPlatform = declaredSingleProjectPlatform(raw);
   const targetCpm = extractCpm(raw);
-  const scheduleDate = extractDefaultSchedule(raw);
+  const scheduleDate = importScheduleDate(raw);
   const names = [];
-  extractTalentNames(raw).forEach(function(name) {
+  importTalentNames(raw).forEach(function(name) {
     const known = findKnownAccountInText(name) || name;
     if (known && !names.some(function(item) { return normalizeText(item) === normalizeText(known); })) names.push(known);
   });
+  const declaredNames = names.slice();
   const schedules = extractAccountSchedules(raw);
   const amounts = extractAmounts(raw, names);
+  extractNamedMoneyLines(raw, names, platform).forEach(function(item, key) {
+    amounts.set(key, mergeAccountAmount(amounts.get(key), item));
+  });
+  if (declaredNames.length) {
+    amounts.forEach(function(item, key) {
+      const canonical = canonicalAccountName(item.accountName, declaredNames);
+      const isDeclared = declaredNames.some(function(name) { return normalizeText(name) === normalizeText(canonical); });
+      if (!isDeclared) amounts.delete(key);
+    });
+  }
   const amountNames = [];
   amounts.forEach(function(item) {
     const canonical = canonicalAccountName(item.accountName, names);
@@ -1213,24 +1398,34 @@ function parseProjectText(rawText, fallbackGroup) {
     const key = normalizeText(canonical);
     if (key) canonicalAmountMap.set(key, mergeAccountAmount(canonicalAmountMap.get(key), Object.assign({}, item, { accountName: canonical })));
   });
-  const uniqueNames = Array.from(new Map(amountNames.map(function(name) {
+  const orderedAmountNames = names.filter(function(name) {
+    return amountNames.some(function(amountName) { return normalizeText(amountName) === normalizeText(name); });
+  }).concat(amountNames.filter(function(name) {
+    return !names.some(function(knownName) { return normalizeText(knownName) === normalizeText(name); });
+  }));
+  const uniqueNames = Array.from(new Map(orderedAmountNames.map(function(name) {
     const canonical = canonicalAccountName(name, names);
     return [normalizeText(canonical), canonical];
   })).values());
+  const accountMeta = extractAccountMeta(raw, uniqueNames, platform);
   let accounts = uniqueNames.map(function(name) {
     const amount = canonicalAmountMap.get(normalizeText(name)) || {};
+    const meta = accountMeta.rows.get(normalizeText(name)) || {};
+    const accountPlatform = lockedPlatform || normalizePlatform(amount.platform || meta.platform || platform);
     const group = accountGroup(name) || fallbackGroup || '未分组';
     const discountedPrice = money(amount.discountedPrice || 0);
     return {
       accountName: name,
       accountGroup: group,
-      platform: platform,
+      platform: accountPlatform,
+      priceTier: normalizePriceTier(amount.priceTier || meta.priceTier || accountMeta.defaultTier, accountPlatform),
       scheduleDate: schedules[name] || schedules[normalizeText(name)] || scheduleDate,
       originalPrice: money(amount.originalPrice || discountedPrice),
+      originalPriceSource: 'parsed-project',
       discountRate: money(amount.discountRate || (amount.originalPrice && discountedPrice ? discountedPrice / amount.originalPrice * 100 : 100)),
       discountedPrice: discountedPrice,
       targetCpm: targetCpm,
-      targetPlay: targetCpm && discountedPrice ? Math.round(discountedPrice / targetCpm * 1000) : 0
+      targetPlay: targetPlayFromCpm(discountedPrice, targetCpm)
     };
   });
   accounts = uniquePricedAccounts(mergeParsedAccounts(accounts, schedules, scheduleDate, targetCpm));
@@ -1355,7 +1550,7 @@ function downloadCrmCsv(body) {
     }
     const downloadDir = text(body && body.downloadDir) || crmRuntimePath('crm-downloads');
     const profileDir = text(body && body.profileDir) || process.env.TRAFFIC_CRM_PROFILE_DIR || crmRuntimePath('crm-chrome-profile');
-    const chrome = text(body && body.chromePath) || process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+    const chrome = assertProductionChrome(text(body && body.chromePath) || process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe');
     const closeResult = closeBusyCrmProfile(profileDir);
     const args = [
       script,
@@ -1402,7 +1597,7 @@ function captureCrmLoginScreenshot(body) {
     const profileDir = text(body && body.profileDir) || process.env.TRAFFIC_CRM_PROFILE_DIR || crmRuntimePath('crm-chrome-profile');
     const screenshotDir = crmRuntimePath('crm-login-screenshots');
     const screenshotPath = path.join(screenshotDir, 'crm-login-' + Date.now() + '.png');
-    const chrome = text(body && body.chromePath) || process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+    const chrome = assertProductionChrome(text(body && body.chromePath) || process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe');
     const port = num(body && body.port) || 9223;
     closeBusyCrmProfile(profileDir);
     const args = [
@@ -1597,6 +1792,17 @@ function crmAccountMatches(execution, row) {
   const rowAccountKey = normalizeAccountKey(row.accountName);
   if (!accountKey || !rowAccountKey) return false;
   return accountKey === rowAccountKey || accountKey.includes(rowAccountKey) || rowAccountKey.includes(accountKey);
+}
+
+const CRM_NON_ACCOUNT_NAME_RE = /^(?:\u6298\u540e|\u7ebf\u4e0b\u76f4\u64ad\u6d3b\u52a8|\u5bf9\u5ba2\u5408\u4f5c\u8d39\u7528|\u6296\u97f3\u661f\u5e7f\u4e00\u53e3\u4ef7)$/i;
+
+function crmExecutionAccountIssue(execution) {
+  const accountName = text(execution && execution.accountName);
+  if (!accountName) return 'missing-account';
+  if (CRM_NON_ACCOUNT_NAME_RE.test(accountName) || /\u5408\u4f5c\u603b\u8d39\u7528|\u8d39\u7528\u4e3a\d|\u603b\u4ef7|\u5408\u8ba1/.test(accountName)) {
+    return 'non-account-label';
+  }
+  return '';
 }
 
 function crmProjectKey(value) {
@@ -1841,6 +2047,21 @@ function crmMatchReason(execution, row, mode) {
   return [mode].concat(parts).join(':');
 }
 
+const CRM_WEAK_MATCH_THRESHOLD = 120;
+
+function findWeakCrmCandidate(execution, rows) {
+  let row = null;
+  let score = 0;
+  rows.forEach(function(item) {
+    const itemScore = crmWeakRowScore(execution, item);
+    if (itemScore > score || itemScore === score && row && num(item.metrics && item.metrics.play) > num(row.metrics && row.metrics.play)) {
+      row = item;
+      score = itemScore;
+    }
+  });
+  return { row: row, score: score };
+}
+
 function pickCrmRow(execution, rows) {
   let best = null;
   let bestScore = 0;
@@ -1856,17 +2077,93 @@ function pickCrmRow(execution, rows) {
     const mode = crmMatchMode(execution, best, bestScore);
     return { row: best, score: bestScore, mode: mode, reason: crmMatchReason(execution, best, mode) };
   }
-  let weakBest = null;
-  let weakScore = 0;
-  rows.forEach(function(row) {
-    const score = crmWeakRowScore(execution, row);
-    if (score > weakScore || score === weakScore && weakBest && num(row.metrics && row.metrics.play) > num(weakBest.metrics && weakBest.metrics.play)) {
-      weakBest = row;
-      weakScore = score;
-    }
-  });
-  if (weakScore >= 70) return { row: weakBest, score: weakScore, mode: 'weak', reason: crmMatchReason(execution, weakBest, 'weak') };
+  const weak = findWeakCrmCandidate(execution, rows);
+  if (weak.score >= CRM_WEAK_MATCH_THRESHOLD) return { row: weak.row, score: weak.score, mode: 'weak', reason: crmMatchReason(execution, weak.row, 'weak') };
   return null;
+}
+
+function crmCandidateSummary(row) {
+  if (!row) return null;
+  return {
+    marketingTarget: text(row.marketingTarget),
+    accountName: text(row.accountName),
+    platform: text(row.platform),
+    videoUrl: text(row.videoUrl),
+    publishedAt: text(row.publishedAt),
+    updatedAt: text(row.updatedAt)
+  };
+}
+
+function diagnoseCrmUnmatched(execution, rows) {
+  const base = {
+    executionId: execution.executionId,
+    accountName: execution.accountName,
+    projectName: execution.projectName
+  };
+  const accountIssue = crmExecutionAccountIssue(execution);
+  const linkCandidate = rows.find(function(row) { return crmLinkMatches(execution, row); }) || null;
+  if (accountIssue) {
+    return Object.assign(base, {
+      category: 'ignored',
+      reason: accountIssue,
+      candidate: crmCandidateSummary(linkCandidate)
+    });
+  }
+  if (linkCandidate && !crmAccountMatches(execution, linkCandidate)) {
+    return Object.assign(base, {
+      category: 'conflict',
+      reason: 'link-account-conflict',
+      candidate: crmCandidateSummary(linkCandidate)
+    });
+  }
+  const weak = findWeakCrmCandidate(execution, rows);
+  if (weak.row && weak.score > 0) {
+    return Object.assign(base, {
+      category: 'pending',
+      reason: 'low-confidence-candidate',
+      candidateScore: weak.score,
+      candidate: crmCandidateSummary(weak.row)
+    });
+  }
+  return Object.assign(base, {
+    category: 'pending',
+    reason: hasExecutionLink(execution) ? 'crm-row-not-found-for-link' : 'crm-row-not-found'
+  });
+}
+
+function hasStaleCrmIdentityConflict(execution, diagnosis) {
+  const candidate = diagnosis && diagnosis.candidate;
+  if (!execution || !candidate || diagnosis.reason !== 'link-account-conflict') return false;
+  if (!text(execution.crmMatchedAccount) || crmAccountMatches(execution, { accountName: execution.crmMatchedAccount })) return false;
+  const matchedLink = normalizeUrlToken(execution.crmMatchedVideoUrl);
+  const candidateLink = normalizeUrlToken(candidate.videoUrl);
+  const executionLink = normalizeUrlToken(execution.videoUrl);
+  if (!matchedLink || !candidateLink || matchedLink !== candidateLink || executionLink !== candidateLink) return false;
+  return crmProjectMatches(execution, {
+    marketingTarget: execution.crmMatchedTarget || candidate.marketingTarget
+  });
+}
+
+function clearStaleCrmIdentityConflict(execution, diagnosis) {
+  return normalizeExecution(Object.assign({}, execution, {
+    currentMetrics: emptyMetrics(),
+    videoUrl: '',
+    crmPublishedAt: '',
+    crmUpdatedAt: '',
+    crmFollowStatus: '',
+    crmMatchedTitle: '',
+    crmMatchedTarget: '',
+    crmMatchedAccount: '',
+    crmMatchedVideoUrl: '',
+    crmMatchMode: '',
+    crmMatchReason: '',
+    crmMatchScore: 0,
+    crmRegressionIgnored: {},
+    crmConflictReason: diagnosis.reason,
+    crmConflictCandidate: diagnosis.candidate || null,
+    crmConflictAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  }));
 }
 
 function mergeNonDecreasingMetrics(existing, incoming) {
@@ -1884,6 +2181,50 @@ function mergeNonDecreasingMetrics(existing, incoming) {
     }
   });
   return { metrics: merged, regressions: regressions };
+}
+
+function creatorMetric(value) {
+  const raw = text(value).replace(/,/g, '');
+  if (!raw || raw === '-') return 0;
+  const amount = Number.parseFloat(raw);
+  if (!Number.isFinite(amount)) return 0;
+  if (/\u4ebf/.test(raw)) return Math.round(amount * 100000000);
+  if (/\u4e07|w/i.test(raw)) return Math.round(amount * 10000);
+  return Math.round(amount);
+}
+
+function creatorTitleKey(value) {
+  return text(value)
+    .toLowerCase()
+    .replace(/#[^#\s]+/g, '')
+    .replace(/[\s\u00b7\u2022\uFF0C\u3002\uFF01\uFF1F!?\u3001\uFF1A:\uFF1B;\u201C\u201D"'\uFF08\uFF09()\u3010\u3011\[\]<>\u300A\u300B~\uFF5E_+\-]+/g, '');
+}
+
+function creatorTitleScore(expected, actual) {
+  const left = creatorTitleKey(expected);
+  const right = creatorTitleKey(actual);
+  if (!left || !right) return 0;
+  if (left === right) return 1000;
+  if (left.includes(right) || right.includes(left)) return 800 + Math.min(left.length, right.length);
+  let prefix = 0;
+  while (prefix < left.length && prefix < right.length && left[prefix] === right[prefix]) prefix += 1;
+  return prefix >= 8 ? prefix * 10 : 0;
+}
+
+function pickCreatorWork(videoTitle, works) {
+  let best = null;
+  let bestScore = 0;
+  (works || []).forEach(function(work) {
+    const titleScore = creatorTitleScore(videoTitle, work && work.title);
+    if (!titleScore) return;
+    const play = creatorMetric(work.metrics && work.metrics.play);
+    const score = titleScore + (play > 0 ? 300 : (work.status === 'private' ? -100 : 0));
+    if (score > bestScore || score === bestScore && play > creatorMetric(best && best.metrics && best.metrics.play)) {
+      best = work;
+      bestScore = score;
+    }
+  });
+  return best ? { work: best, score: bestScore } : null;
 }
 
 function normalizeProject(input, fallbackGroup) {
@@ -1913,8 +2254,10 @@ function normalizeProject(input, fallbackGroup) {
       accountName: accountName,
       accountGroup: accountGroup(accountName) || normalizeGroupName(account.accountGroup || account.groupName || account.group) || fallbackGroup || '未分组',
       platform: normalizePlatform(account.platform || platform),
+      priceTier: normalizePriceTier(account.priceTier, account.platform || platform),
       scheduleDate: text(account.scheduleDate || input.scheduleDate),
       originalPrice: originalPrice,
+      originalPriceSource: text(account.originalPriceSource),
       discountRate: discountRate,
       discountedPrice: discountedPrice,
       targetCpm: targetCpm,
@@ -1923,6 +2266,8 @@ function normalizeProject(input, fallbackGroup) {
       appliedMetrics: Object.assign(emptyMetrics(), account.appliedMetrics || {}),
       maintenanceCost: money(account.maintenanceCost || 0),
       videoUrl: text(account.videoUrl),
+      videoTitle: text(account.videoTitle),
+      dataSourceMode: text(input.dataSourceMode) === 'creator_dom' ? 'creator_dom' : 'crm',
       notes: text(account.notes),
       createdAt: text(account.createdAt) || now,
       updatedAt: now
@@ -1939,6 +2284,7 @@ function normalizeProject(input, fallbackGroup) {
       scheduleDate: text(input.scheduleDate),
       targetCpm: targetCpm,
       status: text(input.status || input.projectStatus) || 'active',
+      dataSourceMode: text(input.dataSourceMode) === 'creator_dom' ? 'creator_dom' : 'crm',
       totalAmount: totalAmount,
       createdAt: text(input.createdAt) || now,
       updatedAt: now
@@ -1953,7 +2299,9 @@ function normalizeExecution(input) {
   execution.executionId = execution.id;
   execution.projectId = text(execution.projectId);
   execution.accountName = cleanTrafficAccountName(execution.accountName);
+  execution.accountGroup = accountGroup(execution.accountName) || normalizeGroupName(execution.accountGroup || execution.groupName) || '未分组';
   execution.platform = normalizePlatform(execution.platform);
+  execution.priceTier = normalizePriceTier(execution.priceTier, execution.platform);
   execution.currentMetrics = Object.assign(emptyMetrics(), execution.currentMetrics || execution.current || {});
   execution.targetMetrics = Object.assign(emptyMetrics(), execution.targetMetrics || {});
   execution.appliedMetrics = Object.assign(emptyMetrics(), execution.appliedMetrics || {});
@@ -1961,8 +2309,13 @@ function normalizeExecution(input) {
   execution.discountRate = money(execution.discountRate);
   execution.discountedPrice = money(execution.discountedPrice);
   execution.targetCpm = money(execution.targetCpm);
+  if (execution.discountedPrice > 0 && execution.targetCpm > 0) {
+    execution.targetMetrics.play = targetPlayFromCpm(execution.discountedPrice, execution.targetCpm);
+  }
   execution.maintenanceCost = money(execution.maintenanceCost);
   execution.videoUrl = text(execution.videoUrl);
+  execution.videoTitle = text(execution.videoTitle);
+  execution.dataSourceMode = text(execution.dataSourceMode) === 'creator_dom' ? 'creator_dom' : 'crm';
   execution.xingtuId = fieldIdentityText('xingtuId', execution.platform, execution.xingtuId);
   execution.douyinId = fieldIdentityText('douyinId', execution.platform, execution.douyinId);
   execution.accountId = fieldIdentityText('accountId', execution.platform, execution.accountId);
@@ -2187,8 +2540,10 @@ module.exports = function createTrafficPlanV2Routes(deps) {
   const dbPath = path.join(dataDir, 'traffic_plan_v2.db');
   if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
   const adapter = createSqliteAdapter({ dbPath: dbPath, logger: logger });
-  const autoRefreshState = { timer: null, lastRunAt: 0, lastResult: null };
+  const autoRefreshState = { timer: null, lastRunAt: 0, lastResult: null, inFlight: null, inFlightStartedAt: 0 };
   const crmRefreshStatusPath = path.join(dataDir, 'traffic_plan_v2_crm_status.json');
+  const creatorRefreshStatusPath = path.join(dataDir, 'traffic_plan_v2_creator_status.json');
+  const creatorRefreshTasks = new Map();
 
   function getDb() {
     return adapter.createDb();
@@ -2208,6 +2563,155 @@ module.exports = function createTrafficPlanV2Routes(deps) {
     } catch (err) {
       logger.warn('CRM refresh status write failed', err && err.message || err);
     }
+  }
+
+  function readCreatorRefreshStatusFile() {
+    try {
+      return parseJson(fs.readFileSync(creatorRefreshStatusPath, 'utf8'), null) || null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function writeCreatorRefreshStatusFile(status) {
+    try {
+      fs.writeFileSync(creatorRefreshStatusPath, jsonValue(status), 'utf8');
+    } catch (err) {
+      logger.warn('Creator refresh status write failed', err && err.message || err);
+    }
+  }
+
+  function recoverOrphanedCreatorRefreshStatus(status) {
+    if (!status || status.status !== 'running' || creatorRefreshTasks.has(text(status.taskId))) return status;
+    const finishedAt = new Date().toISOString();
+    const recovered = Object.assign({}, status, {
+      status: 'failed',
+      stage: 'interrupted',
+      message: '刷新任务因服务重启中断，请重新刷新',
+      error: '刷新任务因服务重启中断，请重新刷新',
+      updatedAt: finishedAt,
+      finishedAt: finishedAt,
+      events: (Array.isArray(status.events) ? status.events : []).concat([{
+        at: finishedAt,
+        stage: 'interrupted',
+        message: '服务重启后已自动释放遗留的刷新状态'
+      }]).slice(-80)
+    });
+    writeCreatorRefreshStatusFile(recovered);
+    return recovered;
+  }
+
+  function creatorTaskSnapshot(task) {
+    if (!task) return null;
+    return {
+      ok: true,
+      taskId: task.taskId,
+      userKey: task.userKey,
+      projectId: task.projectId,
+      groupName: task.groupName,
+      status: task.status,
+      stage: task.stage,
+      message: task.message,
+      totalAccounts: task.totalAccounts,
+      processedAccounts: task.processedAccounts,
+      matched: task.matched,
+      unmatched: task.unmatched,
+      failed: task.failed,
+      currentAccount: task.currentAccount,
+      currentBatch: task.currentBatch,
+      totalBatches: task.totalBatches,
+      events: task.events.slice(-80),
+      result: task.result || null,
+      error: task.error || '',
+      startedAt: task.startedAt,
+      updatedAt: task.updatedAt,
+      finishedAt: task.finishedAt || ''
+    };
+  }
+
+  function pruneCreatorRefreshTasks() {
+    const cutoff = Date.now() - 2 * 60 * 60 * 1000;
+    creatorRefreshTasks.forEach(function(task, taskId) {
+      const updated = Date.parse(task.updatedAt || task.startedAt || '') || 0;
+      if (updated && updated < cutoff && task.status !== 'running') creatorRefreshTasks.delete(taskId);
+    });
+  }
+
+  function startCreatorRefreshTask(body) {
+    pruneCreatorRefreshTasks();
+    recoverOrphanedCreatorRefreshStatus(readCreatorRefreshStatusFile());
+    const key = userKey(body || {});
+    const projectId = text(body && (body.projectId || body.id));
+    const groupName = groupFromUser(body || {});
+    const accountNames = Array.isArray(body && body.accountNames)
+      ? body.accountNames.map(text).filter(Boolean)
+      : [];
+    const existing = Array.from(creatorRefreshTasks.values()).find(function(task) {
+      return task.userKey === key && task.projectId === projectId && task.status === 'running';
+    });
+    if (existing) return creatorTaskSnapshot(existing);
+    const taskId = 'creator-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+    const task = {
+      taskId: taskId,
+      userKey: key,
+      projectId: projectId,
+      groupName: groupName,
+      accountNames: accountNames,
+      status: 'running',
+      stage: 'queued',
+      message: '已进入采集队列',
+      totalAccounts: 0,
+      processedAccounts: 0,
+      matched: 0,
+      unmatched: 0,
+      failed: 0,
+      currentAccount: '',
+      currentBatch: 0,
+      totalBatches: 0,
+      events: [],
+      result: null,
+      error: '',
+      startedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      finishedAt: ''
+    };
+    function updateProgress(event) {
+      const next = Object.assign({ at: new Date().toISOString() }, event || {});
+      if (next.stage) task.stage = next.stage;
+      if (next.message) task.message = next.message;
+      if (next.accountName) task.currentAccount = next.accountName;
+      ['totalAccounts', 'processedAccounts', 'matched', 'unmatched', 'failed', 'currentBatch', 'totalBatches'].forEach(function(field) {
+        if (next[field] !== undefined) task[field] = Number(next[field]) || 0;
+      });
+      task.events.push(next);
+      if (task.events.length > 160) task.events = task.events.slice(-120);
+      task.updatedAt = next.at;
+      writeCreatorRefreshStatusFile(creatorTaskSnapshot(task));
+    }
+    creatorRefreshTasks.set(taskId, task);
+    setTimeout(function() {
+      refreshCreatorProject(key, projectId, groupName, updateProgress, { accountNames: accountNames }).then(function(result) {
+        const noSuccessfulRefresh = result && result.partial && Number(result.matched || 0) === 0;
+        task.status = result && result.ok === false || noSuccessfulRefresh ? 'failed' : 'done';
+        task.stage = task.status === 'done' ? 'complete' : 'failed';
+        task.result = result || null;
+        task.error = task.status === 'failed'
+          ? (result && result.error || '没有账号刷新成功')
+          : '';
+        task.message = task.status === 'done' ? '采集完成' : task.error;
+      }).catch(function(err) {
+        task.status = 'failed';
+        task.stage = 'failed';
+        task.error = err.message || String(err);
+        task.message = task.error;
+      }).finally(function() {
+        task.finishedAt = new Date().toISOString();
+        task.updatedAt = task.finishedAt;
+        writeCreatorRefreshStatusFile(creatorTaskSnapshot(task));
+      });
+    }, 0);
+    writeCreatorRefreshStatusFile(creatorTaskSnapshot(task));
+    return creatorTaskSnapshot(task);
   }
 
   async function initSchema() {
@@ -2340,11 +2844,35 @@ module.exports = function createTrafficPlanV2Routes(deps) {
     return { marked: marked, archived: archived, reset: reset };
   }
 
+  async function withCrmRefreshLock(run) {
+    if (autoRefreshState.inFlight) {
+      return {
+        ok: false,
+        busy: true,
+        error: 'CRM sync is already running',
+        startedAt: autoRefreshState.inFlightStartedAt
+      };
+    }
+    autoRefreshState.inFlightStartedAt = Date.now();
+    const promise = Promise.resolve().then(run);
+    autoRefreshState.inFlight = promise;
+    try {
+      return await promise;
+    } finally {
+      if (autoRefreshState.inFlight === promise) {
+        autoRefreshState.inFlight = null;
+        autoRefreshState.inFlightStartedAt = 0;
+      }
+    }
+  }
+
   async function runCrmAutoRefresh() {
     autoRefreshState.lastRunAt = Date.now();
-    autoRefreshState.lastResult = await refreshAllCrmCsvUsers().catch(function(err) {
+    const result = await withCrmRefreshLock(refreshAllCrmCsvUsers).catch(function(err) {
       return { ok: false, error: err.message || String(err), at: new Date().toISOString() };
     });
+    if (result && result.busy) return result;
+    autoRefreshState.lastResult = result;
     if (autoRefreshState.lastResult && autoRefreshState.lastResult.ok !== false) {
       writeCrmRefreshStatusFile(autoRefreshState.lastResult);
     }
@@ -2366,7 +2894,19 @@ module.exports = function createTrafficPlanV2Routes(deps) {
     const results = [];
     for (const key of keys) {
       const result = await refreshFromCrmCsv(key, { auto: true });
-      results.push({ key: key, ok: result.ok !== false, matched: result.matched || 0, unmatched: result.unmatched || 0, error: result.error || '', file: result.file || null, csvRows: result.csvRows || 0, csvUpdatedRange: result.csvUpdatedRange || null });
+      results.push({
+        key: key,
+        ok: result.ok !== false,
+        matched: result.matched || 0,
+        unmatched: result.unmatched || 0,
+        pending: result.pending || 0,
+        ignored: result.ignored || 0,
+        conflicts: result.conflicts || 0,
+        error: result.error || '',
+        file: result.file || null,
+        csvRows: result.csvRows || 0,
+        csvUpdatedRange: result.csvUpdatedRange || null
+      });
     }
     const sourceResult = results.find(function(item) { return item.file || item.csvUpdatedRange; }) || {};
     return {
@@ -2375,6 +2915,9 @@ module.exports = function createTrafficPlanV2Routes(deps) {
       userKeys: keys.length,
       matched: results.reduce(function(sum, item) { return sum + num(item.matched); }, 0),
       unmatched: results.reduce(function(sum, item) { return sum + num(item.unmatched); }, 0),
+      pending: results.reduce(function(sum, item) { return sum + num(item.pending); }, 0),
+      ignored: results.reduce(function(sum, item) { return sum + num(item.ignored); }, 0),
+      conflicts: results.reduce(function(sum, item) { return sum + num(item.conflicts); }, 0),
       file: sourceResult.file || null,
       csvRows: sourceResult.csvRows || 0,
       csvUpdatedRange: sourceResult.csvUpdatedRange || null,
@@ -2424,7 +2967,18 @@ module.exports = function createTrafficPlanV2Routes(deps) {
         return enrichAccountIdentity(parseJson(row.payload, null), settings.accountStandards);
       }).filter(Boolean);
       let applications = applicationRows.map(function(row) {
-        return enrichAccountIdentity(parseJson(row.payload, null), settings.accountStandards);
+        const record = parseJson(row.payload, null);
+        if (!record) return null;
+        const enriched = enrichAccountIdentity(record, settings.accountStandards);
+        return Object.assign({}, enriched, {
+          priceTier: record.priceTier || enriched.priceTier,
+          originalPrice: record.originalPrice,
+          discountRate: record.discountRate,
+          discountedPrice: record.discountedPrice,
+          targetCpm: record.targetCpm,
+          targetPlay: record.targetPlay,
+          targetMetrics: record.targetMetrics
+        });
       }).filter(Boolean);
       const applicationIds = new Set(applications.map(function(record) {
         return text(record.id || record.applicationId);
@@ -2444,10 +2998,10 @@ module.exports = function createTrafficPlanV2Routes(deps) {
         const records = applicationSummary.get(execution.executionId);
         if (!records || !records.length) return execution;
         const summary = summarizeApplicationRecords(records);
-        return Object.assign({}, execution, {
+        return normalizeExecution(Object.assign({}, execution, {
           appliedMetrics: Object.assign(emptyMetrics(), summary.metrics),
           maintenanceCost: money(summary.maintenanceCost)
-        });
+        }));
       });
       if (groupName) {
         const groupKey = normalizeText(groupName);
@@ -2597,6 +3151,7 @@ module.exports = function createTrafficPlanV2Routes(deps) {
         scheduleDate: text(rawProject.scheduleDate || currentProject.scheduleDate),
         targetCpm: targetCpm,
         status: requestedStatus,
+        dataSourceMode: text(rawProject.dataSourceMode || currentProject.dataSourceMode) === 'creator_dom' ? 'creator_dom' : 'crm',
         updatedAt: new Date().toISOString()
       });
       if (hasExplicitStatus && requestedStatus === 'active' && text(currentProject.status).toLowerCase() === 'archived') {
@@ -2639,6 +3194,7 @@ module.exports = function createTrafficPlanV2Routes(deps) {
           platform: normalizePlatform(execution.platform || nextProject.platform),
           scheduleDate: text(execution.scheduleDate || nextProject.scheduleDate),
           targetCpm: targetCpm,
+          dataSourceMode: nextProject.dataSourceMode,
           targetMetrics: Object.assign(emptyMetrics(), execution.targetMetrics || {}, { play: targetPlay })
         }), settings.accountStandards));
       });
@@ -2693,6 +3249,7 @@ module.exports = function createTrafficPlanV2Routes(deps) {
     try {
       const app = Object.assign({}, raw || {});
       app.videoUrl = extractVideoUrlText(app.videoUrl);
+      app.videoTitle = text(app.videoTitle);
       const settings = await readSettings(db, key);
       let executionId = text(app.executionId);
       let row = executionId ? await get(db, 'SELECT payload FROM traffic_v2_executions WHERE user_key=? AND execution_id=?', [key, executionId]) : null;
@@ -2706,8 +3263,9 @@ module.exports = function createTrafficPlanV2Routes(deps) {
           projectId: projectIdForNew,
           projectName: text(app.projectName) || '未关联项目',
           accountName: accountName,
-          accountGroup: text(app.accountGroup) || accountGroup(accountName) || groupFromUser(raw || {}) || '未分组',
+          accountGroup: accountGroup(accountName) || text(app.accountGroup) || groupFromUser(raw || {}) || '未分组',
           platform: normalizePlatform(app.platform || 'douyin'),
+          priceTier: normalizePriceTier(app.priceTier, app.platform || 'douyin'),
           originalPrice: money(app.originalPrice),
           discountRate: money(app.discountRate || 100),
           discountedPrice: money(app.discountedPrice),
@@ -2716,6 +3274,7 @@ module.exports = function createTrafficPlanV2Routes(deps) {
           currentMetrics: emptyMetrics(),
           appliedMetrics: emptyMetrics(),
           videoUrl: extractVideoUrlText(app.videoUrl),
+          videoTitle: text(app.videoTitle),
           notes: '未关联项目'
         }, settings.accountStandards));
         await upsertExecution(db, key, execution, at);
@@ -2735,7 +3294,7 @@ module.exports = function createTrafficPlanV2Routes(deps) {
       const cumulativeCost = money(otherCost + calc.cost);
       const targetPlay = Math.round(num(calc.metrics && calc.metrics.play) || num(app.targetPlay || app.targetPlayWan && Number(app.targetPlayWan) * 10000));
       const identity = resolveApplicationIdentity(execution, app, settings.accountStandards);
-      const applicationOriginalPrice = money(execution.originalPrice || app.originalPrice);
+      const applicationOriginalPrice = money(app.originalPrice || execution.originalPrice);
       const applicationDiscountedPrice = money(app.discountedPrice || execution.discountedPrice);
       const application = {
         id: sameId,
@@ -2746,6 +3305,7 @@ module.exports = function createTrafficPlanV2Routes(deps) {
         accountName: cleanTrafficAccountName(app.accountName || execution.accountName),
         accountGroup: text(app.accountGroup || execution.accountGroup),
         platform: normalizePlatform(app.platform || execution.platform),
+        priceTier: normalizePriceTier(app.priceTier || execution.priceTier, app.platform || execution.platform),
         xingtuId: identity.xingtuId,
         douyinId: identity.douyinId,
         accountId: identity.accountId,
@@ -2762,6 +3322,7 @@ module.exports = function createTrafficPlanV2Routes(deps) {
           };
         }).filter(function(split) { return split.name && split.ratio > 0; }) : [],
         videoUrl: extractVideoUrlText(app.videoUrl || execution.videoUrl),
+        videoTitle: text(app.videoTitle || execution.videoTitle),
         originalPrice: applicationOriginalPrice,
         discountRate: applicationOriginalPrice && applicationDiscountedPrice
           ? money(applicationDiscountedPrice / applicationOriginalPrice * 100)
@@ -2796,14 +3357,281 @@ module.exports = function createTrafficPlanV2Routes(deps) {
       const refreshedRows = await all(db, 'SELECT payload FROM traffic_v2_applications WHERE user_key=? AND execution_id=?', [key, executionId]);
       const records = refreshedRows.map(function(record) { return parseJson(record.payload, null); }).filter(Boolean);
       const summary = summarizeApplicationRecords(records);
-      const nextExecution = enrichAccountIdentity(Object.assign({}, execution, identity, {
+      const nextExecution = normalizeExecution(Object.assign({}, execution, identity, {
         videoUrl: application.videoUrl || execution.videoUrl,
+        videoTitle: application.videoTitle || execution.videoTitle,
         appliedMetrics: summary.metrics,
         maintenanceCost: money(summary.maintenanceCost),
         updatedAt: new Date().toISOString()
-      }), settings.accountStandards);
+      }));
       await upsertExecution(db, key, nextExecution, at);
       return { ok: true, application: application, execution: nextExecution, nextPhaseName: nextPhase(records, executionId) };
+    } finally {
+      closeDb(db);
+    }
+  }
+
+  async function refreshCreatorProject(key, projectId, groupName, progress, options) {
+    const emitProgress = typeof progress === 'function' ? progress : function() {};
+    const id = text(projectId);
+    const requestedAccountKeys = new Set((Array.isArray(options && options.accountNames) ? options.accountNames : [])
+      .map(function(name) { return normalizeText(text(name)); })
+      .filter(Boolean));
+    // Run one visible browser profile at a time for this collection workflow.
+    const creatorBatchSize = 1;
+    if (!id) return { ok: false, error: 'Missing project ID' };
+    const db = getDb();
+    const at = nowSec();
+    try {
+      const projectRow = await get(db, 'SELECT payload,created_at FROM traffic_v2_projects WHERE user_key=? AND project_id=?', [key, id]);
+      const project = parseJson(projectRow && projectRow.payload, null);
+      if (!project) return { ok: false, error: 'Project not found' };
+      if (text(project.dataSourceMode) !== 'creator_dom') {
+        return { ok: false, error: 'This project is not using creator works matching mode' };
+      }
+      const executionRows = await all(db, 'SELECT payload FROM traffic_v2_executions WHERE user_key=? AND project_id=? ORDER BY updated_at DESC', [key, id]);
+      const applicationRows = await all(db, 'SELECT payload FROM traffic_v2_applications WHERE user_key=? AND project_id=? ORDER BY updated_at DESC', [key, id]);
+      const executions = executionRows.map(function(row) { return parseJson(row.payload, null); }).filter(Boolean);
+      const applications = applicationRows.map(function(row) { return parseJson(row.payload, null); }).filter(Boolean);
+      emitProgress({
+        stage: 'preparing',
+        message: '正在整理项目账号和发布标题',
+        totalAccounts: 0,
+        processedAccounts: 0,
+        matched: 0,
+        unmatched: 0,
+        failed: 0
+      });
+      const titleByExecution = new Map();
+      applications.forEach(function(application) {
+        const executionId = text(application.executionId);
+        if (executionId && !titleByExecution.has(executionId) && text(application.videoTitle)) {
+          titleByExecution.set(executionId, text(application.videoTitle));
+        }
+      });
+      const byAccount = new Map();
+      executions.forEach(function(execution) {
+        const name = text(execution.accountName);
+        if (!name) return;
+        const items = byAccount.get(name) || [];
+        items.push(execution);
+        byAccount.set(name, items);
+      });
+      const matchedItems = [];
+      const unmatchedItems = [];
+      const failedAccounts = [];
+      let accountEntries = Array.from(byAccount.entries()).filter(function(entry) {
+        const accountName = entry[0];
+        const accountExecutions = entry[1];
+        const hasTitle = accountExecutions.some(function(execution) {
+          return Boolean(text(execution.videoTitle || titleByExecution.get(execution.executionId)));
+        });
+        if (hasTitle) return true;
+        accountExecutions.forEach(function(execution) {
+          unmatchedItems.push({ executionId: execution.executionId, accountName: accountName, reason: 'missing-video-title' });
+        });
+        emitProgress({
+          stage: 'skipped',
+          message: accountName + ' 缺少发布标题，已跳过',
+          accountName: accountName,
+          unmatched: unmatchedItems.length
+        });
+        return false;
+      });
+      if (requestedAccountKeys.size) {
+        accountEntries = accountEntries.filter(function(entry) {
+          return requestedAccountKeys.has(normalizeText(entry[0]));
+        });
+      }
+      emitProgress({
+        stage: 'collecting',
+        message: accountEntries.length ? '准备按 ' + creatorBatchSize + ' 个账号一批采集，超时账号自动重试' : '没有可采集账号：需要先从分享文本识别标题',
+        totalAccounts: accountEntries.length,
+        processedAccounts: 0,
+        matched: matchedItems.length,
+        unmatched: unmatchedItems.length,
+        failed: failedAccounts.length,
+        totalBatches: Math.ceil(accountEntries.length / creatorBatchSize)
+      });
+      for (let offset = 0; offset < accountEntries.length; offset += creatorBatchSize) {
+        const batchEntries = accountEntries.slice(offset, offset + creatorBatchSize);
+        const batchIndex = Math.floor(offset / creatorBatchSize) + 1;
+        emitProgress({
+          stage: 'batch-start',
+          message: '正在采集第 ' + batchIndex + ' 批：' + batchEntries.map(function(entry) { return entry[0]; }).join('、'),
+          currentBatch: batchIndex,
+          totalBatches: Math.ceil(accountEntries.length / creatorBatchSize),
+          totalAccounts: accountEntries.length,
+          processedAccounts: offset
+        });
+        let batchResults;
+        try {
+          const expectedTitlesByAccount = Object.fromEntries(batchEntries.map(function(entry) {
+            return [entry[0], entry[1].map(function(execution) {
+              return text(execution.videoTitle || titleByExecution.get(execution.executionId));
+            }).filter(Boolean)];
+          }));
+          batchResults = await collectDouyinCreatorWorksBatch(batchEntries.map(function(entry) { return entry[0]; }), {
+            expectedTitlesByAccount: expectedTitlesByAccount,
+            keepOpenOnFailure: false,
+            launchStaggerMs: 700,
+            onProgress: function(event) {
+              const accountName = text(event && event.accountName);
+              emitProgress({
+                stage: event && event.type || 'account-progress',
+                message: accountName ? accountName + '：' + (event.type === 'account-launch'
+                  ? '正在打开后台页面'
+                  : event.type === 'account-retry'
+                    ? '首次读取超时，正在自动重试'
+                  : event.type === 'account-collected'
+                    ? '已匹配项目作品并关闭 Profile'
+                    : event.type === 'account-partial'
+                      ? '已读取作品，但项目文案未全部匹配，Profile 保持开启'
+                      : event.type === 'account-error'
+                        ? (event.profileKeptOpen ? '采集失败，Profile 保持开启' : '采集失败')
+                        : '等待页面返回') : '等待创作者后台页面返回',
+                accountName: accountName,
+                currentBatch: batchIndex,
+                totalBatches: Math.ceil(accountEntries.length / creatorBatchSize)
+              });
+            }
+          });
+        } catch (err) {
+          batchEntries.forEach(function(entry) {
+            failedAccounts.push({ accountName: entry[0], error: err.message || String(err) });
+          });
+          emitProgress({
+            stage: 'batch-error',
+            message: '第 ' + batchIndex + ' 批采集失败：' + (err.message || String(err)),
+            currentBatch: batchIndex,
+            failed: failedAccounts.length,
+            processedAccounts: Math.min(accountEntries.length, offset + batchEntries.length)
+          });
+          continue;
+        }
+        const collectedByAccount = new Map(batchResults.map(function(result) { return [text(result.accountName), result]; }));
+        for (const entry of batchEntries) {
+          const accountName = entry[0];
+          const accountExecutions = entry[1];
+          const collected = collectedByAccount.get(accountName);
+          if (!collected || !collected.ok) {
+            failedAccounts.push({ accountName: accountName, error: collected && collected.error || 'Creator collection failed' });
+            emitProgress({
+              stage: 'account-failed',
+              message: accountName + ' 未采集成功',
+              accountName: accountName,
+              failed: failedAccounts.length
+            });
+            continue;
+          }
+          for (const execution of accountExecutions) {
+            const videoTitle = text(execution.videoTitle || titleByExecution.get(execution.executionId));
+            if (!videoTitle) {
+              unmatchedItems.push({ executionId: execution.executionId, accountName: accountName, reason: 'missing-video-title' });
+              emitProgress({
+                stage: 'unmatched',
+                message: accountName + ' 缺少发布标题',
+                accountName: accountName,
+                unmatched: unmatchedItems.length
+              });
+              continue;
+            }
+            const picked = pickCreatorWork(videoTitle, collected.works);
+            if (!picked) {
+              unmatchedItems.push({ executionId: execution.executionId, accountName: accountName, videoTitle: videoTitle, reason: 'title-not-in-initial-cards' });
+              emitProgress({
+                stage: 'unmatched',
+                message: accountName + ' 未在首批作品里匹配到标题',
+                accountName: accountName,
+                unmatched: unmatchedItems.length
+              });
+              continue;
+            }
+            const incoming = {
+              play: creatorMetric(picked.work.metrics && picked.work.metrics.play),
+              like: creatorMetric(picked.work.metrics && picked.work.metrics.like),
+              comment: creatorMetric(picked.work.metrics && picked.work.metrics.comment),
+              share: creatorMetric(picked.work.metrics && picked.work.metrics.share)
+            };
+            const merged = mergeNonDecreasingMetrics(execution.currentMetrics, incoming);
+            const nextExecution = normalizeExecution(Object.assign({}, execution, {
+              dataSourceMode: 'creator_dom',
+              videoTitle: videoTitle,
+              currentMetrics: merged.metrics,
+              creatorMatchedTitle: picked.work.title,
+              creatorPublishedAt: picked.work.publishedAt,
+              creatorStatus: picked.work.status,
+              creatorMatchScore: picked.score,
+              creatorCollectedAt: collected.collectedAt,
+              creatorRegressionIgnored: merged.regressions,
+              updatedAt: new Date().toISOString()
+            }));
+            await upsertExecution(db, key, nextExecution, at);
+            matchedItems.push({
+              executionId: nextExecution.executionId,
+              accountName: accountName,
+              videoTitle: videoTitle,
+              matchedTitle: picked.work.title,
+              publishedAt: picked.work.publishedAt,
+              metrics: nextExecution.currentMetrics
+            });
+            emitProgress({
+              stage: 'matched',
+              message: accountName + ' 匹配成功，播放 ' + creatorMetric(nextExecution.currentMetrics && nextExecution.currentMetrics.play),
+              accountName: accountName,
+              matched: matchedItems.length
+            });
+          }
+          emitProgress({
+            stage: 'account-done',
+            message: accountName + ' 处理完成',
+            accountName: accountName,
+            processedAccounts: Math.min(accountEntries.length, offset + batchEntries.indexOf(entry) + 1),
+            matched: matchedItems.length,
+            unmatched: unmatchedItems.length,
+            failed: failedAccounts.length
+          });
+        }
+      }
+      const refreshedAt = new Date().toISOString();
+      const refreshSummary = {
+        matched: matchedItems.length,
+        unmatched: unmatchedItems.length,
+        failedAccounts: failedAccounts.length
+      };
+      const nextProject = Object.assign({}, project, requestedAccountKeys.size ? {
+        creatorRetryAt: refreshedAt,
+        creatorRetrySummary: Object.assign({ accounts: accountEntries.map(function(entry) { return entry[0]; }) }, refreshSummary),
+        updatedAt: refreshedAt
+      } : {
+        creatorRefreshAt: refreshedAt,
+        creatorRefreshSummary: refreshSummary,
+        updatedAt: refreshedAt
+      });
+      await run(db, 'UPDATE traffic_v2_projects SET payload=?,updated_at=? WHERE user_key=? AND project_id=?', [
+        jsonValue(nextProject), at, key, id
+      ]);
+      emitProgress({
+        stage: 'complete',
+        message: '采集完成：匹配 ' + matchedItems.length + ' 条，未匹配 ' + unmatchedItems.length + ' 条，失败 ' + failedAccounts.length + ' 个账号',
+        totalAccounts: accountEntries.length,
+        processedAccounts: accountEntries.length,
+        matched: matchedItems.length,
+        unmatched: unmatchedItems.length,
+        failed: failedAccounts.length
+      });
+      return Object.assign({
+        ok: true,
+        partial: failedAccounts.length > 0,
+        matched: matchedItems.length,
+        unmatched: unmatchedItems.length,
+        matchedItems: matchedItems,
+        unmatchedItems: unmatchedItems,
+        failedAccounts: failedAccounts,
+        creatorRefreshAt: refreshedAt,
+        targeted: requestedAccountKeys.size > 0,
+        accounts: accountEntries.map(function(entry) { return entry[0]; })
+      }, await readState(key, groupName || ''));
     } finally {
       closeDb(db);
     }
@@ -2823,11 +3651,40 @@ module.exports = function createTrafficPlanV2Routes(deps) {
         return normalizeText(normalizeGroupName(execution.accountGroup || execution.groupName)) === scopeKey;
       });
       const matched = [];
-      const unmatched = [];
+      const pending = [];
+      const ignored = [];
+      const conflicts = [];
+      const cleanedConflicts = [];
       for (const execution of executions) {
+        if (text(execution.dataSourceMode) === 'creator_dom') {
+          ignored.push({
+            executionId: execution.executionId,
+            accountName: execution.accountName,
+            projectName: execution.projectName,
+            category: 'ignored',
+            reason: 'creator-dom-project'
+          });
+          continue;
+        }
         const picked = pickCrmRow(execution, csv.rows);
         if (!picked) {
-          unmatched.push({ executionId: execution.executionId, accountName: execution.accountName, projectName: execution.projectName });
+          const diagnosis = diagnoseCrmUnmatched(execution, csv.rows);
+          if (diagnosis.category === 'ignored') ignored.push(diagnosis);
+          else if (diagnosis.category === 'conflict') {
+            if (hasStaleCrmIdentityConflict(execution, diagnosis)) {
+              const cleanedExecution = clearStaleCrmIdentityConflict(execution, diagnosis);
+              await upsertExecution(db, key, cleanedExecution, at);
+              diagnosis.cleaned = true;
+              cleanedConflicts.push({
+                executionId: cleanedExecution.executionId,
+                accountName: cleanedExecution.accountName,
+                projectName: cleanedExecution.projectName,
+                reason: diagnosis.reason
+              });
+            }
+            conflicts.push(diagnosis);
+          }
+          else pending.push(diagnosis);
           continue;
         }
         const mergedMetrics = mergeNonDecreasingMetrics(execution.currentMetrics, picked.row.metrics);
@@ -2865,9 +3722,17 @@ module.exports = function createTrafficPlanV2Routes(deps) {
       return Object.assign({
         ok: true,
         matched: matched.length,
-        unmatched: unmatched.length,
+        unmatched: pending.length + conflicts.length,
+        pending: pending.length,
+        ignored: ignored.length,
+        conflicts: conflicts.length,
+        cleanedConflicts: cleanedConflicts.length,
         matchedItems: matched.slice(0, 30),
-        unmatchedItems: unmatched.slice(0, 30)
+        unmatchedItems: pending.concat(conflicts).slice(0, 30),
+        pendingItems: pending.slice(0, 30),
+        ignoredItems: ignored.slice(0, 30),
+        conflictItems: conflicts.slice(0, 30),
+        cleanedConflictItems: cleanedConflicts.slice(0, 30)
       }, {
         source: csv.source,
         file: csv.file,
@@ -2937,9 +3802,50 @@ module.exports = function createTrafficPlanV2Routes(deps) {
       }, cb);
     },
 
+    '/api/traffic-plan/v2/creator-refresh': function(body, cb) {
+      withReady(function() {
+        if (body && body.async) {
+          cb(startCreatorRefreshTask(body));
+          return;
+        }
+        refreshCreatorProject(
+          userKey(body || {}),
+          body && (body.projectId || body.id),
+          groupFromUser(body || {}),
+          null,
+          { accountNames: Array.isArray(body && body.accountNames) ? body.accountNames : [] }
+        ).then(cb).catch(function(err) {
+          cb({ ok: false, error: err.message || String(err) });
+        });
+      }, cb);
+    },
+
+    '/api/traffic-plan/v2/creator-refresh-status': function(body, cb) {
+      const taskId = text(body && body.taskId);
+      if (!taskId) {
+        const latest = recoverOrphanedCreatorRefreshStatus(readCreatorRefreshStatusFile());
+        cb(latest || { ok: false, error: 'No creator refresh health record yet' });
+        return;
+      }
+      const task = creatorRefreshTasks.get(taskId);
+      if (!task) {
+        const latest = recoverOrphanedCreatorRefreshStatus(readCreatorRefreshStatusFile());
+        cb(latest && latest.taskId === taskId ? latest : { ok: false, error: 'Creator refresh task not found' });
+        return;
+      }
+      cb(creatorTaskSnapshot(task));
+    },
+
     '/api/traffic-plan/v2/crm-refresh-now': function(body, cb) {
       withReady(function() {
-        refreshFromCrmCsv(userKey(body || {}), body || {}).then(function(result) {
+        const requestBody = Object.assign({}, body || {});
+        const stored = readCrmRefreshStatusFile();
+        const storedAt = Date.parse(text(stored && (stored.crmRefreshAt || stored.at)));
+        const canReuseRecentCsv = !requestBody.forceDownload && !requestBody.csvPath && Number.isFinite(storedAt) && Date.now() - storedAt < 3 * 60 * 1000;
+        if (canReuseRecentCsv) requestBody.skipDownload = true;
+        withCrmRefreshLock(function() {
+          return refreshFromCrmCsv(userKey(requestBody), requestBody);
+        }).then(function(result) {
           if (result && result.ok !== false) writeCrmRefreshStatusFile(result);
           cb(result);
         }).catch(function(err) {
@@ -2976,3 +3882,5 @@ module.exports = function createTrafficPlanV2Routes(deps) {
     }
   };
 };
+
+module.exports.parseProjectTextForTest = parseProjectText;

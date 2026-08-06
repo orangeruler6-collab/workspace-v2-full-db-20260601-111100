@@ -23,6 +23,7 @@ import {
   inferRemoteContentType,
   inferRemoteFileExtension,
   isLikelyAudioMediaUrl,
+  isLikelyDirectMediaUrl,
   normalizeRemoteImageUrl,
   selectRemoteVideoMediaUrl,
   sortRemoteAudioMediaUrls,
@@ -30,6 +31,8 @@ import {
 } from "./platform-links";
 import { getVideo, markTranscriptFailed, saveTranscript } from "./storage";
 import { cleanTranscriptText } from "./transcript-cleaning";
+import { transcribeWithPlatformScript } from "./python-link-transcription";
+import { runtimeFetch, runtimeProxyUrl } from "./runtime-network";
 import { Account, Platform, Video } from "./types";
 
 const execFileAsync = promisify(execFile);
@@ -119,6 +122,16 @@ function transcriptionConfig() {
   };
 }
 
+function siliconFlowTranscriptionConfig() {
+  const timeoutMs = Number.parseInt(process.env.SILICONFLOW_ASR_TIMEOUT_MS || "", 10);
+  return {
+    apiKey: process.env.SILICONFLOW_API_KEY || process.env.SF_KEY || "",
+    endpoint: process.env.SILICONFLOW_ASR_URL || "https://api.siliconflow.cn/v1/audio/transcriptions",
+    model: process.env.SILICONFLOW_ASR_MODEL || "FunAudioLLM/SenseVoiceSmall",
+    timeoutMs: Number.isFinite(timeoutMs) ? Math.max(timeoutMs, 10_000) : 180_000
+  };
+}
+
 export async function transcribeVideo(input: {
   platform: Platform;
   accountId: string;
@@ -137,40 +150,91 @@ export async function transcribeVideo(input: {
   const cleanupTargets: string[] = [];
   let hadBilibiliSubtitle = false;
   let bilibiliSubtitleError = "";
+  let platformTranscriberError = "";
 
-  if (input.platform === "bilibili") {
-    let subtitle = "";
+  if (input.platform === "bilibili" && !input.allowRemoteDownload) {
+    const pageUrl = video.url || input.mediaUrl || video.id;
     try {
-      subtitle = await getBilibiliSubtitle(video, { signal: input.signal });
+      const scripted = await transcribeWithPlatformScript({
+        platform: "bilibili",
+        url: pageUrl,
+        signal: input.signal
+      });
+      const text = scripted.text.trim();
+      if (text && !/^transcript_exists:/i.test(text)) {
+        const source = /subtitle/i.test(scripted.source || "")
+          ? "platform_subtitle"
+          : /volcengine/i.test(scripted.source || "")
+            ? "volcengine"
+            : "siliconflow";
+        hadBilibiliSubtitle = source === "platform_subtitle";
+        const cleaned = await cleanTranscriptText({
+          platform: input.platform,
+          title: video.title,
+          text,
+          signal: input.signal
+        });
+        throwIfAborted(input.signal);
+        return {
+          ...(await saveTranscript({
+            platform: input.platform,
+            accountId: input.accountId,
+            videoId: input.videoId,
+            text: cleaned.text,
+            source
+          })),
+          usedProvider: scripted.source || "bilibili-downloader",
+          transcriptCleaning: {
+            fallback: cleaned.fallback,
+            fallbackReason: cleaned.fallbackReason,
+            usedModel: cleaned.usedModel
+          }
+        };
+      }
+      bilibiliSubtitleError = scripted.error || "B站下载器没有返回可用转写文本";
     } catch (error) {
       if (isAbortError(error)) throw error;
       bilibiliSubtitleError = formatErrorDetail(error);
     }
-    throwIfAborted(input.signal);
-    if (subtitle.trim()) {
-      hadBilibiliSubtitle = true;
-      const cleaned = await cleanTranscriptText({
-        platform: input.platform,
-        title: video.title,
-        text: subtitle,
-        signal: input.signal
-      });
-      throwIfAborted(input.signal);
-      return {
-        ...(await saveTranscript({
-          platform: input.platform,
-          accountId: input.accountId,
-          videoId: input.videoId,
-          text: cleaned.text,
-          source: "platform_subtitle"
-        })),
-        usedProvider: "bilibili-subtitle",
-        transcriptCleaning: {
-          fallback: cleaned.fallback,
-          fallbackReason: cleaned.fallbackReason,
-          usedModel: cleaned.usedModel
+  }
+
+  if (input.platform === "douyin") {
+    const pageUrl = video.url || input.mediaUrl || "";
+    if (pageUrl) {
+      try {
+        const scripted = await transcribeWithPlatformScript({
+          platform: "douyin",
+          url: pageUrl,
+          signal: input.signal
+        });
+        if (scripted.text.trim() && !/^transcript_exists:/i.test(scripted.text.trim())) {
+          const cleaned = await cleanTranscriptText({
+            platform: input.platform,
+            title: video.title,
+            text: scripted.text,
+            signal: input.signal
+          });
+          return {
+            ...(await saveTranscript({
+              platform: input.platform,
+              accountId: input.accountId,
+              videoId: input.videoId,
+              text: cleaned.text,
+              source: "siliconflow"
+            })),
+            usedProvider: scripted.source || "siliconflow",
+            transcriptCleaning: {
+              fallback: cleaned.fallback,
+              fallbackReason: cleaned.fallbackReason,
+              usedModel: cleaned.usedModel
+            }
+          };
         }
-      };
+        platformTranscriberError = scripted.error || "抖音下载器没有返回可用转写稿";
+      } catch (error) {
+        if (isAbortError(error)) throw error;
+        platformTranscriberError = formatErrorDetail(error);
+      }
     }
   }
 
@@ -181,6 +245,38 @@ export async function transcribeVideo(input: {
     throwIfAborted(input.signal);
     const shouldDownloadRemote =
       input.allowRemoteDownload || (input.platform === "douyin" && Boolean(input.douyinMediaUrl));
+    if (input.platform === "bilibili" && input.allowRemoteDownload) {
+      // Batch B站 transcription must use the same public media-stream + ASR
+      // path as link transcription.  Do not enter the legacy Python/yt-dlp
+      // fallback that cannot connect from this machine.
+      const direct = await transcribeLinkSource({
+        url: video.url || input.mediaUrl || video.id,
+        titleHint: video.title,
+        skipPlatformScript: true,
+        signal: input.signal
+      });
+      const text = direct.text.trim();
+      if (!text) {
+        throw new Error(direct.fallbackReason || "B站未返回可转写的音频流。");
+      }
+      const source = direct.source === "siliconflow" ? "siliconflow" : "volcengine";
+      return {
+        ...(await saveTranscript({
+          platform: input.platform,
+          accountId: input.accountId,
+          videoId: input.videoId,
+          text,
+          source
+        })),
+        usedProvider: source,
+        timings: [...timings, ...(direct.timings || []), { stage: "total", ms: Date.now() - totalStartedAt }],
+        transcriptCleaning: {
+          fallback: Boolean(direct.fallback),
+          fallbackReason: direct.fallbackReason,
+          usedModel: ""
+        }
+      };
+    }
     if (!mediaPath && shouldDownloadRemote) {
       if (input.platform === "bilibili") {
         try {
@@ -207,7 +303,7 @@ export async function transcribeVideo(input: {
       }
     }
 
-    if (!mediaPath && input.mediaUrl) {
+    if (!mediaPath && input.mediaUrl && isLikelyDirectMediaUrl(input.mediaUrl)) {
       try {
         throwIfAborted(input.signal);
         const prepared = await downloadRemoteAudio(input.mediaUrl, `${input.videoId}.mp3`, {
@@ -220,6 +316,12 @@ export async function transcribeVideo(input: {
         if (isAbortError(error)) throw error;
         mediaError = error instanceof Error ? error.message : "下载音频失败";
       }
+    }
+
+    if (!mediaPath && platformTranscriberError) {
+      mediaError = mediaError
+        ? `${platformTranscriberError}；真实媒体流提取失败：${mediaError}`
+        : platformTranscriberError;
     }
 
     if (!mediaPath) {
@@ -285,9 +387,50 @@ export async function transcribeVideo(input: {
       };
     } catch (error) {
       if (isAbortError(error)) throw error;
-      const reason = buildProviderErrorReason(input.platform, error, bilibiliSubtitleError);
-      await markTranscriptFailed(input.platform, input.accountId, input.videoId, reason);
-      throw new Error(reason);
+      const volcengineError = formatErrorDetail(error);
+      try {
+        const siliconFlowStartedAt = Date.now();
+        const siliconFlow = await transcribeWithSiliconFlow(mediaPath, { signal: input.signal });
+        timings.push(...siliconFlow.timings);
+        timings.push({ stage: "siliconflow-transcribe", ms: Date.now() - siliconFlowStartedAt });
+        throwIfAborted(input.signal);
+        const cleanStartedAt = Date.now();
+        const cleaned = await cleanTranscriptText({
+          platform: input.platform,
+          title: video.title,
+          text: siliconFlow.text,
+          signal: input.signal
+        });
+        timings.push({ stage: "clean-transcript", ms: Date.now() - cleanStartedAt });
+        const saveStartedAt = Date.now();
+        const saved = await saveTranscript({
+          platform: input.platform,
+          accountId: input.accountId,
+          videoId: input.videoId,
+          text: cleaned.text,
+          source: "siliconflow"
+        });
+        timings.push({ stage: "save-transcript", ms: Date.now() - saveStartedAt });
+        return {
+          ...saved,
+          usedProvider: "siliconflow",
+          providerFallbackReason: `火山转写失败：${volcengineError}`,
+          timings: [...timings, { stage: "total", ms: Date.now() - totalStartedAt }],
+          transcriptCleaning: {
+            fallback: cleaned.fallback,
+            fallbackReason: cleaned.fallbackReason,
+            usedModel: cleaned.usedModel
+          }
+        };
+      } catch (siliconFlowError) {
+        if (isAbortError(siliconFlowError)) throw siliconFlowError;
+        const providerError = new Error(
+          `火山转写失败：${volcengineError}；硅基转写失败：${formatErrorDetail(siliconFlowError)}`
+        );
+        const reason = buildProviderErrorReason(input.platform, providerError, bilibiliSubtitleError);
+        await markTranscriptFailed(input.platform, input.accountId, input.videoId, reason);
+        throw new Error(reason);
+      }
     }
   } finally {
     await Promise.all(
@@ -298,10 +441,74 @@ export async function transcribeVideo(input: {
   }
 }
 
+async function transcribeWithSiliconFlow(mediaPath: string, options: AbortableOptions = {}) {
+  throwIfAborted(options.signal);
+  const config = siliconFlowTranscriptionConfig();
+  if (!config.apiKey) {
+    throw new Error("未配置 SILICONFLOW_API_KEY，无法调用硅基流动音频转写");
+  }
+
+  const readStartedAt = Date.now();
+  const audioBytes = await fs.readFile(mediaPath);
+  const timings: Timing[] = [{ stage: "siliconflow-read-audio", ms: Date.now() - readStartedAt }];
+  const boundary = `----usagi-siliconflow-${randomUUID()}`;
+  const fileName = path.basename(mediaPath).replace(/[\r\n"]/g, "-") || "audio.mp3";
+  const body = Buffer.concat([
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName}"\r\nContent-Type: audio/mpeg\r\n\r\n`,
+      "utf8"
+    ),
+    audioBytes,
+    Buffer.from(
+      `\r\n--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\n${config.model}` +
+      `\r\n--${boundary}\r\nContent-Disposition: form-data; name="language"\r\n\r\nauto` +
+      `\r\n--${boundary}--\r\n`,
+      "utf8"
+    )
+  ]);
+
+  const controller = new AbortController();
+  const abortFromParent = () => controller.abort(options.signal?.reason);
+  if (options.signal) options.signal.addEventListener("abort", abortFromParent, { once: true });
+  const timeout = setTimeout(() => controller.abort(new Error("硅基转写请求超时")), config.timeoutMs);
+  const requestStartedAt = Date.now();
+  try {
+    const response = await runtimeFetch(config.endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        "Content-Type": `multipart/form-data; boundary=${boundary}`,
+        "Content-Length": String(body.length)
+      },
+      body,
+      signal: controller.signal
+    });
+    const raw = await response.text();
+    timings.push({ stage: "siliconflow-request", ms: Date.now() - requestStartedAt });
+    if (!response.ok) {
+      throw new Error(`硅基转写 HTTP ${response.status}：${raw.slice(0, 300)}`);
+    }
+    const parsed = JSON.parse(raw) as { text?: unknown };
+    const text = String(parsed.text || "").trim();
+    if (!text) throw new Error("硅基转写没有返回可用文本");
+    return { text, timings };
+  } catch (error) {
+    if (options.signal?.aborted) throw createAbortError();
+    if (controller.signal.aborted) throw new Error("硅基转写请求超时");
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+    if (options.signal) options.signal.removeEventListener("abort", abortFromParent);
+  }
+}
+
 export async function transcribeLinkSource(input: {
   url: string;
   titleHint?: string;
   analyzeVideo?: boolean;
+  // Used by legacy platform-tool entry points that must go straight to the
+  // native media-stream + ASR path instead of invoking their old downloader.
+  skipPlatformScript?: boolean;
   signal?: AbortSignal;
 }): Promise<LinkTranscriptionResult> {
   throwIfAborted(input.signal);
@@ -313,8 +520,45 @@ export async function transcribeLinkSource(input: {
   const platform = detectPlatformFromLink(resolvedUrl || input.url);
   let subtitleResult: LinkTranscriptionResult | null = null;
   let bilibiliSubtitleError = "";
+  let platformScriptError = "";
 
-  if (platform === "bilibili") {
+  if (!input.skipPlatformScript && (platform === "douyin" || platform === "bilibili")) {
+    try {
+      const scripted = await transcribeWithPlatformScript({
+        platform,
+        url: resolvedUrl || input.url,
+        signal: input.signal
+      });
+      if (scripted.text.trim() && !/^transcript_exists:/i.test(scripted.text.trim())) {
+        const cleaned = await cleanTranscriptText({
+          platform,
+          title: scripted.title || input.titleHint,
+          text: scripted.text,
+          signal: input.signal
+        });
+        const scriptResult: LinkTranscriptionResult = {
+          url: input.url,
+          resolvedUrl,
+          platform,
+          title: scripted.title || input.titleHint,
+          sourceAccountName: scripted.author,
+          text: cleaned.text,
+          source: /subtitle/i.test(scripted.source || "") ? "platform_subtitle" : "volcengine",
+          fallback: cleaned.fallback,
+          fallbackReason: cleaned.fallbackReason,
+          timings: [{ stage: "platform-transcriber", ms: Date.now() - startedAt }]
+        };
+        if (!input.analyzeVideo) return scriptResult;
+        subtitleResult = scriptResult;
+      }
+      platformScriptError = scripted.error || "平台转写器没有返回可用文稿";
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      platformScriptError = formatErrorDetail(error);
+    }
+  }
+
+  if (platform === "bilibili" && !subtitleResult && !input.skipPlatformScript) {
     let subtitle = "";
     try {
       subtitle = await getBilibiliSubtitle({
@@ -355,12 +599,21 @@ export async function transcribeLinkSource(input: {
     throw new Error(`暂不支持从这个链接提取视频文稿：${input.url}`);
   }
 
-  const media = await resolveLinkMediaUrl({
-    url: input.url,
-    resolvedUrl,
-    platform,
-    signal: input.signal
-  });
+  let media: LinkMediaInfo;
+  try {
+    media = await resolveLinkMediaUrl({
+      url: input.url,
+      resolvedUrl,
+      platform,
+      signal: input.signal
+    });
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    if (platformScriptError) {
+      throw new Error(`${platform === "bilibili" ? "B站" : "抖音"}视频分析失败：${platformScriptError}`);
+    }
+    throw error;
+  }
   if (subtitleResult) {
     return {
       ...subtitleResult,
@@ -392,7 +645,7 @@ export async function transcribeLinkSource(input: {
         fallbackReason
       };
     }
-    throw new Error(buildLinkMissingMediaReason(input.url, bilibiliSubtitleError));
+    throw new Error([buildLinkMissingMediaReason(input.url, bilibiliSubtitleError), platformScriptError].filter(Boolean).join("；"));
   }
 
   const cleanupTargets: string[] = [];
@@ -406,12 +659,22 @@ export async function transcribeLinkSource(input: {
     cleanupTargets.push(downloaded.mediaPath);
     const preparedForAsr = await prepareAudioForVolcengine(downloaded.mediaPath, { signal: input.signal });
     if (preparedForAsr.cleanupPath) cleanupTargets.push(preparedForAsr.cleanupPath);
-    const volcengine = await transcribeWithVolcengine(preparedForAsr.mediaPath, { signal: input.signal });
+    let transcription: { text: string; timings: Timing[] };
+    let source: "volcengine" | "siliconflow" = "volcengine";
+    let providerFallbackReason = "";
+    try {
+      transcription = await transcribeWithVolcengine(preparedForAsr.mediaPath, { signal: input.signal });
+    } catch (volcengineError) {
+      if (isAbortError(volcengineError)) throw volcengineError;
+      providerFallbackReason = formatErrorDetail(volcengineError);
+      transcription = await transcribeWithSiliconFlow(preparedForAsr.mediaPath, { signal: input.signal });
+      source = "siliconflow";
+    }
     throwIfAborted(input.signal);
     const cleaned = await cleanTranscriptText({
       platform,
       title: media.title || input.titleHint,
-      text: volcengine.text,
+      text: transcription.text,
       signal: input.signal
     });
     return {
@@ -423,22 +686,24 @@ export async function transcribeLinkSource(input: {
       coverUrl: media.coverUrl,
       mediaUrls: media.mediaUrls,
       text: cleaned.text,
-      source: "volcengine",
+      source,
       fallback: cleaned.fallback,
       fallbackReason: cleaned.fallbackReason,
+      ...(providerFallbackReason ? { providerFallbackReason } : {}),
       timings: [
         { stage: "download-remote-audio", ms: downloaded.ms },
         ...(downloaded.attempts.length > 1 ? [{ stage: `media-url-attempts-${downloaded.attempts.length}`, ms: 0 }] : []),
         ...preparedForAsr.timings,
-        ...volcengine.timings,
+        ...transcription.timings,
         { stage: "total", ms: Date.now() - startedAt }
       ]
     };
   } catch (error) {
     if (isAbortError(error)) throw error;
     if (platform === "bilibili" && bilibiliSubtitleError) {
-      throw new Error(`B站字幕抓取失败：${bilibiliSubtitleError}；音频转写也失败：${formatErrorDetail(error)}`);
+      throw new Error(`B站字幕抓取失败：${bilibiliSubtitleError}；平台转写失败：${platformScriptError || "无可用文稿"}；音频转写也失败：${formatErrorDetail(error)}`);
     }
+    if (platformScriptError) throw new Error(`${platform === "bilibili" ? "B站" : "抖音"}平台转写失败：${platformScriptError}；备用转写失败：${formatErrorDetail(error)}`);
     throw error;
   } finally {
     await Promise.all(cleanupTargets.map((target) => fs.rm(target, { recursive: true, force: true }).catch(() => undefined)));
@@ -795,7 +1060,7 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: numbe
   signal?.addEventListener("abort", abort, { once: true });
   try {
     throwIfAborted(signal);
-    return await fetch(url, { ...init, signal: controller.signal });
+    return await runtimeFetch(url, { ...init, signal: controller.signal }) as unknown as Response;
   } catch (error) {
     if (signal?.aborted) throw createAbortError();
     if (error instanceof Error && error.name === "AbortError") {
@@ -863,7 +1128,7 @@ async function resolveShareUrl(url: string, options: AbortableOptions = {}) {
   options.signal?.addEventListener("abort", abort, { once: true });
   try {
     throwIfAborted(options.signal);
-    const response = await fetch(url, {
+    const response = await runtimeFetch(url, {
       method: "GET",
       redirect: "follow",
       signal: controller.signal,
@@ -964,6 +1229,82 @@ async function resolveLinkStatsMetadata(
 }
 
 async function resolveBilibiliLinkMedia(url: string, options: AbortableOptions = {}) {
+  // The public playurl API yields the DASH audio stream directly.  Prefer it
+  // over an OpenCLI browser workspace: this path does not need a logged-in
+  // browser bridge and avoids leaving a browser behind after a failed parse.
+  try {
+    return await resolveBilibiliLinkMediaViaPublicApi(url, options);
+  } catch (publicApiError) {
+    if (isAbortError(publicApiError)) throw publicApiError;
+    try {
+      return await resolveBilibiliLinkMediaWithOpenCli(url, options);
+    } catch (openCliError) {
+      if (isAbortError(openCliError)) throw openCliError;
+      throw new Error(`B站媒体流解析失败：公共接口：${formatErrorDetail(publicApiError)}；浏览器解析：${formatErrorDetail(openCliError)}`);
+    }
+  }
+}
+
+async function resolveBilibiliLinkMediaViaPublicApi(url: string, options: AbortableOptions = {}) {
+  const bvid = extractBvid(url);
+  if (!bvid) throw new Error("未识别到有效的 B站 BV 号。");
+  throwIfAborted(options.signal);
+
+  const headers = {
+    "User-Agent": browserUserAgent(),
+    Referer: "https://www.bilibili.com/",
+    Origin: "https://www.bilibili.com"
+  };
+  const viewResponse = await runtimeFetch(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`, {
+    headers,
+    signal: options.signal
+  });
+  const view = await viewResponse.json() as {
+    code?: number;
+    message?: string;
+    data?: {
+      bvid?: string;
+      cid?: number;
+      title?: string;
+      pic?: string;
+      owner?: { name?: string };
+      pages?: Array<{ cid?: number }>;
+    };
+  };
+  const video = view.data;
+  const cid = Number(video?.cid || video?.pages?.[0]?.cid || 0);
+  if (!viewResponse.ok || view.code !== 0 || !video || !cid) {
+    throw new Error(`视频信息接口不可用：${view.message || view.code || viewResponse.status}`);
+  }
+
+  const playResponse = await runtimeFetch(
+    `https://api.bilibili.com/x/player/playurl?bvid=${encodeURIComponent(bvid)}&cid=${cid}&fnval=16&fnver=0&fourk=1`,
+    { headers, signal: options.signal }
+  );
+  const play = await playResponse.json() as {
+    code?: number;
+    message?: string;
+    data?: { dash?: { audio?: Array<{ baseUrl?: string; base_url?: string; backupUrl?: string[]; backup_url?: string[] }> } };
+  };
+  const mediaUrls = sortRemoteAudioMediaUrls(
+    (play.data?.dash?.audio || []).flatMap((audio) => [
+      audio.baseUrl || audio.base_url || "",
+      ...(audio.backupUrl || audio.backup_url || [])
+    ]).filter(Boolean)
+  );
+  if (!playResponse.ok || play.code !== 0 || !mediaUrls.length) {
+    throw new Error(`音频流接口不可用：${play.message || play.code || playResponse.status}`);
+  }
+  return {
+    mediaId: String(video.bvid || bvid),
+    title: normalizeTitle(String(video.title || "")),
+    sourceAccountName: normalizeTitle(String(video.owner?.name || "")),
+    coverUrl: normalizeRemoteImageUrl(String(video.pic || "")),
+    mediaUrls
+  };
+}
+
+async function resolveBilibiliLinkMediaWithOpenCli(url: string, options: AbortableOptions = {}) {
   const workspace = `bilibili-link-transcribe-${process.pid}-${Date.now()}-${safeFileName(url).slice(0, 18)}`;
 
   try {
@@ -1069,7 +1410,7 @@ async function resolveDouyinLinkMedia(url: string, options: AbortableOptions = {
 
 async function resolveGenericLinkMedia(url: string, options: AbortableOptions = {}) {
   throwIfAborted(options.signal);
-  const response = await fetch(url, {
+  const response = await runtimeFetch(url, {
     redirect: "follow",
     signal: options.signal,
     headers: {
@@ -1595,33 +1936,79 @@ async function downloadDouyinAudio(
 }
 
 async function downloadBilibiliAudio(video: Video, options: AbortableOptions = {}) {
-  const mediaUrlStartedAt = Date.now();
   const pageUrl = video.url || (extractBvid(video.id) ? `https://www.bilibili.com/video/${extractBvid(video.id)}` : "");
   if (!pageUrl) {
-    throw new Error("无法解析 B站视频链接，不能提取远程音频");
+    throw new Error("???? B?????????????????");
   }
 
-  const media = await resolveBilibiliLinkMedia(pageUrl, { signal: options.signal });
-  const timings: Timing[] = [{ stage: "bilibili-browser-media-url", ms: Date.now() - mediaUrlStartedAt }];
-  if (!media.mediaUrls.length) {
-    throw new Error("没有解析到可转写的 B站媒体地址");
-  }
-
-  const downloaded = await downloadFirstAvailableRemoteAudio(
-    media.mediaUrls,
-    `${safeFileName(media.mediaId || video.id || "bilibili-video")}.mp3`,
-    options
-  );
-
+  const downloaderStartedAt = Date.now();
+  const downloaded = await downloadBilibiliAudioWithYtDlp(pageUrl, video.id, options);
   return {
     mediaPath: downloaded.mediaPath,
     cleanupTargets: [downloaded.mediaPath],
-    timings: [
-      ...timings,
-      { stage: "bilibili-ffmpeg-audio", ms: downloaded.ms },
-      ...(downloaded.attempts.length > 1 ? [{ stage: `bilibili-media-url-attempts-${downloaded.attempts.length}`, ms: 0 }] : [])
-    ]
+    timings: [{ stage: "bilibili-ytdlp-audio", ms: Date.now() - downloaderStartedAt }]
   };
+}
+
+async function downloadBilibiliAudioWithYtDlp(
+  pageUrl: string,
+  videoId: string,
+  options: AbortableOptions = {}
+) {
+  throwIfAborted(options.signal);
+  const targetBase = path.join(
+    os.tmpdir(),
+    `style-library-${Date.now()}-${safeFileName(extractBvid(videoId) || videoId || "bilibili-video")}`
+  );
+  const outputTemplate = `${targetBase}.%(ext)s`;
+  const target = `${targetBase}.mp3`;
+  const args = [
+    "--no-playlist",
+    "-f",
+    "worstaudio/worst",
+    "-x",
+    "--audio-format",
+    "mp3",
+    "--audio-quality",
+    "9",
+    "--no-progress",
+    "-o",
+    outputTemplate
+  ];
+  const cookiesFile = await findBilibiliCookiesFile();
+  if (cookiesFile) args.push("--cookies", cookiesFile);
+  args.push(pageUrl);
+
+  try {
+    await execFileAbortable(process.env.USAGI_YTDLP_PATH || process.env.YTDLP_PATH || "yt-dlp", args, {
+      ...HIDDEN_CHILD_PROCESS_OPTIONS,
+      maxBuffer: 1024 * 1024 * 8,
+      timeout: 3 * 60 * 1000
+    }, options.signal);
+    const stat = await fs.stat(target);
+    if (!stat.isFile() || stat.size === 0) throw new Error("yt-dlp did not produce an audio file");
+    return { mediaPath: target };
+  } catch (error) {
+    await fs.rm(target, { force: true }).catch(() => undefined);
+    if (isAbortError(error)) throw error;
+    throw new Error(`yt-dlp audio download failed: ${formatErrorDetail(error)}`);
+  }
+}
+
+async function findBilibiliCookiesFile() {
+  const candidates = [
+    process.env.BILIBILI_COOKIES_FILE,
+    process.env.APPDATA && path.join(process.env.APPDATA, "ChangWanContentBoard", "auth", "bilibili-cookies.txt")
+  ].filter((candidate): candidate is string => Boolean(candidate));
+  for (const candidate of candidates) {
+    try {
+      const stat = await fs.stat(candidate);
+      if (stat.isFile() && stat.size > 0) return candidate;
+    } catch {
+      // Try the next configured cookie file.
+    }
+  }
+  return "";
 }
 
 async function downloadRemoteBilibiliVideo(
@@ -1760,6 +2147,7 @@ function formatMediaAttempts(attempts: string[]) {
 
 async function downloadRemoteAudio(url: string, fileName: string, options: AbortableOptions = {}) {
   const target = path.join(os.tmpdir(), `style-library-${Date.now()}-${fileName}`);
+  const proxyUrl = runtimeProxyUrl();
   const args = [
     "-hide_banner",
     "-loglevel",
@@ -1768,6 +2156,7 @@ async function downloadRemoteAudio(url: string, fileName: string, options: Abort
     "-y",
     "-rw_timeout",
     "15000000",
+    ...(proxyUrl ? ["-http_proxy", proxyUrl] : []),
     ...buildFfmpegHeaderArgs(url),
     "-i",
     url,

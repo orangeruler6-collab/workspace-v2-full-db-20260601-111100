@@ -9,6 +9,7 @@ const {
   publishAccountCatalog,
   readAccountPlatformStatus
 } = require('../lib/accountCatalog.cjs');
+const { requireProductionChrome } = require('../lib/productionChrome.cjs');
 
 const logger = createLogger('routes:commentReply');
 const chromeProfileByOpenCli = chromeProfileDirectoryMap();
@@ -152,12 +153,7 @@ function openCliCommand() {
 }
 
 function chromeBin() {
-  const candidates = [
-    process.env.CHROME_BIN,
-    path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Google', 'Chrome', 'Application', 'chrome.exe')
-  ].filter(Boolean);
-  return candidates.find(function(item) { return fs.existsSync(item); }) || candidates[0] || 'chrome.exe';
+  return requireProductionChrome([process.env.CHROME_BIN]);
 }
 
 function chromeUserDataDir() {

@@ -97,6 +97,22 @@
       </button>
     </section>
 
+    <section v-if="!historyPeriodEnabled && collectionHealth.visible" class="collection-health" :class="collectionHealth.tone">
+      <div class="collection-health-copy">
+        <strong>{{ collectionHealth.title }}</strong>
+        <span>{{ collectionHealth.summary }}</span>
+      </div>
+      <div v-if="collectionHealth.failures.length" class="collection-health-failures">
+        <span
+          v-for="item in collectionHealth.failures"
+          :key="item.key"
+          class="collection-health-failure"
+          :title="item.detail">
+          {{ item.label }}
+        </span>
+      </div>
+    </section>
+
     <section v-if="dashboardUsingReal && activeView === 'overview'" class="overview-layout">
       <section class="kpi-grid" aria-label="核心数据">
         <article
@@ -189,7 +205,7 @@
                 :key="bar.label"
                 type="button"
                 class="wide-bar-item"
-                :class="{ empty: !bar.value }"
+                :class="{ empty: !bar.value, hit: bar.hasHit }"
                 :style="{ '--bar-height': `${bar.height}%` }"
                 :title="bar.tooltip"
                 @click="openPostBarModal(bar)"
@@ -643,7 +659,7 @@
         <article class="update-plan-progress-card">
           <div class="panel-head">
             <strong>月度更新计划</strong>
-            <span>按账号月目标量追踪本月发文完成度</span>
+            <span>按账号月目标量追踪本月公开作品完成度</span>
           </div>
           <div class="plan-progress-hero">
             <div class="plan-progress-orb" :style="{ '--plan-rate': `${updatePlanSummary.completionRate * 3.6}deg` }">
@@ -653,7 +669,7 @@
             <div class="plan-progress-copy">
               <span>{{ activePlatformLabel }} · {{ activeGroupLabel }}</span>
               <strong>{{ updatePlanSummary.completed }} / {{ updatePlanSummary.target }} 条</strong>
-              <em>本月还差 {{ updatePlanSummary.remaining }} 条，按长视频/短视频口径盯进度。</em>
+              <em>本月还差 {{ updatePlanSummary.remaining }} 条，仅统计公开作品，隐藏视频不计入进度。</em>
               <div class="plan-progress-bar">
                 <u :style="{ width: updatePlanSummary.completionRate + '%' }"></u>
               </div>
@@ -683,7 +699,7 @@
       <article class="update-plan-table-card">
         <div class="panel-head">
           <strong>账号更新明细</strong>
-          <span>{{ updatePlanDisplayRows.length }} 个计划账号 · 1-3min 计入长视频</span>
+          <span>{{ updatePlanDisplayRows.length }} 个主平台计划账号 · 隐藏视频不计入进度</span>
         </div>
         <div class="update-plan-table">
           <div class="update-plan-head">
@@ -691,8 +707,8 @@
             <span>小组 / 平台</span>
             <span>负责人</span>
             <span>目标</span>
-            <span>总条数</span>
             <span>公开</span>
+            <span>总条数</span>
             <span>隐藏</span>
             <span>长视频</span>
             <span>短视频</span>
@@ -706,13 +722,13 @@
             <span>{{ row.groupName }} · {{ row.platformLabel }}</span>
             <span>{{ row.owner || '-' }}</span>
             <b>{{ updatePlanTargetDisplay(row) }}</b>
-            <b>{{ row.completed }}</b>
-            <span>{{ row.visibleCompleted }}</span>
+            <b>{{ row.visibleCompleted }}</b>
+            <span>{{ row.visibleCompleted + row.hiddenCompleted }}</span>
             <span>{{ updatePlanHiddenDisplay(row) }}</span>
             <span>{{ row.longCompleted }}/{{ row.longTarget }}</span>
             <span>{{ row.shortCompleted }}/{{ row.shortTarget }}</span>
             <em>{{ row.gap }}</em>
-            <span class="plan-inline-progress">
+            <span :class="['plan-inline-progress', row.statusClass]" :title="`${row.completed}/${row.target} 条公开作品`">
               <i><u :style="{ width: row.progress + '%' }"></u></i>
               <b>{{ row.progress }}%</b>
             </span>
@@ -974,7 +990,11 @@
             <span>评论</span>
             <span>互动率</span>
           </div>
-          <div v-for="row in postBarModalRows" :key="row.id" class="metric-modal-row post-detail">
+          <div
+            v-for="row in postBarModalRows"
+            :key="row.id"
+            class="metric-modal-row post-detail"
+            :class="{ hit: row.views > 300000 }">
             <b>#{{ row.rank }}</b>
             <strong :title="row.title">{{ row.title }}</strong>
             <span>{{ row.account }}</span>
@@ -1144,7 +1164,8 @@ const updatePlanAccountAliases = {
   雷鸭FIST: '雷鸭Fist',
   lee小强: 'Lee小强',
   LEE小强: 'Lee小强',
-  夏天丶cat: '夏天丶Cat'
+  夏天丶cat: '夏天丶Cat',
+  游梗要说: '网瘾少女一条'
 }
 
 const updatePlanAccountAliasMap = Object.fromEntries(
@@ -1184,6 +1205,7 @@ const postBarModalLoading = ref(false)
 const realDashboard = ref(null)
 const dashboardLoading = ref(false)
 const dashboardError = ref('')
+const collectionMonitor = ref(null)
 const historyPeriodEnabled = ref(false)
 const selectedHistoryYear = ref(new Date().getFullYear())
 const selectedHistoryMonth = ref(new Date().getMonth() + 1)
@@ -1210,6 +1232,20 @@ const dashboardAccounts = computed(() => {
   const rows = Array.isArray(realDashboard.value?.accounts) ? realDashboard.value.accounts : []
   return rows
 })
+const xgltPublishExcludedNames = new Set(['畅玩百晓生', '夏洛', '皮皮说游戏', '游点慌', '游戏永动机'].map(normalizeAccountKey))
+
+function isPublishVolumeExcludedItem(item) {
+  if (item?.publishVolumeExcluded) return true
+  if (String(item?.platform || '').trim() !== 'douyin') return false
+  return xgltPublishExcludedNames.has(normalizeAccountKey(item?.account || item?.profile || item?.accountId))
+}
+
+const publishVolumeExcludedAccountIds = computed(() => new Set(
+  dashboardAccounts.value
+    .filter(isPublishVolumeExcludedItem)
+    .map(item => String(item?.id || item?.accountId || '').trim())
+    .filter(Boolean)
+))
 const dashboardWorks = computed(() => Array.isArray(realDashboard.value?.works) ? realDashboard.value.works : [])
 const dashboardUsingReal = computed(() => Array.isArray(realDashboard.value?.accounts) && realDashboard.value.accounts.length > 0)
 const dashboardSourceCount = computed(() => Array.isArray(realDashboard.value?.sources) ? realDashboard.value.sources.length : 0)
@@ -1219,6 +1255,72 @@ const dashboardStatusText = computed(() => {
   if (dashboardUsingReal.value) return dashboardLoading.value ? '最新采集数据 · 后台更新中' : '最新采集数据'
   if (dashboardLoading.value) return '读取中'
   return '等待采集结果'
+})
+const collectionHealth = computed(() => {
+  const monitor = collectionMonitor.value || {}
+  const state = monitor.state || realDashboard.value?.collection || {}
+  const failures = Array.isArray(monitor.failures)
+    ? monitor.failures
+    : (Array.isArray(realDashboard.value?.collectionFailures) ? realDashboard.value.collectionFailures : [])
+  const autoResume = state.autoResume || {}
+  const remaining = Number(autoResume.remainingCount) || 0
+  const diagnosticFailures = failures.slice(0, 4).map((item, index) => {
+    const diagnostics = item?.diagnostics || {}
+    const phase = diagnostics.phase === 'profile_bind' ? '浏览器连接' : ''
+    const label = [
+      item?.account || item?.profile || '采集账号',
+      item?.platform ? platformShortLabel(item.platform) : '',
+      phase || item?.dataset || '',
+      item?.message || '采集失败'
+    ].filter(Boolean).join(' · ')
+    const detail = [
+      item?.error || '',
+      diagnostics.requestedProfile ? `请求 Profile：${diagnostics.requestedProfile}` : '',
+      diagnostics.resolvedProfile ? `实际 Profile：${diagnostics.resolvedProfile}` : '',
+      diagnostics.daemonStatus ? `Daemon：${diagnostics.daemonStatus}` : ''
+    ].filter(Boolean).join('\n')
+    return { key: `${item?.profile || ''}-${item?.platform || ''}-${item?.dataset || ''}-${index}`, label, detail }
+  })
+  if (state.running) {
+    return {
+      visible: true,
+      tone: 'running',
+      title: '采集中',
+      summary: state.batchProgress?.total
+        ? `${Number(state.batchProgress.completed) || 0}/${state.batchProgress.total} 个任务已完成`
+        : '正在读取各平台数据',
+      failures: diagnosticFailures
+    }
+  }
+  if (autoResume.status === 'scheduled' || autoResume.status === 'running') {
+    const scheduledFor = autoResume.scheduledFor ? `，预计 ${formatDashboardTime(autoResume.scheduledFor)} 自动补采` : ''
+    return {
+      visible: true,
+      tone: 'recovering',
+      title: autoResume.status === 'running' ? '自动补采中' : '已安排自动补采',
+      summary: `${remaining || diagnosticFailures.length} 个异常任务将继续处理${scheduledFor}`,
+      failures: diagnosticFailures
+    }
+  }
+  if (autoResume.status === 'needs_attention') {
+    return {
+      visible: true,
+      tone: 'attention',
+      title: '采集需要处理',
+      summary: `${remaining || diagnosticFailures.length} 个任务已达到自动补采上限，请检查下方异常原因`,
+      failures: diagnosticFailures
+    }
+  }
+  if (diagnosticFailures.length) {
+    return {
+      visible: true,
+      tone: 'attention',
+      title: '最近采集有异常',
+      summary: '已保留失败原因；浏览器桥接断连会自动补采，不再按成功处理',
+      failures: diagnosticFailures
+    }
+  }
+  return { visible: false, tone: '', title: '', summary: '', failures: [] }
 })
 
 const platformFiltered = computed(() => {
@@ -1442,7 +1544,7 @@ const mainPlatformByAccount = computed(() => {
   const result = new Map()
   const priority = { douyin: 3, bilibili: 2, kuaishou: 1 }
   dashboardAccounts.value.forEach((account) => {
-    if (account?.publishVolumeExcluded) return
+    if (isPublishVolumeExcludedItem(account)) return
     const key = normalizeAccountKey(account?.account || account?.profile || account?.accountId)
     if (!key) return
     const platform = String(account?.platform || '').trim()
@@ -1476,7 +1578,7 @@ function filterWorksByPlatform(platform = activePlatform.value) {
   return dashboardWorks.value
     .filter(item => !accountIds.size || accountIds.has(item.accountId))
     .filter(item => platform === 'all' || item.platform === platform)
-    .filter(item => !item.publishVolumeExcluded)
+    .filter(item => !isPublishVolumeExcludedItem(item))
     .filter(item => workInPostChartRange(item))
 }
 
@@ -1492,6 +1594,7 @@ function filterPublishStatRows(rows, platform = activePlatform.value) {
   const accountIds = new Set(filterAccountsByPlatform(platform).map(item => String(item.id || '')))
   return (Array.isArray(rows) ? rows : [])
     .filter(row => !accountIds.size || accountIds.has(String(row?.accountId || '')))
+    .filter(row => !publishVolumeExcludedAccountIds.value.has(String(row?.accountId || '')))
     .filter(row => platform === 'all' || row?.platform === platform)
     .filter(row => workInPostChartRange({ publishDate: row?.date }))
 }
@@ -1568,13 +1671,13 @@ watch(activeDimension, (dimension) => {
 })
 
 function postCount(item) {
-  if (item?.publishVolumeExcluded) return 0
+  if (isPublishVolumeExcludedItem(item)) return 0
   if (Number.isFinite(item.postTotal)) return item.postTotal
   return Math.max(6, Math.round(item.totalViews / 4200 + item.hitWorks * 2))
 }
 
 function hiddenPostCount(item) {
-  if (item?.publishVolumeExcluded) return 0
+  if (isPublishVolumeExcludedItem(item)) return 0
   return Number.isFinite(Number(item?.hiddenTotal)) ? Number(item.hiddenTotal) : 0
 }
 
@@ -1756,12 +1859,11 @@ function updateMonthProgressRatio() {
 function findUpdatePlanAccount(plan) {
   const candidates = dashboardAccounts.value.filter(item => item.platform === plan.platform)
   const planKey = normalizeAccountKey(plan.account)
-  const targetName = updatePlanAccountAliasMap[planKey] || plan.account
-  const targetKey = normalizeAccountKey(targetName)
-  return candidates.find(item => normalizeAccountKey(item.account) === targetKey) ||
+  const targetKeys = [plan.account, updatePlanAccountAliasMap[planKey]].map(normalizeAccountKey).filter(Boolean)
+  return candidates.find(item => targetKeys.includes(normalizeAccountKey(item.account))) ||
     candidates.find((item) => {
       const accountKey = normalizeAccountKey(item.account)
-      return accountKey && targetKey && (accountKey.includes(targetKey) || targetKey.includes(accountKey))
+      return accountKey && targetKeys.some(targetKey => accountKey.includes(targetKey) || targetKey.includes(accountKey))
     }) ||
     null
 }
@@ -2248,37 +2350,13 @@ const updatePlanDisplayRows = computed(() => {
   const word = keyword.value.toLowerCase()
   const monthProgress = updateMonthProgressRatio()
   const sourcePlans = groupedUpdatePlanRows(updatePlanRows.filter(item => updatePlanMainPlatforms.has(item.platform)))
-  const plannedAccountKeys = new Set()
-  sourcePlans.forEach((plan) => {
-    const matchedAccount = findUpdatePlanAccount(plan)
-    const accountKey = normalizeAccountKey(matchedAccount?.account || plan.account)
-    if (accountKey) plannedAccountKeys.add(`${plan.platform}:${accountKey}`)
-  })
-  const noTargetPlans = dashboardAccounts.value
-    .filter(item => updatePlanMainPlatforms.has(item.platform))
-    .filter(item => !item.publishVolumeExcluded)
-    .filter((item) => {
-      const accountKey = normalizeAccountKey(item.account)
-      return accountKey && !plannedAccountKeys.has(`${item.platform}:${accountKey}`)
+    .filter((plan) => {
+      const matchedAccount = findUpdatePlanAccount(plan)
+      const accountKey = normalizeAccountKey(matchedAccount?.account || plan.account)
+      const mainPlatform = mainPlatformByAccount.value.get(accountKey)
+      return !mainPlatform || plan.platform === mainPlatform
     })
-    .map((item, index) => ({
-      id: `update-plan-no-target-${item.platform}-${normalizeAccountKey(item.account) || index}`,
-      groupName: item.groupName || '未分组',
-      platform: item.platform,
-      platformLabel: item.platformLabel || item.platform,
-      accountType: item.accountType || '',
-      owner: item.owner || '',
-      account: item.account,
-      benchmarkAccounts: '',
-      monthlyTarget: 0,
-      longTarget: 0,
-      shortTarget: 0,
-      durationSummary: '',
-      note: '账号池未设置更新目标',
-      sourceAccount: item
-    }))
   return sourcePlans
-    .concat(noTargetPlans)
     .filter(item => activePlatform.value === 'all' || item.platform === activePlatform.value)
     .filter(item => activeGroup.value === 'all' || item.groupName === activeGroup.value)
     .filter((item) => {
@@ -2293,11 +2371,11 @@ const updatePlanDisplayRows = computed(() => {
       const longHiddenCompleted = updatePlanHiddenCompleted(longPlan, matchedAccount)
       const shortVisibleCompleted = updatePlanCompleted(shortPlan, matchedAccount)
       const shortHiddenCompleted = updatePlanHiddenCompleted(shortPlan, matchedAccount)
-      const longCompleted = longVisibleCompleted + longHiddenCompleted
-      const shortCompleted = shortVisibleCompleted + shortHiddenCompleted
+      const longCompleted = longVisibleCompleted
+      const shortCompleted = shortVisibleCompleted
       const visibleCompleted = longVisibleCompleted + shortVisibleCompleted
       const hiddenCompleted = longHiddenCompleted + shortHiddenCompleted
-      const completed = visibleCompleted + hiddenCompleted
+      const completed = visibleCompleted
       const businessOrderCount = businessOrderCountForPlan(plan, matchedAccount)
       const target = Number(plan.monthlyTarget) || 0
       const expected = Math.ceil(target * monthProgress)
@@ -2305,12 +2383,14 @@ const updatePlanDisplayRows = computed(() => {
       const progress = target ? Math.min(100, Math.round(completed / target * 100)) : 100
       const status = updatePlanStatus(plan, matchedAccount, completed, expected)
       const statusMeta = updatePlanStatusMap[status] || updatePlanStatusMap.behind
-      const matchNote = matchedAccount && matchedAccount.account !== plan.account ? `匹配：${matchedAccount.account}` : ''
+      const historicalAlias = updatePlanAccountAliasMap[normalizeAccountKey(plan.account)]
+      const matchedThroughHistoricalAlias = historicalAlias && normalizeAccountKey(matchedAccount?.account) === normalizeAccountKey(historicalAlias)
+      const matchNote = matchedAccount && matchedAccount.account !== plan.account && !matchedThroughHistoricalAlias ? `匹配：${matchedAccount.account}` : ''
       const collectNote = matchedAccount?.collectStatusReason || ''
       return {
         ...plan,
-        groupName: matchedAccount?.groupName || plan.groupName || '未分组',
-        owner: matchedAccount?.owner || plan.owner || '',
+        groupName: plan.groupName || matchedAccount?.groupName || '未分组',
+        owner: plan.owner || matchedAccount?.owner || '',
         matched: Boolean(matchedAccount),
         matchedAccountName: matchedAccount?.account || '',
         followers: Number(matchedAccount?.followers) || 0,
@@ -2586,7 +2666,7 @@ const postBarModalRows = computed(() => {
     .sort((a, b) => {
       const at = parseDashboardDate(a.publishAt || a.publishDate)?.getTime() || 0
       const bt = parseDashboardDate(b.publishAt || b.publishDate)?.getTime() || 0
-      return bt - at || b.views - a.views || b.likes - a.likes
+      return b.views - a.views || b.likes - a.likes || bt - at
     })
     .map((item, index) => ({ ...item, rank: index + 1 }))
 })
@@ -2655,7 +2735,7 @@ const overviewPostBars = computed(() => {
     const slots = postGranularity.value === 'week'
       ? postChartWeekSlots(limit)
       : postChartDaySlots(limit)
-    const buckets = new Map(slots.map(slot => [slot.key, { ...slot, value: 0, works: [] }]))
+    const buckets = new Map(slots.map(slot => [slot.key, { ...slot, value: 0, works: [], hitCount: 0, maxViews: 0 }]))
     publishDisplayStatRows.value.forEach((row) => {
       const date = parseDashboardDate(row?.date)
       if (!date) return
@@ -2667,6 +2747,8 @@ const overviewPostBars = computed(() => {
       const current = buckets.get(key)
       if (!current) return
       current.value += Number(row?.count) || 0
+      current.hitCount += Number(row?.hitCount) || 0
+      current.maxViews = Math.max(current.maxViews, Number(row?.maxViews) || 0)
       buckets.set(key, current)
     })
     displayPostWorks.value.forEach((work) => {
@@ -2677,6 +2759,9 @@ const overviewPostBars = computed(() => {
       const current = buckets.get(key)
       if (!current) return
       current.works.push(work)
+      const views = Number(work?.views) || 0
+      current.maxViews = Math.max(current.maxViews, views)
+      if (views > 300000 && !(Number(current.hitCount) > 0)) current.hitCount = 1
       buckets.set(key, current)
     })
     const bars = slots.map(slot => buckets.get(slot.key) || { ...slot, value: 0, works: [] })
@@ -2691,6 +2776,8 @@ const overviewPostBars = computed(() => {
         const bt = parseDashboardDate(b.publishAt || b.publishDate)?.getTime() || 0
         return bt - at || (Number(b.views) || 0) - (Number(a.views) || 0)
       }),
+      hasHit: (Number(item.hitCount) || 0) > 0 || (Number(item.maxViews) || 0) > 300000,
+      hitCount: Number(item.hitCount) || item.works.filter(work => (Number(work?.views) || 0) > 300000).length,
       tooltip: item.value
         ? [
             `${item.label} · ${item.value}篇`,
@@ -2885,7 +2972,7 @@ const hotVideoRows = computed(() => {
     const accountIds = new Set(filteredAccounts.value.map(item => item.id))
     const rows = dashboardWorks.value
       .filter(item => !accountIds.size || accountIds.has(item.accountId))
-      .filter(item => !item.publishVolumeExcluded)
+      .filter(item => !isPublishVolumeExcludedItem(item))
       .filter(item => workInDashboardRange(item))
       .map(item => ({
         ...item,
@@ -3114,13 +3201,14 @@ async function loadRealDashboard(options = {}) {
 async function syncDashboardAfterCollect() {
   try {
     const data = await loadAccountDataCollectStatus()
+    collectionMonitor.value = data || null
     const running = Boolean(data?.state?.running)
     const digest = data?.index?.sourceStats?.digest || data?.index?.generatedAt || ''
     const changed = Boolean(digest && lastIndexDigest && digest !== lastIndexDigest)
     const justFinished = lastCollectionRunning && !running
     lastCollectionRunning = running
     if (digest) lastIndexDigest = digest
-    if ((changed || justFinished) && !dashboardLoading.value && !historyPeriodEnabled.value) {
+    if (!running && (changed || justFinished) && !dashboardLoading.value && !historyPeriodEnabled.value) {
       await loadRealDashboard({ historyPeriodEnabled: false })
     }
   } catch (e) {}
@@ -3594,6 +3682,72 @@ onUnmounted(() => {
   overflow-wrap: anywhere;
   color: #a96155;
   font-size: 12px;
+}
+
+.collection-health {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(220px, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--ad-border-strong);
+  border-left: 3px solid var(--orange);
+  border-radius: 6px;
+  background: var(--ad-soft);
+}
+
+.collection-health.running {
+  border-left-color: #2f9bf0;
+}
+
+.collection-health.recovering {
+  border-left-color: #d98d00;
+}
+
+.collection-health.attention {
+  border-left-color: #dc5a45;
+}
+
+.collection-health-copy {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.collection-health-copy strong {
+  color: var(--ad-text-strong);
+  font-size: 13px;
+}
+
+.collection-health-copy span {
+  color: var(--ad-subtle);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.collection-health-failures {
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 1px;
+}
+
+.collection-health-failure {
+  flex: 0 0 auto;
+  max-width: min(380px, 48vw);
+  overflow: hidden;
+  border: 1px solid var(--ad-border);
+  border-radius: 4px;
+  padding: 4px 7px;
+  color: var(--ad-subtle);
+  background: var(--ad-card);
+  font-size: 11px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .snapshot-note,
@@ -5130,6 +5284,23 @@ onUnmounted(() => {
   grid-template-columns: 44px minmax(260px, 1.8fr) minmax(90px, .75fr) 76px 116px 82px 74px 66px 66px;
 }
 
+.account-data-module .metric-modal-row.post-detail.hit {
+  border-bottom-color: rgba(244, 123, 32, .22);
+  background: linear-gradient(90deg, rgba(255, 184, 77, .16), rgba(255, 247, 236, .62) 56%, transparent);
+  box-shadow: inset 3px 0 #f47b20;
+}
+
+.account-data-module .metric-modal-row.post-detail.hit b,
+.account-data-module .metric-modal-row.post-detail.hit em {
+  color: #e96f18;
+  font-weight: 900;
+}
+
+.account-data-module .metric-modal-row.post-detail.hit strong {
+  color: color-mix(in srgb, #e96f18 72%, var(--ad-text, #202330));
+  font-weight: 800;
+}
+
 .metric-modal-row-head {
   position: sticky;
   top: -12px;
@@ -5825,6 +5996,7 @@ onUnmounted(() => {
 }
 
 .wide-bar-item {
+  position: relative;
   min-width: 0;
   height: 100%;
   display: grid;
@@ -5839,6 +6011,17 @@ onUnmounted(() => {
   font: inherit;
   cursor: pointer;
   transition: background .16s ease, transform .16s ease;
+}
+
+.wide-bar-item.hit strong,
+.wide-bar-item.hit span {
+  color: #e96f18;
+  font-weight: 800;
+}
+
+.wide-bar-item.hit i {
+  background: linear-gradient(180deg, #ffb84d, #f47b20);
+  box-shadow: 0 10px 20px rgba(244, 123, 32, .28);
 }
 
 .wide-bar-item:hover,
@@ -6044,13 +6227,44 @@ onUnmounted(() => {
 }
 
 .plan-inline-progress i {
-  height: 6px;
+  display: block;
+  height: 9px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, .2);
+  border-radius: 999px;
+  background: #e5e9ef;
+  box-shadow: inset 0 1px 2px rgba(32, 35, 48, .08);
+}
+
+.plan-inline-progress i u {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #00a67e, #35caa4);
+  box-shadow: 0 0 8px rgba(0, 166, 126, .3);
+  transition: width .35s ease;
+}
+
+.plan-inline-progress.behind i u,
+.plan-inline-progress.unmatched i u {
+  background: linear-gradient(90deg, #f97316, #ef4444);
+  box-shadow: 0 0 8px rgba(239, 68, 68, .24);
+}
+
+.plan-inline-progress.done i u {
+  background: linear-gradient(90deg, #00a67e, #16a34a);
 }
 
 .plan-inline-progress b {
   color: #00a67e;
   font-size: 12px;
   text-align: right;
+}
+
+.plan-inline-progress.behind b,
+.plan-inline-progress.unmatched b {
+  color: #ef4444;
 }
 
 .account-table-head,
@@ -6344,6 +6558,7 @@ onUnmounted(() => {
   .single-chart-card,
   .single-history-card,
   .account-cosmos-card,
+  .wide-chart-card,
   .recent-post-card,
   .post-rhythm-card,
   .metric-modal
@@ -6360,7 +6575,8 @@ onUnmounted(() => {
   .range-tabs,
   .dimension-tabs,
   .rank-platform-tabs,
-  .metric-mode-tabs
+  .metric-mode-tabs,
+  .wide-granularity-tabs
 ) {
   border-color: var(--ad-border-strong);
   background: var(--ad-control);
@@ -6373,6 +6589,7 @@ onUnmounted(() => {
   .dimension-tab,
   .rank-platform-tabs button,
   .metric-mode-tabs button,
+  .wide-granularity-tabs button,
   .dashboard-refresh-btn,
   .inp
 ) {
@@ -6388,6 +6605,7 @@ onUnmounted(() => {
   .dimension-tab:hover,
   .rank-platform-tabs button:hover,
   .metric-mode-tabs button:hover,
+  .wide-granularity-tabs button:hover,
   .dashboard-refresh-btn:hover:not(:disabled)
 ) {
   border-color: var(--orange);
@@ -6401,7 +6619,8 @@ onUnmounted(() => {
   .range-tab.active,
   .dimension-tab.active,
   .rank-platform-tabs button.active,
-  .metric-mode-tabs button.active
+  .metric-mode-tabs button.active,
+  .wide-granularity-tabs button.active
 ) {
   background: var(--ad-accent-soft);
   color: var(--orange);
@@ -6433,6 +6652,9 @@ onUnmounted(() => {
   .metric-modal-head strong,
   .metric-modal-summary strong,
   .metric-modal-row strong,
+  .wide-chart-head strong,
+  .play-rank-tile strong,
+  .play-rank-chip strong,
   .recent-post-head strong,
   .recent-post-title strong,
   .recent-post-row em,
@@ -6487,6 +6709,10 @@ onUnmounted(() => {
   .metric-modal-summary span,
   .metric-modal-row span,
   .metric-modal-row em,
+  .wide-chart-head span,
+  .wide-chart-head em,
+  .play-rank-tile em,
+  .play-rank-chip em,
   .cosmos-node em,
   .cosmos-node small,
   .cosmos-legend span,
@@ -6624,6 +6850,30 @@ onUnmounted(() => {
 
 .account-data-module :is(.tree-root, .hot-hero > i, .kpi-card i) {
   color: var(--ad-on-accent);
+}
+
+/* The overview ranking was added after the dashboard theme layer and still
+   carried paper-white surfaces. Keep the orange identity, but inherit every
+   neutral surface and text color from the active theme. */
+.account-data-module .play-rank-showcase {
+  border-color: color-mix(in srgb, var(--orange) 18%, var(--ad-border));
+  background:
+    radial-gradient(circle at 18% 0%, color-mix(in srgb, var(--orange) 9%, transparent), transparent 34%),
+    var(--ad-chart-bg);
+}
+
+.account-data-module :is(.play-rank-tile, .play-rank-chip) {
+  border: 1px solid var(--ad-border);
+  background: var(--ad-row);
+  color: var(--ad-text);
+}
+
+.account-data-module :is(.play-rank-tile strong, .play-rank-chip strong) {
+  color: var(--ad-text-strong);
+}
+
+.account-data-module :is(.play-rank-tile em, .play-rank-chip em) {
+  color: var(--ad-muted);
 }
 
 @media (max-width: 1280px) {

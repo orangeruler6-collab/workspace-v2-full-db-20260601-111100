@@ -34,7 +34,7 @@ function filterNavItems(items, user, skipPermissions) {
   }, [])
 }
 
-export function useNavigation(authUser, DEFAULT_MODULE = 'accountmonitor', skipPermissions = false) {
+export function useNavigation(authUser, DEFAULT_MODULE = 'importedDouyinHotlist', skipPermissions = false) {
   const requestedModule = readModuleFromUrl()
   const activeModule = ref(isKnownModule(requestedModule) ? requestedModule : DEFAULT_MODULE)
 
@@ -107,6 +107,8 @@ export function useModuleMap(imports) {
     accountmonitor: imports.AccountMonitorModule,
     commentReply: imports.CommentReplyModule,
     accountDataDashboard: imports.AccountDataDashboardModule,
+    xgltDashboard: imports.XgltDashboardModule,
+    deliveryDashboard: imports.DeliveryDashboardModule,
     accountDataAccounts: imports.AccountDataAccountsModule,
     accountStyle: imports.AccountStyleModule,
     styleLibrary: imports.StyleLibraryModule,
@@ -118,6 +120,10 @@ export function useModuleMap(imports) {
     styleDrafts: imports.StyleWriterModule,
     styleAssets: imports.StyleAssetsModule,
     styleDouyinHotlist: imports.DouyinHotlistModule,
+    hotspotRadar: imports.HotspotRadarModule,
+    // “抖音热点榜”是当前对外入口；复用已经完成的完整版视频热榜，
+    // 避免用户进入旧的 ImportedDouyinHotlistModule 而看不到新版设计。
+    importedDouyinHotlist: imports.DouyinHotlistModule,
     ops:        imports.OpsModule,
     trafficPlan: imports.TrafficPlanModule,
     trafficApply: imports.TrafficPlanModule,
@@ -137,7 +143,7 @@ export function useModuleMap(imports) {
   }
 
   function getActiveModuleComponent(activeModuleId) {
-    return MODULE_MAP[activeModuleId] || MODULE_MAP.accountmonitor || MODULE_MAP.dailyhot
+    return MODULE_MAP[activeModuleId] || MODULE_MAP.importedDouyinHotlist || MODULE_MAP.hotspotRadar
   }
 
   function getActiveModuleKey(moduleId) {
@@ -161,5 +167,3 @@ export function useModuleMap(imports) {
     isValidModule
   }
 }
-
-

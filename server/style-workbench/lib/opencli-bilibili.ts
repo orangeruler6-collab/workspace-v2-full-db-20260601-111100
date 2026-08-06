@@ -14,6 +14,7 @@ import {
 import { extractBilibiliUid, extractBvid } from "./platform-links";
 import { Account, CollectOrder, Video } from "./types";
 import { nowIso, safeSegment, shortHash, toNumber } from "./utils";
+import { runtimeFetch } from "./runtime-network";
 import { firstNumber, isRelatedVideoRelevant, normalizeCommentText, normalizeTimestamp, uniqueStrings } from "./opencli-normalizers";
 
 const BILIBILI_FETCH_TIMEOUT_MS = 15_000;
@@ -533,10 +534,10 @@ async function fetchWithTimeout(
   }
 
   try {
-    return await fetch(url, {
+    return await runtimeFetch(url, {
       ...init,
       signal: controller.signal
-    });
+    }) as unknown as Response;
   } finally {
     clearTimeout(timeout);
     parentSignal?.removeEventListener("abort", abortFromParent);

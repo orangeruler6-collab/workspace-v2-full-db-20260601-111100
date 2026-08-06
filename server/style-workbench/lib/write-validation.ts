@@ -7,7 +7,7 @@ export const writeCopyInputSchema = z.object({
   platform: z.enum(platforms).optional(),
   accountId: z.string().optional(),
   projectId: z.string().optional(),
-  mode: z.enum(["topic", "rewrite"]),
+  mode: z.enum(["topic", "rewrite", "script", "commentary"]),
   prompt: z.string().optional().default(""),
   sourceText: z.string().optional(),
   supportDocLinks: z.string().optional(),
@@ -21,8 +21,8 @@ export const writeCopyInputSchema = z.object({
 
   if (mode === "topic" && !prompt.trim()) {
     ctx.addIssue({ code: "custom", message: "请填写写作主题", path: ["prompt"] });
-  } else if (mode === "rewrite" && !prompt.trim() && !sourceText) {
-    ctx.addIssue({ code: "custom", message: "请填写改写要求或粘贴原文素材", path: ["sourceText"] });
+  } else if (mode !== "topic" && !prompt.trim() && !sourceText && !input.supportDocLinks?.trim()) {
+    ctx.addIssue({ code: "custom", message: "请填写写作要求，或粘贴原文、文档、视频素材", path: ["sourceText"] });
   }
 
   if (input.targetType === "project" || input.projectId) {

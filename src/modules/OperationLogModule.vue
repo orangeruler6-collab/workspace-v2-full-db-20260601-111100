@@ -145,6 +145,22 @@ const actionLabels = {
   'idea.create': '新增创意',
   'idea.update': '修改创意',
   'idea.delete': '删除创意',
+  'idea.comment.add': '评论创意',
+  'idea.comment.delete': '删除评论',
+  'idea.favorite': '收藏创意',
+  'idea.unfavorite': '取消收藏',
+  'hotlist.refresh.start': '刷新热榜',
+  'hotlist.refresh.complete': '热榜刷新完成',
+  'hotlist.account.add': '添加热榜账号',
+  'hotlist.account.remove': '移除热榜账号',
+  'hotspot_radar.refresh': '刷新热点雷达',
+  'hotspot_radar.feedback': '评价热点',
+  'writer.generate': '生成文案',
+  'writer.generate.start': '提交写作',
+  'writer.draft.save': '保存草稿',
+  'style_project.save': '保存文案项目',
+  'style_project.generate': '生成项目风格',
+  'style_project.transcribe': '转写项目素材',
   'dailyhot.refresh': '更新热点',
   'dailyhot.analyze': '分析热点',
   'dailyhot.update_status': '修改热点状态',
@@ -312,6 +328,8 @@ function nextPage() {
 function moduleLabel(value) {
   if (value === 'auth') return '登录认证'
   if (value === 'schedule') return '排期看板'
+  if (value === 'styleDouyinHotlist') return '视频热榜'
+  if (value === 'importedDouyinHotlist') return '视频热榜'
   if (value === 'operationLogs') return '操作日志'
   return moduleMap.value[value] || value || '-'
 }

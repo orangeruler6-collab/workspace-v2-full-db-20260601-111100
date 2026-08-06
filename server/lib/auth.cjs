@@ -27,6 +27,10 @@ const DEFAULT_MEMBER_PERMISSIONS = [
   'hotspotRadar',
   'importedDouyinHotlist',
   'accountmonitor',
+  'accountDataDashboard',
+  'accountDataAccounts',
+  'xgltDashboard',
+  'deliveryDashboard',
   'styleCollect',
   'styleLibrary',
   'styleProjectWorkbench',
@@ -50,7 +54,7 @@ const DEFAULT_MEMBER_PERMISSIONS = [
   'vector'
 ];
 const SENSITIVE_MEMBER_MODULES = ['ops', 'commentReply'];
-const ADMIN_ONLY_MODULES = ['adminUsers', 'operationLogs'];
+const ADMIN_ONLY_MODULES = ['adminUsers', 'operationLogs', 'systemHealth'];
 const ALL_MODULES = DEFAULT_MEMBER_PERMISSIONS.concat(SENSITIVE_MEMBER_MODULES, ADMIN_ONLY_MODULES);
 const LEGACY_DEFAULT_MEMBER_PERMISSION_SETS = [
   [
@@ -160,10 +164,7 @@ function requestIp(req) {
 }
 
 function isAdminLike(user) {
-  if (!user) return false;
-  if (user.role === 'admin') return true;
-  const title = user.title || '';
-  return title === '组长' || title === '部长';
+  return Boolean(user && user.role === 'admin');
 }
 
 function publicUser(row) {
@@ -184,7 +185,11 @@ function publicUser(row) {
     is_pending: Number(row.pending) === 1,
     created_at: row.created_at || 0,
     updated_at: row.updated_at || 0,
-    last_login_at: row.last_login_at || 0
+    last_login_at: row.last_login_at || 0,
+    erp_linked: Boolean(row.erp_uid || row.erp_user),
+    erp_user: row.erp_user || '',
+    erp_deptname: row.erp_deptname || '',
+    erp_centername: row.erp_centername || ''
   };
 }
 
@@ -491,12 +496,14 @@ function createAuthStore(options) {
       if (byUid) return byUid;
     }
     if (erp.user) {
-      const byErpUser = await get('SELECT * FROM users WHERE erp_user=? OR username=?', [erp.user, erp.user]);
-      if (byErpUser) return byErpUser;
+      const byErpUser = await get('SELECT * FROM users WHERE erp_user=?', [erp.user]);
+      if (byErpUser && (!byErpUser.erp_uid || !uid || String(byErpUser.erp_uid) === uid)) return byErpUser;
+      const byUsername = await get('SELECT * FROM users WHERE username=?', [erp.user]);
+      if (byUsername && (!byUsername.erp_uid || (uid && String(byUsername.erp_uid) === uid))) return byUsername;
     }
     for (const name of names) {
       const row = await get('SELECT * FROM users WHERE username=? OR real_name=? OR display_name=?', [name, name, name]);
-      if (row) return row;
+      if (row && (!row.erp_uid || (uid && String(row.erp_uid) === uid))) return row;
     }
     return null;
   }
@@ -507,8 +514,11 @@ function createAuthStore(options) {
     if (!username) throw new Error('ERP 未返回用户姓名');
     const existing = await findUserForErp(erp);
     if (existing) {
+      if (existing.erp_uid && erp.uid && String(existing.erp_uid) !== String(erp.uid)) throw new Error('ERP 身份与成员绑定不一致，请联系管理员');
+      if (existing.erp_user && erp.user && String(existing.erp_user) !== String(erp.user)) throw new Error('ERP 账号与成员绑定不一致，请联系管理员');
       if (Number(existing.active) !== 1) throw new Error('当前账号已停用，请联系管理员');
       if (Number(existing.is_on_job) !== 1) throw new Error('当前账号已离职，无法登录');
+      if (Number(existing.pending) === 1) throw new Error('当前账号尚未激活，请联系管理员');
       await run(
         `UPDATE users SET
           display_name=?,
@@ -518,7 +528,6 @@ function createAuthStore(options) {
           erp_user=?,
           erp_deptname=?,
           erp_centername=?,
-          pending=0,
           updated_at=?
          WHERE id=?`,
         [
@@ -535,34 +544,7 @@ function createAuthStore(options) {
       );
       return get('SELECT * FROM users WHERE id=?', [existing.id]);
     }
-
-    const result = await run(
-      `INSERT INTO users (
-        username,display_name,real_name,group_name,employee_type,role,permissions,
-        password_hash,password_salt,active,pending,is_on_job,erp_uid,erp_user,erp_deptname,erp_centername,created_at,updated_at
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [
-        username,
-        erp.name || username,
-        erp.name || username,
-        erp.deptname || '',
-        '正式员工',
-        'member',
-        JSON.stringify(DEFAULT_MEMBER_PERMISSIONS),
-        '',
-        '',
-        1,
-        0,
-        1,
-        erp.uid || '',
-        erp.user || '',
-        erp.deptname || '',
-        erp.centername || '',
-        ts,
-        ts
-      ]
-    );
-    return get('SELECT * FROM users WHERE id=?', [result.lastID]);
+    throw new Error('ERP 账号未在工作平台成员名单中，请联系管理员添加账号');
   }
 
   function decodeErpTokenCandidate(token) {
@@ -606,7 +588,27 @@ function createAuthStore(options) {
       }
     }
     if (!info) throw lastError || new Error('ERP token 无效或已过期');
-    const user = await upsertErpUser(info);
+    let user = null;
+    try {
+      user = await upsertErpUser(info);
+    } catch(e) {
+      await logOperation({
+        username: info.name || info.user || '',
+        module: 'auth',
+        action: 'erp_login.denied',
+        summary: 'ERP 登录拒绝：' + (info.name || info.user || '未知用户'),
+        metadata: {
+          reason: e.message || 'erp_user_denied',
+          erp_user: info.user,
+          erp_deptname: info.deptname,
+          erp_centername: info.centername
+        },
+        req: req
+      }).catch(function(logError) {
+        logger.warn('ERP login denial audit failed', logError);
+      });
+      throw e;
+    }
     const result = await createSessionForUser(user, req, 'erp_login.success', 'ERP 登录成功：' + (user.username || info.name || info.user));
     return Object.assign({}, result, {
       erp: {
@@ -618,6 +620,131 @@ function createAuthStore(options) {
       },
       session_days: SESSION_DAYS
     });
+  }
+
+  async function erpWecomLogin(code, req) {
+    const cleanCode = String(code || '').trim();
+    if (!cleanCode) throw new Error('缺少企微登录 code');
+    const controller = new AbortController();
+    const timer = setTimeout(function() { controller.abort(); }, Math.max(ERP_REQUEST_TIMEOUT_MS, 20000));
+    try {
+      const erpCookies = new Map();
+      const updateErpCookie = function(response) {
+        if (!response || !response.headers) return;
+        let setCookies = [];
+        if (typeof response.headers.getSetCookie === 'function') {
+          setCookies = response.headers.getSetCookie();
+        }
+        if (!setCookies.length) {
+          const combined = String(response.headers.get('set-cookie') || '');
+          setCookies = combined ? combined.split(/,(?=\s*[^;,\s]+=)/) : [];
+        }
+        setCookies.forEach(function(value) {
+          const pair = String(value || '').split(';')[0].trim();
+          const separator = pair.indexOf('=');
+          if (separator <= 0) return;
+          erpCookies.set(pair.slice(0, separator).trim(), pair.slice(separator + 1).trim());
+        });
+      };
+      const erpFetch = async function(url) {
+        const cookieHeader = Array.from(erpCookies.entries()).map(function(entry) {
+          return entry[0] + '=' + entry[1];
+        }).join('; ');
+        const fetchOptions = {
+          method: 'GET',
+          signal: controller.signal,
+          redirect: 'manual',
+          headers: cookieHeader ? { Cookie: cookieHeader } : {}
+        };
+        if (ERP_FETCH_DISPATCHER) fetchOptions.dispatcher = ERP_FETCH_DISPATCHER;
+        const response = await fetch(url.toString(), fetchOptions);
+        updateErpCookie(response);
+        return response;
+      };
+
+      // ERP 的正式流程会先打开登录页建立 PHP 会话，再用企微 code 登录该会话。
+      const loginPageUrl = new URL(ERP_API_BASE);
+      loginPageUrl.pathname = '/';
+      loginPageUrl.search = '';
+      loginPageUrl.searchParams.set('m', 'login');
+      const loginPageResponse = await erpFetch(loginPageUrl);
+      await loginPageResponse.arrayBuffer().catch(function() {});
+
+      const url = new URL(ERP_API_BASE);
+      url.searchParams.set('m', 'login');
+      url.searchParams.set('a', 'qywxcheck');
+      url.searchParams.set('code', cleanCode);
+      const response = await erpFetch(url);
+      const payload = await response.json().catch(function() {
+        throw new Error('ERP 企微登录接口返回异常');
+      });
+      if (!response.ok || Number(payload && payload.code) !== 200) {
+        const erpMessage = String(payload && (payload.msg || payload.error) || '');
+        if (/40029|invalid code|认证参数无效|已过期/i.test(erpMessage)) {
+          throw new Error('二维码已失效，已自动刷新，请重新扫码');
+        }
+        throw new Error(erpMessage || '企微确认失败，请重新扫码');
+      }
+      if (!erpCookies.size) throw new Error('ERP 未建立登录会话，请重新扫码');
+
+      // qywxcheck 返回的是网页会话 token，不能直接调用 openexternapi。
+      // 必须携带同一个 PHPSESSID 再走 getAuthToken，换出 API auth_token。
+      const authUrl = new URL(ERP_API_BASE);
+      authUrl.searchParams.set('m', 'login|api|module');
+      authUrl.searchParams.set('a', 'getAuthToken');
+      authUrl.searchParams.set('redirect_url', 'http://127.0.0.1/erp-auth-callback');
+      const authResponse = await erpFetch(authUrl);
+      const authLocation = String(authResponse.headers.get('location') || '');
+      const authBody = await authResponse.text().catch(function() { return ''; });
+      const authTokens = [];
+      const collectTokens = function(value) {
+        const text = String(value || '');
+        const pattern = /(?:auth_token|token)=([^&#"'\s<>]+)/ig;
+        let match = null;
+        while ((match = pattern.exec(text))) {
+          try { authTokens.push(decodeURIComponent(match[1])); }
+          catch(e) { authTokens.push(match[1]); }
+        }
+      };
+      collectTokens(authLocation);
+      collectTokens(authBody);
+      try {
+        const authPayload = JSON.parse(authBody || '{}');
+        authTokens.push(
+          authPayload.auth_token,
+          authPayload.token,
+          authPayload.data && authPayload.data.auth_token,
+          authPayload.data && authPayload.data.token
+        );
+      } catch(e) {}
+      const apiTokens = Array.from(new Set(authTokens.map(function(token) {
+        return String(token || '').trim();
+      }).filter(Boolean)));
+      if (!apiTokens.length) {
+        const redact = function(value) {
+          return String(value || '')
+            .replace(/((?:auth_token|token)[=:][\s"']*)[^&#"'\s<>]+/ig, '$1[redacted]')
+            .slice(0, 360);
+        };
+        logger.warn('ERP API token exchange returned no token', {
+          status: authResponse.status,
+          contentType: authResponse.headers.get('content-type') || '',
+          cookieNames: Array.from(erpCookies.keys()),
+          location: redact(authLocation),
+          bodyPreview: redact(authBody)
+        });
+        throw new Error('ERP API 授权换取失败，请重新扫码');
+      }
+      const result = await erpLogin(apiTokens, req);
+      return Object.assign({}, result, { erp_auth_token: apiTokens[0] });
+    } catch(e) {
+      if (e.name === 'AbortError') throw new Error('企微登录确认超时，请重新扫码');
+      if (e.cause && e.cause.code) throw new Error('无法连接 ERP 登录服务：' + e.cause.code);
+      if (/fetch failed/i.test(e.message || '')) throw new Error('无法连接 ERP 登录服务');
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async function register(data, req) {
@@ -833,12 +960,12 @@ function createAuthStore(options) {
     const where = [];
     const params = [];
     if (filters.user_id) { where.push('user_id=?'); params.push(Number(filters.user_id)); }
-    if (filters.username) { where.push('username LIKE ?'); params.push('%' + escapeLike(filters.username) + '%'); }
+    if (filters.username) { where.push("username LIKE ? ESCAPE '\\'"); params.push('%' + escapeLike(filters.username) + '%'); }
     if (filters.module) { where.push('module=?'); params.push(String(filters.module)); }
-    if (filters.action) { where.push('action LIKE ?'); params.push('%' + escapeLike(filters.action) + '%'); }
+    if (filters.action) { where.push("action LIKE ? ESCAPE '\\'"); params.push('%' + escapeLike(filters.action) + '%'); }
     if (filters.keyword) {
       const keyword = '%' + escapeLike(filters.keyword) + '%';
-      where.push('(summary LIKE ? OR target_id LIKE ? OR metadata LIKE ?)');
+      where.push("(summary LIKE ? ESCAPE '\\' OR target_id LIKE ? ESCAPE '\\' OR metadata LIKE ? ESCAPE '\\')");
       params.push(keyword, keyword, keyword);
     }
     if (filters.importantOnly) {
@@ -873,11 +1000,6 @@ function createAuthStore(options) {
       return title === '部长' || title === '组长' || parsePermissions(user.permissions).indexOf(moduleId) >= 0;
     }
 
-    if (['adminUsers', 'operationLogs'].includes(moduleId)) {
-      const title = user.title || '';
-      return title === '部长' || title === '组长';
-    }
-
     if (ADMIN_ONLY_MODULES.indexOf(moduleId) >= 0) return false;
     if (DEFAULT_MEMBER_PERMISSIONS.indexOf(moduleId) >= 0) return true;
     return parsePermissions(user.permissions).indexOf(moduleId) >= 0;
@@ -892,6 +1014,7 @@ function createAuthStore(options) {
     createUser,
     deleteUser,
     erpLogin,
+    erpWecomLogin,
     init,
     listLogs,
     listUsers,

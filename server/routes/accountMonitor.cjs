@@ -3,6 +3,8 @@ const path = require('path');
 const https = require('https');
 const http = require('http');
 const { spawn } = require('child_process');
+const { requireProductionChrome } = require('../lib/productionChrome.cjs');
+const { activeBrowserCollectionReservation } = require('../lib/browserCollectionReservation.cjs');
 
 let accountCatalog = {};
 try {
@@ -23,6 +25,7 @@ module.exports = function createAccountMonitorRoutes(deps) {
   const openCliExtensionDir = process.env.OPENCLI_EXTENSION_DIR
     || path.join(process.env.USERPROFILE || '', '.opencli', 'chrome-extension', 'opencli-webstore-unpacked');
   const scheduleHours = [9, 13, 16];
+  const scheduledCollectEnabled = /^(1|true|on|yes)$/i.test(String(process.env.ACCOUNT_MONITOR_SCHEDULE_ENABLED || 'false'));
   let scheduleTimer = null;
   let scheduledCollecting = false;
   const launchedProfileDirectories = new Set();
@@ -429,18 +432,7 @@ module.exports = function createAccountMonitorRoutes(deps) {
   }
 
   function chromeBin() {
-    const candidates = [
-      process.env.CHROME_BIN,
-      process.env.GOOGLE_CHROME_BIN,
-      process.platform === 'win32' ? path.join(process.env.PROGRAMFILES || '', 'Google', 'Chrome', 'Application', 'chrome.exe') : '',
-      process.platform === 'win32' ? path.join(process.env['PROGRAMFILES(X86)'] || '', 'Google', 'Chrome', 'Application', 'chrome.exe') : '',
-      process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'Application', 'chrome.exe') : '',
-      process.platform === 'win32' ? 'chrome.exe' : 'google-chrome'
-    ].filter(Boolean);
-    for (let i = 0; i < candidates.length; i += 1) {
-      if (path.isAbsolute(candidates[i]) && fs.existsSync(candidates[i])) return candidates[i];
-    }
-    return candidates[0] || 'chrome';
+    return requireProductionChrome([process.env.CHROME_BIN, process.env.GOOGLE_CHROME_BIN]);
   }
 
   function chromeUserDataDir() {
@@ -1227,6 +1219,11 @@ module.exports = function createAccountMonitorRoutes(deps) {
 
   function collectAllEnabledAccounts(options) {
     options = options || {};
+    const browserReservation = activeBrowserCollectionReservation(root);
+    if (browserReservation) {
+      console.warn('[account-monitor] skipped: browser reserved for', browserReservation.label || browserReservation.owner);
+      return Promise.resolve(publicStore(readStore(), { windowDays: options.windowDays }));
+    }
     const store = readStore();
     const accounts = (store.accounts || [])
       .filter(function(item) { return item.enabled !== false; })
@@ -1268,6 +1265,23 @@ module.exports = function createAccountMonitorRoutes(deps) {
     options = options || {};
     const store = readStore();
     const accounts = (store.accounts || []).filter(function(item) { return item.enabled !== false; });
+    const browserReservation = activeBrowserCollectionReservation(root);
+    if (browserReservation) {
+      collectJob = {
+        running: false,
+        source: options.source || 'manual',
+        startedAt: Date.now(),
+        finishedAt: Date.now(),
+        total: accounts.length,
+        done: 0,
+        currentAccountId: '',
+        currentAccountName: '',
+        error: '数据看板采集进行中，其他采集任务已暂停',
+        concurrency: 1,
+        results: []
+      };
+      return withCollectJob(publicStore(store, { windowDays: options.windowDays }));
+    }
     if (collectJob.running) {
       return withCollectJob(publicStore(store, { windowDays: options.windowDays }));
     }
@@ -1354,7 +1368,7 @@ module.exports = function createAccountMonitorRoutes(deps) {
     if (scheduleTimer.unref) scheduleTimer.unref();
   }
 
-  scheduleNextCollect();
+  if (scheduledCollectEnabled) scheduleNextCollect();
 
   return {
     '/api/account-monitor/list': function(body, cb) {

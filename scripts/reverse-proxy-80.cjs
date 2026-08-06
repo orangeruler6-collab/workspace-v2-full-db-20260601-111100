@@ -3,7 +3,8 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const target = new URL(process.env.REVERSE_PROXY_TARGET || 'http://127.0.0.1:3000');
+const frontendTarget = new URL(process.env.REVERSE_PROXY_TARGET || 'http://127.0.0.1:3000');
+const apiTarget = new URL(process.env.REVERSE_PROXY_API_TARGET || 'http://127.0.0.1:5555');
 const port = Number(process.env.REVERSE_PROXY_PORT || 80);
 const webRoot = path.resolve(__dirname, '..', 'dist-web');
 const staticMimeTypes = {
@@ -68,6 +69,11 @@ function normalizeViteModulePath(value) {
 function shouldProxyRequest(value) {
   const pathname = String(value || '').split('?', 1)[0];
   return /^\/(?:api|uploads|raw_bf|style-workbench)(?:\/|$)/.test(pathname);
+}
+
+function targetForRequest(value) {
+  const pathname = String(value || '').split('?', 1)[0];
+  return /^\/(?:api|uploads|raw_bf)(?:\/|$)/.test(pathname) ? apiTarget : frontendTarget;
 }
 
 function serveProductionFile(req, res) {
@@ -151,15 +157,16 @@ const server = http.createServer((req, res) => {
   }
 
   const headers = Object.assign({}, req.headers, {
-    host: target.host,
+    host: targetForRequest(req.url).host,
     'x-forwarded-host': req.headers.host || '',
     'x-forwarded-proto': 'http'
   });
   const upstreamPath = normalizeViteModulePath(req.url);
+  const upstreamTarget = targetForRequest(req.url);
 
   const proxyReq = http.request({
-    hostname: target.hostname,
-    port: target.port || 80,
+    hostname: upstreamTarget.hostname,
+    port: upstreamTarget.port || 80,
     method: req.method,
     path: upstreamPath,
     headers
@@ -205,12 +212,12 @@ server.on('upgrade', (req, socket, head) => {
   }
 
   const proxyReq = http.request({
-    hostname: target.hostname,
-    port: target.port || 80,
+    hostname: frontendTarget.hostname,
+    port: frontendTarget.port || 80,
     method: req.method,
     path: req.url,
     headers: Object.assign({}, req.headers, {
-      host: target.host,
+      host: frontendTarget.host,
       'x-forwarded-host': req.headers.host || '',
       'x-forwarded-proto': 'http'
     })
@@ -234,5 +241,5 @@ server.on('upgrade', (req, socket, head) => {
 });
 
 server.listen(port, '0.0.0.0', () => {
-  console.log(`[reverse-proxy-80] listening on ${port}, target ${target.origin}`);
+  console.log(`[reverse-proxy-80] listening on ${port}, frontend ${frontendTarget.origin}, api ${apiTarget.origin}`);
 });

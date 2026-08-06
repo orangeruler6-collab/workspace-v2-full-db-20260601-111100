@@ -153,7 +153,9 @@ module.exports = function createPythonRuntime(options) {
         if (!cmd) { finish({ error: 'python not found' }); return; }
         var py = spawn(cmd, [scriptPath, tmpFile], {
           env: buildPythonEnv(),
-          shell: false
+          shell: false,
+          // Python 任务只通过管道回传结果，Windows 下不应弹出命令行窗口。
+          windowsHide: true
         });
         var outChunks = [], errChunks = [];
         var completed = false;

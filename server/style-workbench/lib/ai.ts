@@ -14,7 +14,9 @@ import {
   platforms
 } from "./types";
 import { clampText, makeTitleFromPrompt, nowIso, shortHash } from "./utils";
-import { fetchFeishuSupportDocuments, hasFeishuDocLink } from "./feishu";
+import { fetchFeishuSupportDocuments, hasFeishuDocLink, uniqueFeishuDocRefs } from "./feishu";
+import { fetchWecomSupportDocuments, hasWecomDocLink, uniqueWecomDocRefs } from "./wecom";
+import { fetchTencentSupportDocuments, hasTencentDocLink, uniqueTencentDocRefs } from "./tencent-docs";
 import { openCliRows, parseOpenCliJsonish, runOpenCli, stringField } from "./opencli-runtime";
 import {
   getTopTranscriptSamples,
@@ -41,6 +43,7 @@ import {
 } from "./storage";
 import { extractRewriteSourceMaterial, normalizeRewritePrompt } from "./source-extraction";
 import { resolveRewriteSourceMaterial } from "./source-transcription";
+import { isSupportedVideoSourceLink } from "./transcription";
 import {
   buildChatFallbackReason,
   chatCompletionPayload,
@@ -194,6 +197,7 @@ export type AccountStyleGenerationResult = {
 
 const STYLE_MAX_OUTPUT_TOKENS = 3200;
 const STYLE_REASONING_EFFORT: ChatReasoningEffort = "xhigh";
+const PROJECT_STYLE_REASONING_EFFORT: ChatReasoningEffort = "medium";
 const STYLE_SAMPLE_ANALYSIS_CONCURRENCY = 8;
 const STYLE_SAMPLE_ANALYSIS_PROMPT_VERSION = 2;
 const STYLE_SAMPLE_ANALYSIS_MAX_OUTPUT_TOKENS = 1200;
@@ -206,7 +210,8 @@ const WRITE_PROJECT_SAMPLE_LIMIT_PER_ACCOUNT = 4;
 const WRITE_SAMPLE_TRANSCRIPT_MAX_CHARS = 4200;
 const WRITE_PROJECT_MATERIAL_MAX_CHARS = 4200;
 const WEB_RESEARCH_MAX_OUTPUT_TOKENS = 1800;
-const WEB_RESEARCH_TIMEOUT_MS = 180_000;
+// 联网补充只是写作辅助，不能让已有完整素材的生成任务在这里卡几分钟。
+const WEB_RESEARCH_TIMEOUT_MS = 25_000;
 
 class StreamResponseTextError extends Error {
   partialText: string;
@@ -605,7 +610,11 @@ export async function streamResponseTextWithFallback(input: {
 }) {
   throwIfAborted(input.signal);
   try {
-    return await streamResponseText(input);
+    const streamed = await streamResponseText(input);
+    if (!streamed.text.trim()) {
+      throw new Error(`模型 ${streamed.model} 返回了空正文`);
+    }
+    return streamed;
   } catch (error) {
     if (isAbortError(error)) throw error;
     if (error instanceof StreamResponseTextError && error.partialText.trim()) {
@@ -647,7 +656,11 @@ async function chatCompleteWithEffort(
   let lastError: unknown;
   for (const config of configs) {
     try {
-      return await chatCompleteWithConfig(config, messages, reasoningEffort, tools, options);
+      const result = await chatCompleteWithConfig(config, messages, reasoningEffort, tools, options);
+      if (!result.text.trim()) {
+        throw new Error(`模型 ${config.model} 返回了空正文`);
+      }
+      return result;
     } catch (error) {
       if (isAbortError(error)) throw error;
       lastError = error;
@@ -1034,22 +1047,28 @@ async function chatCompleteWithFallback(
 export function streamStyleResponseTextWithFallback(input: {
   messages: ChatMessage[];
   maxOutputTokens?: number;
+  reasoningEffort?: ChatReasoningEffort;
   signal?: AbortSignal;
   onDelta: (delta: string) => void;
 }) {
   return streamResponseTextWithFallback({
     messages: input.messages,
-    reasoningEffort: STYLE_REASONING_EFFORT,
+    reasoningEffort: input.reasoningEffort || STYLE_REASONING_EFFORT,
     maxOutputTokens: input.maxOutputTokens ?? STYLE_MAX_OUTPUT_TOKENS,
     signal: input.signal,
     onDelta: input.onDelta
   });
 }
 
-function completeStyleGeneration(messages: ChatMessage[], options: { signal?: AbortSignal } = {}) {
+function completeStyleGeneration(
+  messages: ChatMessage[],
+  options: { signal?: AbortSignal } = {},
+  reasoningEffort: ChatReasoningEffort = STYLE_REASONING_EFFORT
+) {
   return streamStyleResponseTextWithFallback({
     messages,
     signal: options.signal,
+    reasoningEffort,
     onDelta() {
       // Keep the request streaming so upstream proxies do not close long style-generation calls.
     }
@@ -1418,7 +1437,7 @@ async function buildOpenCliWebResearchContext(
     "json"
   ], {
     signal: options.signal,
-    timeout: 60_000,
+    timeout: 12_000,
     timingStage: "web-research-opencli"
   });
   const results = normalizeOpenCliSearchResults(openCliRows(parseOpenCliJsonish(stdout))).slice(0, 8);
@@ -2044,7 +2063,7 @@ export async function generateStyleProfile(
   const context = await prepareAccountStyleContext(platform, accountId, options);
   const cached = completeCachedAccountStyle(context);
   if (cached) return { ...cached, totalMs: Date.now() - startedAt };
-  const result = await completeStyleGeneration(context.messages, options);
+  const result = await completeStyleGeneration(context.messages, options, PROJECT_STYLE_REASONING_EFFORT);
   return completePreparedAccountStyle(context, result, { totalMs: Date.now() - startedAt });
 }
 
@@ -2076,11 +2095,23 @@ async function buildProjectStyleAccountContexts(sourceAccountIds: string[]): Pro
   );
 }
 
+const PROJECT_STYLE_ACCOUNT_SAMPLE_LIMIT = 3;
+const PROJECT_STYLE_ACCOUNT_SAMPLE_MAX_CHARS = 1800;
+const PROJECT_STYLE_MATERIAL_MAX_CHARS = 12_000;
+const PROJECT_STYLE_PROFILE_VERSION = "reusable-copy-style-v3-language-habits";
+
 function formatProjectStyleAccountCorpus(accountContexts: ProjectStyleAccountContext[]) {
   return accountContexts
-    .map(({ account, style, analyses }) => {
-      const analysisBlock = formatStyleAnalysisCorpus(analyses, "账号样本分析");
-      return `参考账号：${account.name}｜${account.platform}\n\n账号风格卡：\n${style}\n\n爆款样本分析（每条分析均已读取对应完整转写）：\n${analysisBlock || "暂无转写样本"}`;
+    .map(({ account, style, samples }) => {
+      const sampleBlock = samples
+        .slice(0, PROJECT_STYLE_ACCOUNT_SAMPLE_LIMIT)
+        .map((sample, index) => [
+          `代表作 ${index + 1}：${sample.video.title}`,
+          `播放 ${sample.video.stats.views}，点赞 ${sample.video.stats.likes}，评论 ${sample.video.stats.comments}`,
+          clampText(sample.transcript, PROJECT_STYLE_ACCOUNT_SAMPLE_MAX_CHARS)
+        ].join("\n"))
+        .join("\n\n");
+      return `参考账号：${account.name}｜${account.platform}\n\n账号风格卡：\n${style || "暂无现成风格卡，请仅依据代表作判断。"}\n\n代表作原文节选：\n${sampleBlock || "暂无转写样本"}`;
     })
     .join("\n\n---\n\n");
 }
@@ -2102,7 +2133,7 @@ function formatProjectStyleCopySourceContext(sources: CopySource[], analyses: St
             .filter(Boolean)
             .join("\n")
         : "素材底稿：只有转写，未做原视频画面描述";
-      return `文案素材 ${index + 1}｜${source.title}\n平台：${source.platform}\n来源：${source.url}\n${materialAnalysis}\n\n素材样本分析（已读取完整转写 ${source.transcript.length} 字）：\n${analysis?.analysis || "暂无样本分析"}`;
+      return `文案素材 ${index + 1}｜${source.title}\n平台：${source.platform}\n来源：${source.url}\n${materialAnalysis}\n\n素材正文（${source.transcript.length} 字）：\n${clampText(source.transcript, PROJECT_STYLE_MATERIAL_MAX_CHARS)}${analysis?.analysis ? `\n\n已有素材分析：\n${analysis.analysis}` : ""}`;
     })
     .filter(Boolean)
     .join("\n\n");
@@ -2144,6 +2175,7 @@ function buildProjectStyleSampleState(
     ].join("\n"))
   }));
   const sampleHash = shortHash(JSON.stringify({
+    profileVersion: PROJECT_STYLE_PROFILE_VERSION,
     project: {
       name: project.name,
       description: project.description || "",
@@ -2212,26 +2244,13 @@ export async function prepareProjectStyleContext(
     };
   }
 
-  const accountTasks = accountContexts.flatMap((context) =>
-    buildAccountStyleAnalysisTasks(context.account.platform, context.account.id, context.samples, {
-      id: context.account.id,
-      label: `${context.account.name}｜${context.account.platform}`
-    })
-  );
-  const materialTasks = buildCopySourceStyleAnalysisTasks(materialSources);
-  const analysis = await resolveStyleSampleAnalyses([...accountTasks, ...materialTasks], options);
-  const analysesByGroupId = new Map<string, StyleAnalysisEntry[]>();
-  for (const entry of analysis.entries) {
-    const groupId = entry.groupId || entry.sourceId;
-    analysesByGroupId.set(groupId, [...(analysesByGroupId.get(groupId) || []), entry]);
-  }
-  const accountContextsWithAnalyses = accountContexts.map((context) => ({
-    ...context,
-    analyses: analysesByGroupId.get(context.account.id) || []
-  }));
-  const materialAnalyses = analysis.entries.filter((entry) => entry.kind === "copy-source");
-  const accountCorpus = formatProjectStyleAccountCorpus(accountContextsWithAnalyses);
-  const materialCorpus = formatProjectStyleCopySourceContext(materialSources, materialAnalyses);
+  // Project styles already have account-level style cards. Re-analysing every account
+  // transcript here made one click fan out into dozens of model calls and regularly
+  // exceeded the reverse-proxy timeout. Feed the cards, a few representative samples,
+  // and the actual directional material into one synthesis request instead.
+  const analysisStats = emptyStyleAnalysisStats();
+  const accountCorpus = formatProjectStyleAccountCorpus(accountContexts);
+  const materialCorpus = formatProjectStyleCopySourceContext(materialSources, []);
   const corpus = [accountCorpus, materialCorpus].filter(Boolean).join("\n\n---\n\n");
 
   const fallback = buildFallbackStyle(project.name, corpus);
@@ -2242,7 +2261,22 @@ export async function prepareProjectStyleContext(
       {
         role: "system",
         content:
-          "你是项目级中文短视频风格策略师。请把参考账号风格卡、全量样本分析、项目案例素材分析，以及素材里已经保存的画面描述融合成一个可执行的项目风格卡。输出 Markdown，结构必须包含：项目定位、适合选题、开头方式、句式与节奏、常用话术、素材与画面方向、叙事结构、结尾 CTA、写作禁忌。只使用参考素材里已经存在的信息，不要假装看到了未提供的视频画面。结论要具体贴合参考素材，不要输出泛泛模板。"
+          `你是项目级中文短视频文案风格分析师。你的任务是从参考账号和多条项目样本文案中，提炼一套能迁移到未来新题材的“写法”，不是总结这批素材讲了什么，也不是给当前素材做选题策划。
+
+分析层级必须严格区分：
+1. 参考账号风格卡与代表作只用于确定账号的人设、口吻、语言密度和基础节奏。
+2. 项目说明只用于确定本项目希望强化的情绪方向。
+3. 项目素材是文案风格样本，只用于观察反复出现的钩子、情绪推进、事实组织、转场、句式、收束方式；不得把素材中的具体人物、游戏、事件、金额、日期、台词或画面当成项目风格本身。
+
+只有至少两条项目素材共同体现、或同时得到账号风格卡支持的规律，才能写成稳定风格结论。单条素材独有的内容只能用于内部判断，不得进入最终卡片。最终卡片必须换一个完全不同的新游戏事件仍然可直接使用。
+
+输出 Markdown，固定结构为：项目文案定位、语言人格、语言习惯、标题与开头、情绪机制、事实与观点组织、句式与节奏、转场与承接、常用话术、叙事骨架、结尾方式、可变槽位、写作禁忌。
+
+其中“语言习惯”必须做微观拆解，至少覆盖：如何称呼观众、常用语气词和口语填充词、偏爱的判断句/反问句/转折句、主观盖章方式、夸张强度、长短句比例、断句与标点习惯、圈内词与书面词的比例。不能只写“口语化、情绪强、节奏快”这类空结论。
+
+“常用话术”必须使用 Markdown 表格，列为“功能｜真实可复用话术｜推荐位置｜使用边界”。优先提取参考账号风格卡已经验证的短语，以及多条项目样本反复出现的短语；给出 10-18 条真实短语，不要全部写成[槽位]模板，不要凭空发明账号口癖。对账号原有但不完全适合本项目情绪方向的话术，明确标成“降频”或“禁用”，说明应该如何收束。抽象句式模板另放在相应章节，并用[事件]、[人物]、[关键细节]、[情绪判断]等槽位表示可替换内容。
+
+禁止输出“适合选题”“素材与画面方向”“优先做某个事件”等选题策划内容；禁止出现本批素材的专有名词、具体金额和事实核验提醒；禁止复述素材、罗列案例或给本批素材排序。不要因为素材缺少画面描述而在风格卡里讨论素材状态。结论必须具体，但具体的是写法，不是题材事实。`
       },
       {
         role: "user",
@@ -2251,7 +2285,7 @@ export async function prepareProjectStyleContext(
     ],
     fallback,
     sampleState,
-    analysisStats: analysis.stats
+    analysisStats
   };
 }
 
@@ -2369,7 +2403,7 @@ export async function saveAndGenerateProjectStyleProfile(
     ? { ...cached, totalMs: Date.now() - startedAt }
     : await completePreparedProjectStyle(
         prepared.context,
-        await completeStyleGeneration(prepared.context.messages, options),
+        await completeStyleGeneration(prepared.context.messages, options, PROJECT_STYLE_REASONING_EFFORT),
         { totalMs: Date.now() - startedAt }
       );
   return buildSavedProjectStyleResult(prepared, result);
@@ -2382,7 +2416,7 @@ export async function writeCopy(input: WriteCopyInput, options: { signal?: Abort
     maxOutputTokens: WRITE_COPY_MAX_OUTPUT_TOKENS
   });
   throwIfAborted(options.signal);
-  const content = result.text || buildFallbackCopy(prepared.fallbackName, prepared.fallbackStyle, prepared.fallbackInput);
+  const content = requireGeneratedCopy(result);
   const draft = await savePreparedDraft(input, prepared, content);
 
   return {
@@ -2404,13 +2438,7 @@ export async function completePreparedWriteCopy(input: {
   signal?: AbortSignal;
 }): Promise<WriteResult> {
   throwIfAborted(input.signal);
-  const content =
-    input.result.text ||
-    buildFallbackCopy(
-      input.prepared.fallbackName,
-      input.prepared.fallbackStyle,
-      input.prepared.fallbackInput
-    );
+  const content = requireGeneratedCopy(input.result);
   const draft = await savePreparedDraft({ save: input.save }, input.prepared, content);
 
   return {
@@ -2440,10 +2468,30 @@ export async function prepareWriteBrief(input: WriteCopyInput, options: { signal
   };
 }
 
-export async function prepareWriteCopyContext(input: WriteCopyInput, options: { signal?: AbortSignal } = {}): Promise<PreparedWriteContext> {
+function requireGeneratedCopy(result: ChatCompletionResult) {
+  const content = result.text.trim();
+  if (content) return content;
+  throw new Error(
+    result.userMessage ||
+    result.fallbackReason ||
+    "模型没有返回可用正文，请重新生成。"
+  );
+}
+
+type WritePrepareOptions = {
+  signal?: AbortSignal;
+  onStage?: (payload: { stage: string; message: string; progress: number }) => void | Promise<void>;
+};
+
+export async function prepareWriteCopyContext(input: WriteCopyInput, options: WritePrepareOptions = {}): Promise<PreparedWriteContext> {
   throwIfAborted(options.signal);
   const normalizedInput = await normalizeWriteCopyInput(input, options);
   throwIfAborted(options.signal);
+  await options.onStage?.({
+    stage: "prepare",
+    message: "视频文稿已就绪，正在读取风格卡和参考资料",
+    progress: 28
+  });
 
   if (normalizedInput.targetType === "project" || normalizedInput.projectId) {
     return prepareProjectWriteContext(normalizedInput, options);
@@ -2458,11 +2506,11 @@ export async function prepareWriteCopyContext(input: WriteCopyInput, options: { 
   const samples = await getTopTranscriptSamples(normalizedInput.platform, normalizedInput.accountId, WRITE_ACCOUNT_SAMPLE_LIMIT);
   const sampleContext = formatWriteSampleContext(samples);
 
-  const userTask =
-    normalizedInput.mode === "topic"
-      ? `请基于这个主题生成文案：\n${normalizedInput.prompt}`
-      : `请按账号风格改写下面文案。改写要求：${normalizedInput.prompt}\n\n原文素材：\n${normalizedInput.sourceText || ""}`;
+  const userTask = buildWritingTask(normalizedInput);
   const supportDocContext = await buildSupportDocumentContext(normalizedInput.supportDocLinks, options);
+  if (normalizedInput.useWebResearch) {
+    await options.onStage?.({ stage: "research", message: "素材已整理，正在联网补充相关资料", progress: 36 });
+  }
   const webContext = normalizedInput.useWebResearch ? await buildWebResearchContext(normalizedInput, options) : "未启用联网检索。";
   const research = buildReferenceSummary({
     supportDocLinks: normalizedInput.supportDocLinks,
@@ -2471,6 +2519,7 @@ export async function prepareWriteCopyContext(input: WriteCopyInput, options: { 
     webContext
   });
   const sourceDigest = buildWriteSourceDigest(normalizedInput);
+  await options.onStage?.({ stage: "brief", message: "资料已就绪，正在整理写作结构", progress: 46 });
   const briefResult = await buildAccountWritingBrief({
     accountName: account.name,
     platform: normalizedInput.platform,
@@ -2545,7 +2594,7 @@ export async function prepareWriteCopyContext(input: WriteCopyInput, options: { 
   };
 }
 
-async function prepareProjectWriteContext(input: WriteCopyInput, options: { signal?: AbortSignal } = {}): Promise<PreparedWriteContext> {
+async function prepareProjectWriteContext(input: WriteCopyInput, options: WritePrepareOptions = {}): Promise<PreparedWriteContext> {
   throwIfAborted(options.signal);
   if (!input.projectId) {
     throw new Error("请选择参考项目");
@@ -2575,11 +2624,11 @@ async function prepareProjectWriteContext(input: WriteCopyInput, options: { sign
   const materialContext = await buildProjectCopySourceContext(project.sourceMaterialIds || []);
   const referenceContext = [sampleContext, materialContext].filter(Boolean).join("\n\n---\n\n");
 
-  const userTask =
-    input.mode === "topic"
-      ? `请基于这个主题生成文案：\n${input.prompt}`
-      : `请按项目风格改写下面文案。改写要求：${input.prompt}\n\n原文素材：\n${input.sourceText || ""}`;
+  const userTask = buildWritingTask(input);
   const supportDocContext = await buildSupportDocumentContext(input.supportDocLinks, options);
+  if (input.useWebResearch) {
+    await options.onStage?.({ stage: "research", message: "素材已整理，正在联网补充相关资料", progress: 36 });
+  }
   const webContext = input.useWebResearch ? await buildWebResearchContext(input, options) : "未启用联网检索。";
   const research = buildReferenceSummary({
     supportDocLinks: input.supportDocLinks,
@@ -2588,6 +2637,7 @@ async function prepareProjectWriteContext(input: WriteCopyInput, options: { sign
     webContext
   });
   const sourceDigest = buildWriteSourceDigest(input);
+  await options.onStage?.({ stage: "brief", message: "资料已就绪，正在整理写作结构", progress: 46 });
   const briefResult = await buildProjectWritingBrief({
     projectName: project.name,
     projectDescription: project.description,
@@ -2939,12 +2989,19 @@ function buildLocalWritingBrief(input: {
 function buildWriteSourceDigest(input: WriteCopyInput): WriteSourceDigest {
   const sourceText = input.sourceText || "";
   const extracted = extractRewriteSourceMaterial(sourceText);
+  const allUrls = extracted.materials.flatMap((material) => material.urls);
+  const documentLinkCount =
+    uniqueFeishuDocRefs(input.supportDocLinks || "").length +
+    uniqueWecomDocRefs(input.supportDocLinks || "").length +
+    uniqueTencentDocRefs(input.supportDocLinks || "").length;
   return {
     resolvedSourceText: sourceText.trim() || undefined,
     materialCount: extracted.materials.length,
     linkCount: extracted.linkCount,
     textMaterialCount: extracted.textMaterialCount,
     onlyLinkCount: extracted.onlyLinkCount,
+    videoLinkCount: [...new Set(allUrls.filter((url) => isSupportedVideoSourceLink(url)))].length,
+    documentLinkCount,
     supportDocProvided: Boolean(input.supportDocLinks?.trim()),
     webResearchEnabled: Boolean(input.useWebResearch)
   };
@@ -2955,13 +3012,29 @@ async function buildSupportDocumentContext(input?: string, options: { signal?: A
   const trimmed = input?.trim() || "";
   if (!trimmed) return "未提供支持文档。";
 
-  if (!hasFeishuDocLink(trimmed)) {
+  const hasFeishu = hasFeishuDocLink(trimmed);
+  const hasWecom = hasWecomDocLink(trimmed);
+  const hasTencent = hasTencentDocLink(trimmed);
+  if (!hasFeishu && !hasWecom && !hasTencent) {
     return `用户粘贴的支持资料：\n${trimmed}`;
   }
 
-  const documents = await fetchFeishuSupportDocuments(trimmed, { signal: options.signal });
+  const [feishuDocuments, wecomDocuments, tencentDocuments] = await Promise.all([
+    hasFeishu ? fetchFeishuSupportDocuments(trimmed, { signal: options.signal }) : [],
+    hasWecom ? fetchWecomSupportDocuments(trimmed, { signal: options.signal }) : [],
+    hasTencent ? fetchTencentSupportDocuments(trimmed, { signal: options.signal }) : []
+  ]);
+  const documents = [...feishuDocuments, ...wecomDocuments, ...tencentDocuments];
   if (!documents.length) {
-    return `用户粘贴的支持资料：\n${trimmed}`;
+    throw new Error("没有识别到可读取的飞书或企微文档，请检查链接是否完整");
+  }
+
+  const failed = documents.filter((document) => !document.content?.trim());
+  if (failed.length) {
+    const detail = failed
+      .map((document, index) => `文档 ${index + 1}：${document.error || "没有返回可用正文"}`)
+      .join("；");
+    throw new Error(`支持文档读取失败：${detail}`);
   }
 
   const blocks: string[] = [];
@@ -2971,10 +3044,7 @@ async function buildSupportDocumentContext(input?: string, options: { signal?: A
 
   blocks.push(...documents.map((document, index) => {
     const title = document.title?.trim() || `文档 ${index + 1}`;
-    if (document.content?.trim()) {
-      return `文档 ${index + 1}｜${title}\n来源：${document.url}\n${document.content}`;
-    }
-    return `文档 ${index + 1}｜${title}\n来源：${document.url}\n读取失败：${document.error || "没有返回可用正文"}`;
+    return `文档 ${index + 1}｜${title}\n来源：${document.url}\n${document.content}`;
   }));
 
   return blocks.join("\n\n---\n\n");
@@ -2984,6 +3054,7 @@ function hasPlainSupportText(input: string) {
   const withoutUrls = input
     .replace(/https?:\/\/\S+/gi, " ")
     .replace(/(?:[a-z0-9-]+\.)*(?:feishu\.cn|larksuite\.com|feishu-boe\.cn)\/\S+/gi, " ")
+    .replace(/(?:doc\.weixin\.qq\.com|docs\.qq\.com)\/\S+/gi, " ")
     .replace(/\b(?:docxcn|doxcn|doccn|wikcn)[A-Za-z0-9_-]{8,}\b/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -3065,20 +3136,14 @@ function buildVoiceFingerprintInstruction() {
 async function normalizeWriteCopyInput(input: WriteCopyInput, options: { signal?: AbortSignal } = {}): Promise<WriteCopyInput> {
   const prompt = normalizeRewritePrompt(input.mode, input.prompt, input.sourceText);
   throwIfAborted(options.signal);
-
-  if (input.mode !== "rewrite") {
-    return {
-      ...input,
-      prompt
-    };
-  }
-
+  const supportDocLinks = mergeSupportDocumentInputs(input.supportDocLinks, input.sourceText);
   const sourceText = await normalizeRewriteSourceText(input.sourceText || "", options);
 
   return {
     ...input,
     prompt,
-    sourceText
+    sourceText,
+    supportDocLinks
   };
 }
 
@@ -3090,6 +3155,32 @@ async function normalizeRewriteSourceText(sourceText: string, options: { signal?
 
 function isNormalizedMaterialText(sourceText: string) {
   return /^素材\s*\d+\s*[：:]/m.test(sourceText);
+}
+
+function mergeSupportDocumentInputs(explicit: string | undefined, sourceText: string | undefined) {
+  const parts = [explicit?.trim() || ""];
+  const source = sourceText?.trim() || "";
+  if (source && (hasFeishuDocLink(source) || hasWecomDocLink(source) || hasTencentDocLink(source))) parts.push(source);
+  const merged = parts.filter(Boolean).join("\n\n");
+  return merged || undefined;
+}
+
+function buildWritingTask(input: WriteCopyInput) {
+  const source = input.sourceText?.trim() || "";
+  const prompt = input.prompt?.trim() || "";
+  if (input.mode === "topic") {
+    return [
+      `请基于这个主题生成文案：\n${prompt}`,
+      source ? `参考素材：\n${source}` : ""
+    ].filter(Boolean).join("\n\n");
+  }
+  const labels: Record<WriteCopyInput["mode"], string> = {
+    rewrite: "请按账号风格改写下面素材",
+    script: "请按账号风格把下面素材写成可直接拍摄的短视频脚本",
+    commentary: "请按账号风格把下面素材写成可直接口播的文案",
+    topic: ""
+  };
+  return `${labels[input.mode]}。写作要求：${prompt}\n\n素材：\n${source}`;
 }
 
 async function savePreparedDraft(

@@ -127,8 +127,12 @@
 
               <template v-else-if="n.type === 'hot'">
                 <div class="wf-s">{{ n.data.s }}</div>
-                <div v-if="n.data.rs && n.data.rs.length" class="wf-ri-list">
-                  <div v-for="(r, i) in n.data.rs.slice(0, 3)" :key="i" class="wf-ri">{{ r.title || r.text }}</div>
+                <div v-if="hotCardResults(n).length" class="wf-ri-list wf-hot-results">
+                  <div v-for="(r, i) in hotCardResults(n).slice(0, 2)" :key="i" class="wf-ri wf-hot-result">
+                    <strong>{{ r.title || r.text || '背景资料' }}</strong>
+                    <span>{{ hotCardSummary(r) || '该来源暂未提取到有效正文，不会作为后续事实依据。' }}</span>
+                    <em>{{ hotCardStatus(r) }}</em>
+                  </div>
                 </div>
                 <button class="btn btn-xs btn-run" :disabled="n.run" @click.stop="runN(n)">{{ n.run ? '运行中' : '搜索' }}</button>
               </template>
@@ -204,8 +208,7 @@
               <template v-else-if="n.type === 'gen'">
                 <div class="wf-s">{{ n.data.s }}</div>
                 <div class="wf-btns">
-                  <button class="btn btn-xs" :class="n.data.mdl === 'GPT-5.5' ? 'btn-pri' : 'btn-soft'" @click.stop="n.data.mdl = 'GPT-5.5'">GPT-5.5</button>
-                  <button class="btn btn-xs" :class="n.data.mdl === 'Kimi' ? 'btn-pri' : 'btn-soft'" @click.stop="n.data.mdl = 'Kimi'">Kimi</button>
+                  <span class="btn btn-xs btn-pri">GPT-5.6 Terra</span>
                 </div>
                 <div class="wf-word-slider" @mousedown.stop>
                   <div class="wf-word-slider-head">
@@ -717,6 +720,7 @@ const TYPES = [
   { type: 'gen',        l: '生成文案',    i: '文', c: '文案' },
 ]
 
+const WORKFLOW_MODEL = 'gpt-5.6-terra'
 const NODE_W = 268
 const NODE_H = 168
 const OUT_PORT_Y = 88
@@ -999,7 +1003,7 @@ function df(t) {
   if (t === 'sum') return { s: '待运行', txt: '' }
   if (t === 'idea') return { s: '待运行', list: [], sel: -1 }
   if (t === 'ideaCard') return { s: '已选择创意', title: '', text: '', entry: '', framework: '', ending: '', sourceIdeaId: '' }
-  if (t === 'gen') return { s: '', mdl: 'GPT-5.5', words: String(DEFAULT_WORDS), out: '', styleRef: null, styleConfirmed: false, styleSkipped: false, styleReason: '' }
+  if (t === 'gen') return { s: '', mdl: 'GPT-5.6 Terra', words: String(DEFAULT_WORDS), out: '', styleRef: null, styleConfirmed: false, styleSkipped: false, styleReason: '' }
   return {}
 }
 
@@ -1725,37 +1729,74 @@ function hotDetailText(n) {
     .filter(r => {
       const status = String(r?.content_status || r?.status || '').toLowerCase()
       const url = String(r?.link || r?.url || '')
-      const text = String(r?.content || r?.summary || r?.text || '').trim()
+      const text = String(r?.content || r?.summary || r?.snippet || r?.text || '').trim()
       if (!text) return false
-      if (status.includes('snippet')) return false
+      if (status.includes('snippet') && text.length < 60) return false
       if (/douyin\.com\/search|bilibili\.com\/video/i.test(url) && text.length < 120) return false
       return true
     })
-    .slice(0, 3)
+    .slice(0, 4)
   const cleanBlocks = []
-  if (data.query) cleanBlocks.push(section('背景搜索词', data.query))
-  if (data.searchQueries?.length || data.fallbackQueries?.length || data.searchPlan?.reason) {
-    cleanBlocks.push(section('AI取词判断', bullets([
-      data.searchQueries?.length ? '主体词：' + uniqueVectorList(data.searchQueries, 4).join(' / ') : '',
-      data.fallbackQueries?.length ? '备用词：' + uniqueVectorList(data.fallbackQueries, 3).join(' / ') : '',
-      data.searchPlan?.reason ? '理由：' + data.searchPlan.reason : ''
-    ])))
-  }
   if (data.mode === 'web_research') {
-    if (data.analysis) cleanBlocks.push(section('模型联网资料', compact(data.analysis, 1400)))
-    if (data.source) cleanBlocks.push(section('检索方式', data.source))
+    if (data.analysis) cleanBlocks.push(section('联网写作素材', normalizeResearchMarkdown(data.analysis, 1800)))
     return cleanBlocks.join('\n\n')
   }
+  if (data.query) cleanBlocks.push(section('背景搜索词', data.query))
   if (data.analysis) cleanBlocks.push(section('有效信息总结', compact(data.analysis, 900)))
   if (data.filterNote) cleanBlocks.push(section('过滤判断', data.filterNote))
   if (usefulSources.length) {
-    cleanBlocks.push(section('可参考来源（已过滤 snippet/搜索页）', usefulSources.map((r, i) => [
+    cleanBlocks.push(section('可参考来源', usefulSources.map((r, i) => [
       `### ${i + 1}. ${r.title || r.text || '来源'}`,
-      bullets([r.link || r.url || '']),
-      compact(r.content || r.summary || r.text || '', 260)
+      bullets([
+        hotCardStatus(r),
+        r.link || r.url || ''
+      ]),
+      compact(r.content || r.summary || r.snippet || r.text || '', 420)
     ].filter(Boolean).join('\n')).join('\n\n')))
   }
   return cleanBlocks.join('\n\n')
+}
+
+function normalizeResearchMarkdown(value, max = 1800) {
+  let text = String(value || '')
+    .replace(/\uFFFD+/g, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+  text = text
+    .replace(/^##\s*检索结论\s*$/gmi, '## 可直接写进文案')
+    .replace(/^##\s*关键信息\s*$/gmi, '## 可用事实补充')
+    .replace(/^##\s*给文案的使用建议\s*$/gmi, '## 风险边界')
+    .replace(/^##\s*来源\s*$/gmi, '## 核验来源')
+  return text.length > max ? text.slice(0, max).trimEnd() + '...' : text
+}
+
+function hotWritingText(n) {
+  const data = n?.data || {}
+  if (data.mode !== 'web_research') return hotDetailText(n)
+  let text = normalizeResearchMarkdown(data.analysis, 1800)
+  text = text.split(/^##\s*核验来源\s*$/mi)[0].trim()
+  return text
+}
+
+function hotCardResults(n) {
+  const data = n?.data || {}
+  return data.filteredResults?.length ? data.filteredResults : (data.rs || [])
+}
+
+function hotCardSummary(result) {
+  return compactLine(result?.content || result?.summary || result?.snippet || result?.text || '', 105)
+}
+
+function hotCardStatus(result) {
+  const status = String(result?.content_status || result?.status || '').toLowerCase()
+  if (status === 'research') return 'AI 联网检索并整理'
+  if (status === 'fetched') return '已抓取正文'
+  if (status === 'meta_only') return '已提取页面摘要'
+  if (status.includes('snippet')) return '搜索摘要，仅作线索'
+  if (status.includes('error')) return '正文抓取失败，仅作线索'
+  return result?.content ? '已获取正文' : '待核验来源'
 }
 
 
@@ -2092,7 +2133,7 @@ async function getVectorSearchPlanWithAI(analysisText, sourceText) {
   const bannedTerms = extractVectorMetaTerms([analysis, source].filter(Boolean).join('\n'))
   try {
     const d = await chatMinimax({
-      model: 'gpt-5.5',
+      model: WORKFLOW_MODEL,
       system: '你只负责为本地向量素材库规划检索词。只输出 JSON，不写文案，不补充事实。',
       prompt: `请基于“AI拆解摘要”和“原始素材摘录”，判断这篇文案去本地转写库里应该搜什么。
 
@@ -2205,7 +2246,7 @@ async function getWorkflowSearchPlanWithAI(analysisText, sourceText, mode = 'hot
   const bannedTerms = extractVectorMetaTerms([analysis, source].filter(Boolean).join('\n'))
   try {
     const d = await chatMinimax({
-      model: 'gpt-5.5',
+      model: WORKFLOW_MODEL,
       system: '你只负责为内容工作流规划搜索词。只输出 JSON，不写文案，不补充事实。',
       prompt: `请基于“AI拆解摘要”和“原始素材摘录”，为【${cfg.label}】规划搜索词。
 
@@ -3042,7 +3083,7 @@ async function applyAiAnnotation() {
   n.data.s = 'AI批注改写中...'
   try {
     const d = await chatMinimax({
-      model: 'gpt-5.5',
+      model: WORKFLOW_MODEL,
       system: '你是文案工作流的局部改写助手。只根据用户选中的文本和批注要求改写这一小段。只返回可直接替换选区的正文，不要解释、不要标题、不要 Markdown 包裹。',
       prompt: [
         '批注要求：' + (interventionNote.value || '优化这段表达'),
@@ -3183,7 +3224,7 @@ async function runPlanAsk() {
     }
     const history = planMode.messages.slice(-8).map(item => (item.role === 'user' ? '用户：' : 'AI：') + item.content).join('\n\n')
     const d = await chatMinimax({
-      model: 'gpt-5.5',
+      model: WORKFLOW_MODEL,
       system: '你是文案工作流的 Plan 辅助板块，交互方式类似 Codex。你要先讨论方案，不要直接写完整成稿。每次回答都要给判断、建议，并尽量给 2-3 个可点击的选项。选项要短，适合按钮显示。',
       prompt: [
         history ? '历史对话：\n' + history : '',
@@ -3257,7 +3298,7 @@ async function rewriteDetailSelection() {
   n.data.s = 'AI 重写中...'
   try {
     const d = await chatMinimax({
-      model: 'gpt-5.5',
+      model: WORKFLOW_MODEL,
       system: '请用中文重写选中的工作流文本。只返回替换后的正文。',
       prompt: '修改要求：' + (interventionNote.value || '表达更清楚') + '\n\nText:\n' + target
     })
@@ -3281,7 +3322,7 @@ async function commentDetailSelection() {
   n.data.s = 'AI 批注处理中...'
   try {
     const d = await chatMinimax({
-      model: 'gpt-5.5',
+      model: WORKFLOW_MODEL,
       system: '请根据批注要求改写选中文本。只返回替换后的正文。',
       prompt: '批注：' + (interventionNote.value || '优化这一段') + '\n\nText:\n' + target
     })
@@ -3953,7 +3994,7 @@ async function generateIdeaCardCopy(card) {
     const styleRef = card.data.styleSkipped ? null : (card.data.styleRef || null)
     const d = await withTimeout(
       chatMinimax({
-        model: 'gpt-5.5',
+        model: WORKFLOW_MODEL,
         prompt: buildIdeaCardCopyPrompt(sourceText, rep, idea, card.data.words, styleRef),
         system: '根据原文、用户确认的创意卡和用户手动选择的风格卡生成中文短视频成稿，只返回正文。',
         ...copyModelOptions(card.data.words, 'draft')
@@ -3969,7 +4010,7 @@ async function generateIdeaCardCopy(card) {
     gen.data.s = '自检修稿中...'
     const checked = await withTimeout(
       chatMinimax({
-        model: 'gpt-5.5',
+        model: WORKFLOW_MODEL,
         prompt: buildCopySelfCheckPrompt(firstDraft, sourceText, rep, idea, card.data.words),
         system: '你只做文案自检和修稿，直接输出修订后的最终正文。',
         ...copyModelOptions(card.data.words, 'selfcheck')
@@ -4029,7 +4070,7 @@ function bR(n) {
     cleanSeen.add(node.id)
     if (node.type === 'transcribe' && node.data.text) addCleanPart('转写原文（主依据）', formatTranscriptOutput(node.data.text), 2200)
     if (node.type === 'analyze' && node.data.r) addCleanPart('结构拆解', node.data.r, 1600)
-    if (node.type === 'hot' && node.data.rs?.length) addCleanPart('背景搜索', hotDetailText(node), 1400)
+    if (node.type === 'hot' && node.data.rs?.length) addCleanPart('联网写作素材（只择相关内容使用）', hotWritingText(node), 1400)
     if (node.type === 'platform') addCleanPart('平台转写参考', formatPlatformResults(node), 1200)
     if (node.type === 'vec' && node.data.rs?.length) addCleanPart('向量库表达参考（不是事实主线）', formatSearchResults(node.data.rs), 700)
     upstreamNodes(node).forEach(collectClean)
@@ -4143,7 +4184,7 @@ async function runN(n, options = {}) {
       n.data.s = '分析中...'
       const isBrief = /^商单 BF|^BF brief|商单\s*BF/i.test(String(txt || '').trim())
       const d = await chatMinimax({
-        model: 'gpt-5.5',
+        model: WORKFLOW_MODEL,
         prompt: isBrief ? buildBriefAnalyzePrompt(txt) : buildAnalyzePrompt(txt),
         system: isBrief
           ? '你只做商单 BF 策略拆解，返回简洁 Markdown，重点提炼要求、卖点、禁区和创作方向。'
@@ -4316,7 +4357,7 @@ async function runN(n, options = {}) {
       const rep = gD(n, 'sum')
       if (!rep) { n.data.s = '需要汇总报告'; return }
       n.data.s = '生成创意中...'
-      const d = await chatMinimax({ model: 'gpt-5.5', prompt: buildIdeaPrompt(rep), system: '只返回 3 行创意方向，每行包含切入点、框架、论据，不要生成完整文案。' })
+      const d = await chatMinimax({ model: WORKFLOW_MODEL, prompt: buildIdeaPrompt(rep), system: '只返回 3 行创意方向，每行包含切入点、框架、论据，不要生成完整文案。' })
       n.data.list = normalizeIdeaRows(d.reply)
       const cards = createIdeaCards(n)
       if (cards[0]) sel.value = cards[0].id
@@ -4334,7 +4375,7 @@ async function runN(n, options = {}) {
       const styleRef = n.data.styleSkipped ? null : n.data.styleRef
       const d = await withTimeout(
         chatMinimax({
-          model: n.data.mdl === 'Kimi' ? 'Kimi K2.5' : 'gpt-5.5',
+          model: WORKFLOW_MODEL,
           prompt: buildIdeaCardCopyPrompt(sourceText, rep, idea, n.data.words, styleRef),
           system: '根据原文和已确认的切入点、框架、论据生成中文短视频成稿，只返回正文。',
           ...copyModelOptions(n.data.words, 'draft')
@@ -4350,7 +4391,7 @@ async function runN(n, options = {}) {
       n.data.s = '自检修稿中...'
       const checked = await withTimeout(
         chatMinimax({
-          model: n.data.mdl === 'Kimi' ? 'Kimi K2.5' : 'gpt-5.5',
+          model: WORKFLOW_MODEL,
           prompt: buildCopySelfCheckPrompt(firstDraft, sourceText, rep, idea, n.data.words),
           system: '你只做文案自检和修稿，直接输出修订后的最终正文。',
           ...copyModelOptions(n.data.words, 'selfcheck')
@@ -5361,6 +5402,42 @@ onUnmounted(() => {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-ri-list.wf-hot-results {
+  max-height: 126px;
+  gap: 6px;
+}
+
+.wf-hot-result {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 7px;
+  padding: 6px 8px;
+  white-space: normal;
+}
+
+.wf-hot-result strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-main);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-hot-result span {
+  grid-column: 1 / -1;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.wf-hot-result em {
+  color: var(--accent);
+  font-size: 10px;
+  font-style: normal;
   white-space: nowrap;
 }
 

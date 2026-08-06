@@ -2,9 +2,10 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { publishAccountCatalog } = require('../server/lib/accountCatalog.cjs');
+const { resolveProductionChrome } = require('../server/lib/productionChrome.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const CHROME = process.env.CHROME_BIN || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const CHROME = resolveProductionChrome([process.env.CHROME_BIN]) || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const OPENCLI = process.env.OPENCLI_BIN || path.join(process.env.APPDATA || path.join(process.env.USERPROFILE || '', 'AppData', 'Roaming'), 'npm', 'opencli.cmd');
 const EXTENSION = process.env.OPENCLI_EXTENSION_DIR
   || path.join(process.env.USERPROFILE || '', '.opencli', 'chrome-extension', 'opencli-webstore-unpacked');

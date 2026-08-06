@@ -11,6 +11,7 @@ const createSqliteAdapter = require('../lib/sqlite.cjs');
 const downloadAdapters = require('../lib/downloadAdapters.cjs');
 const { proxyAgentForUrl } = require('../lib/proxy.cjs');
 const { chromeProfileDirectoryMap } = require('../lib/accountCatalog.cjs');
+const { requireProductionChrome } = require('../lib/productionChrome.cjs');
 
 const logger = createLogger('routes:tools');
 
@@ -31,6 +32,56 @@ module.exports = function createToolsRoutes(deps) {
     || path.join(process.env.APPDATA || path.join(process.env.USERPROFILE || '', 'AppData', 'Roaming'), 'npm', 'node_modules', '@jackwener', 'opencli', 'dist', 'src', 'main.js');
   const openCliExtensionDir = process.env.OPENCLI_EXTENSION_DIR
     || path.join(process.env.USERPROFILE || '', '.opencli', 'chrome-extension', 'opencli-webstore-unpacked');
+  let nativeTranscriptionModule = null;
+
+  // Legacy tool entry points use the account library's native transcription
+  // flow too.  Do not fall back to the old per-platform yt-dlp downloader.
+  function getNativeTranscriptionModule() {
+    if (!nativeTranscriptionModule) {
+      require('tsx/cjs');
+      nativeTranscriptionModule = require(path.join(root, 'server', 'style-workbench', 'lib', 'transcription.ts'));
+    }
+    return nativeTranscriptionModule;
+  }
+
+  function requestAbortSignal(body) {
+    const req = body && body._req;
+    if (!req) return undefined;
+    if (req.signal) return req.signal;
+    if (req._usagiAbortController) return req._usagiAbortController.signal;
+    const controller = new AbortController();
+    req._usagiAbortController = controller;
+    req.once('aborted', function() { controller.abort(); });
+    if (body._res && typeof body._res.once === 'function') {
+      body._res.once('close', function() {
+        if (!body._res.writableEnded) controller.abort();
+      });
+    }
+    return controller.signal;
+  }
+
+  function transcribeLinkWithNativePipeline(platformName, body) {
+    const url = String(body && body.url || '').trim();
+    if (!url) return Promise.resolve({ text: '', error: 'url required', platform: platformName });
+    return getNativeTranscriptionModule().transcribeLinkSource({
+      url: url,
+      // The legacy B站 endpoint previously invoked this same script and then
+      // an obsolete yt-dlp retry.  It now goes directly to native stream ASR.
+      skipPlatformScript: platformName === 'bilibili',
+      signal: requestAbortSignal(body)
+    }).then(function(result) {
+      const text = String(result && result.text || '').trim();
+      return {
+        text: text,
+        error: text ? '' : String(result && result.fallbackReason || '未获取到可转写的字幕或音频流。'),
+        title: String(result && result.title || ''),
+        author: String(result && result.sourceAccountName || ''),
+        platform: String(result && result.platform || platformName),
+        bvid: platformName === 'bilibili' ? (extractBvid(url) || '') : '',
+        source: String(result && result.source || '')
+      };
+    });
+  }
 
   function delay(ms) {
     return new Promise(function(resolve) {
@@ -52,7 +103,7 @@ module.exports = function createToolsRoutes(deps) {
     options = options || {};
     const attempts = Math.max(1, Number(options.attempts) || 3);
     const requestOptions = {
-      model: options.model || process.env.FHL_DEFAULT_MODEL || 'gpt-5.5',
+      model: options.model || process.env.CHAT_MODEL || process.env.FHL_DEFAULT_MODEL || 'gpt-5.6-terra',
       maxTokens: options.maxTokens || 2000,
       temperature: options.temperature === undefined ? 0.7 : options.temperature,
       timeoutMs: options.timeoutMs || 180000,
@@ -120,6 +171,9 @@ module.exports = function createToolsRoutes(deps) {
         .replace(/^[-*•\s]+/, '')
         .replace(/^(?:评论|弹幕|内容|文案)\s*[:：]\s*/, '')
         .trim();
+      const openingQuotes = (line.match(/“/g) || []).length;
+      const closingQuotes = (line.match(/”/g) || []).length;
+      if (openingQuotes !== closingQuotes) line = line.replace(/[“”]/g, '');
       if (line.length < 2) return;
       if (/^(?:以下|好的|当然|这里是|输出|结果)[:：，,\s]/.test(line)) return;
       const key = line.replace(/\s+/g, '');
@@ -494,12 +548,23 @@ module.exports = function createToolsRoutes(deps) {
       const files = (result.files || [])
         .filter(function(file) { return fs.existsSync(file); })
         .map(fileEntryFromAbsolute);
+      if (result.actualResolution) {
+        files.forEach(function(file) {
+          file.width = result.actualResolution.width;
+          file.height = result.actualResolution.height;
+          file.resolution = result.actualResolution.width + '×' + result.actualResolution.height;
+        });
+      }
       return {
         ok: result.ok && files.length > 0,
         platform: 'bilibili',
         tool: result.tool || '',
         files: files,
         attempts: result.attempts || [],
+        qualityFallback: Boolean(result.qualityFallback),
+        requestedHeight: result.requestedHeight || 0,
+        actualResolution: result.actualResolution || null,
+        warning: result.warning || '',
         error: result.ok && files.length ? '' : (result.error || 'B 站视频下载失败')
       };
     }).catch(function(e) {
@@ -1408,15 +1473,14 @@ module.exports = function createToolsRoutes(deps) {
   function buildHotAnalysisFallback(query, results) {
     const picked = (results || []).slice(0, 5).map(function(item, idx) {
       const text = item.summary || item.snippet || item.content || '';
-      return (idx + 1) + '. ' + (item.title || 'source') + '\n' + text.substring(0, 260);
+      return '- ' + text.replace(/\s+/g, ' ').trim().substring(0, 180) + ' [' + (idx + 1) + ']';
     }).join('\n\n');
     return [
-      '【背景搜索摘要】',
-      '关键词：' + query,
-      picked || '未抓取到可用正文，只有搜索结果链接。',
+      '## 可直接写进文案',
+      picked || '- 暂未获得能够直接写进文案的可靠事实。',
       '',
-      '【使用建议】',
-      '优先参考已抓取正文的来源；仅有 snippet 的来源只能作为线索，不能直接当作事实依据。'
+      '## 风险边界',
+      '- 仅有搜索摘要的内容只能作为选题线索，不能写成已经确认的事实。'
     ].join('\n');
   }
 
@@ -1425,10 +1489,10 @@ module.exports = function createToolsRoutes(deps) {
       {
         role: 'system',
         content: [
-          '你是短视频文案工作流的联网背景研究助手。',
+          '你是短视频文案工作流的联网素材编辑。',
           '请使用联网搜索工具查找与任务直接相关的最新事实，优先采用权威来源。',
-          '你的目标不是堆搜索结果，而是给后续短视频文案提供可靠背景。',
-          '只输出中文 Markdown；不要写成成稿文案；不要编造没查到的信息。'
+          '你的工作不是提交研究报告，而是把查到的内容加工成编剧可以直接拿去写的素材便签。',
+          '只输出中文 Markdown；说人话、短句化，不展示搜索过程、取词理由或检索方法；不要编造没查到的信息。'
         ].join('\n')
       },
       {
@@ -1437,19 +1501,21 @@ module.exports = function createToolsRoutes(deps) {
           '搜索主题：' + query,
           sourceText ? '上游素材/结构拆解（用于判断相关性）：\n' + sourceText.substring(0, 3200) : '',
           '输出格式固定为：',
-          '## 检索结论',
-          '- 3-5 条，必须与上游素材直接相关。',
-          '## 关键信息',
-          '- 带日期、人物、品牌、产品、事件节点等可核验事实；信息不足就写“信息不足”。',
-          '## 来源',
-          '- 列出站点名和链接。',
-          '## 给文案的使用建议',
-          '- 说明哪些事实可用、哪些点不要放大或需要谨慎。',
+          '## 可直接写进文案',
+          '- 3-5 条。每条使用“事实：……｜写法：……”格式；事实不超过 55 字，写法说明它适合放在开头、承接还是反转。',
+          '## 反差与切口',
+          '- 1-3 条能形成好奇、反常识或今昔对比的切口；没有可靠切口就写“暂无”。',
+          '## 风险边界',
+          '- 最多 3 条，只写容易混淆、未经证实或不能放大的点。',
+          '## 核验来源',
+          '- 最多 5 条，只列“序号. 站点/标题 + 链接”，供人工核验，不写摘要。',
           '',
           '规则：',
-          '- 如果搜索结果与上游素材偏离，明确写“背景搜索不建议纳入主文案”。',
+          '- 如果搜索结果与上游素材偏离，在“可直接写进文案”中只写“本轮没有可用补充”，不要硬凑。',
+          '- 必须打开并阅读搜索结果页面后再整理；不要把搜索结果标题当作正文。',
           '- 不要使用没有来源支撑的最新事实。',
-          '- 总长度控制在 900 字以内。'
+          '- 不要解释你为什么这样搜索，也不要输出关键词分析。',
+          '- 总长度控制在 650 字以内。'
         ].filter(Boolean).join('\n\n')
       }
     ];
@@ -1468,7 +1534,7 @@ module.exports = function createToolsRoutes(deps) {
   function runNativeHotResearch(query, sourceText) {
     if (!callWebSearchResearch) return Promise.reject(new Error('web_search not configured'));
     return callWebSearchResearch(buildWebResearchMessages(query, sourceText), {
-      model: 'gpt-5.5',
+      model: 'gpt-5.6-terra',
       maxOutputTokens: 1800,
       timeoutMs: 180000
     }).then(function(text) {
@@ -1542,7 +1608,7 @@ module.exports = function createToolsRoutes(deps) {
     const fallback = buildHotAnalysisFallback(query, results);
     if (callOpenAICompatible) {
       callOpenAICompatible(messages, {
-        model: 'gpt-5.5',
+        model: 'gpt-5.6-terra',
         temperature: 0.2,
         maxTokens: 1800
       }).then(function(reply) {
@@ -1785,12 +1851,7 @@ module.exports = function createToolsRoutes(deps) {
   }
 
   function chromeBin() {
-    const candidates = [
-      process.env.CHROME_BIN,
-      'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-      'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe'
-    ].filter(Boolean);
-    return candidates.find(function(file) { return fs.existsSync(file); }) || 'chrome.exe';
+    return requireProductionChrome([process.env.CHROME_BIN]);
   }
 
   function chromeUserDataDir() {
@@ -2209,6 +2270,68 @@ module.exports = function createToolsRoutes(deps) {
     return chabofangResultFromValue(capturePayload.body);
   }
 
+  async function waitForChabofangCapturedResult(session) {
+    const deadline = Date.now() + Number(process.env.DOUYIN_PLAY_COUNT_RESULT_TIMEOUT_MS || 10000);
+    const resultJs = encodeOpenCliBrowserEval(`
+      (() => {
+        const captured = window.__usagiChabofangResponse;
+        if (captured !== null && captured !== undefined && String(captured).trim()) {
+          return { ok: true, body: captured };
+        }
+
+        const text = (document.body && document.body.innerText || '')
+          .replace(/\\u00a0/g, ' ')
+          .replace(/[ \\t]+/g, ' ');
+        const readValueAfter = labels => {
+          for (const label of labels) {
+            const index = text.indexOf(label);
+            if (index < 0) continue;
+            const match = text.slice(index + label.length, index + label.length + 200)
+              .match(/([\\d,.]+\\s*(?:\\u4e07|\\u4ebf|[kK])?)/);
+            if (match && match[1]) return match[1].replace(/\\s+/g, '');
+          }
+          return '';
+        };
+        const comprehensive = readValueAfter(['\\u7efc\\u5408\\u64ad\\u653e\\u91cf', '\\u7efc\\u5408\\u64ad\\u653e']);
+        const natural = readValueAfter(['\\u81ea\\u7136\\u64ad\\u653e\\u91cf', '\\u81ea\\u7136\\u64ad\\u653e']);
+        if (comprehensive || natural) {
+          return {
+            ok: true,
+            body: {
+              code: 0,
+              data: {
+                vv_cnt: comprehensive || natural,
+                play_count: natural || comprehensive
+              }
+            }
+          };
+        }
+
+        const errorMatch = text.match(/(\\u67e5\\u8be2\\u5931\\u8d25[^\\n]*|\\u8bf7\\u7a0d\\u540e\\u91cd\\u8bd5[^\\n]*|\\u8bf7\\u6c42\\u8fc7\\u4e8e\\u9891\\u7e41[^\\n]*|\\d+S\\u540e\\u53ef\\u7528)/);
+        if (errorMatch && errorMatch[1]) {
+          return { ok: false, reason: 'site_failed', error: errorMatch[1] };
+        }
+        return { ok: false, reason: 'pending', error: '\\u67e5\\u8be2\\u7ed3\\u679c\\u8fd8\\u5728\\u52a0\\u8f7d' };
+      })()
+    `);
+
+    let lastResult = null;
+    while (Date.now() < deadline) {
+      const captured = await runPlayCountBrowser(
+        session,
+        ['eval', resultJs],
+        5000,
+        { noFallback: true }
+      ).catch(function() { return null; });
+      lastResult = parseChabofangCapturedResult(captured);
+      if (lastResult.ok || lastResult.reason !== 'pending') return lastResult;
+      await delay(150);
+    }
+    return lastResult && lastResult.reason !== 'pending'
+      ? lastResult
+      : { ok: false, reason: 'site_failed', message: '查询已提交，但没有读取到播放量结果' };
+  }
+
   async function queryChabofangInBrowser(session, videoUrl) {
     const prepareJs = encodeOpenCliBrowserEval(`
       (async () => {
@@ -2316,39 +2439,9 @@ module.exports = function createToolsRoutes(deps) {
       }
     }
 
-    const networkResult = await waitForChabofangNetworkResult(session);
-    if (networkResult) return networkResult;
-
-    const resultJs = encodeOpenCliBrowserEval(`
-      (async () => {
-        const readVisibleResult = () => {
-          const text = (document.body && document.body.innerText || '').replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ');
-          const read = label => {
-            const index = text.indexOf(label);
-            if (index < 0) return '';
-            const match = text.slice(index + label.length, index + label.length + 160).match(/([\d,.]+\s*(?:万|亿|[kK])?)/);
-            return match && match[1] ? match[1].replace(/\s+/g, '') : '';
-          };
-          const comprehensive = read('综合播放量') || read('综合播放');
-          const natural = read('自然播放量') || read('自然播放');
-          if (!comprehensive && !natural) return null;
-          return {
-            code: 0,
-            data: {
-              vv_cnt: comprehensive || natural,
-              play_count: natural || comprehensive
-            }
-          };
-        };
-        const visibleResult = readVisibleResult();
-        if (visibleResult) return { ok: true, body: visibleResult };
-        const pageText = document.body && document.body.innerText || '';
-        const errorMatch = pageText.match(/(查询失败[^\n]*|请稍后重试[^\n]*|请求过于频繁[^\n]*|\d+S后可用)/);
-        return { ok: false, reason: 'site_failed', error: errorMatch && errorMatch[1] || '查询已提交，但没有读取到播放量接口结果' };
-      })()
-    `);
-    const captured = await runPlayCountBrowser(session, ['eval', resultJs], 5000, { noFallback: true }).catch(function() { return null; });
-    const capturedResult = parseChabofangCapturedResult(captured);
+    // The page request is intercepted before clicking. Poll that captured body
+    // first; relying on a separate network-history command can miss fast replies.
+    const capturedResult = await waitForChabofangCapturedResult(session);
     if (capturedResult.ok) return capturedResult;
 
     // Never submit a second request here. The first request may already have
@@ -2371,17 +2464,10 @@ module.exports = function createToolsRoutes(deps) {
 
   async function closeChabofangBrowser(session, openedPageId) {
     const launchedPid = Number(douyinPlayCountState.launchedChromePid || 0);
-    if (launchedPid) {
-      douyinPlayCountState.launchedChromePid = 0;
-      douyinPlayCountState.profileArgs = null;
-      if (process.platform === 'win32') {
-        await runCommand('taskkill.exe', ['/PID', String(launchedPid), '/T', '/F'], { timeout: 5000 }).catch(function() { return null; });
-      } else {
-        try { process.kill(launchedPid, 'SIGTERM'); } catch (e) {}
-      }
-      return;
-    }
     try {
+      // Always close the page through Browser Bridge first. When Chrome is
+      // already running, the PID returned by spawn can be only a short-lived
+      // hand-off process and killing it does not close the newly opened window.
       if (openedPageId) {
         const closed = await runPlayCountBrowser(session, ['tab', 'close', openedPageId], 4000, { noFallback: true }).catch(function() { return null; });
         if (closed && closed.ok) return;
@@ -2396,7 +2482,6 @@ module.exports = function createToolsRoutes(deps) {
         await runPlayCountBrowser(session, ['eval', encodeOpenCliBrowserEval('window.close(); true')], 3000, { noFallback: true }).catch(function() { return null; });
       }
     } finally {
-      const launchedPid = Number(douyinPlayCountState.launchedChromePid || 0);
       douyinPlayCountState.launchedChromePid = 0;
       douyinPlayCountState.profileArgs = null;
       if (launchedPid) {
@@ -2440,6 +2525,14 @@ module.exports = function createToolsRoutes(deps) {
         await runPlayCountBrowser(session, ['wait', 'time', '3'], 8000, { noFallback: true }).catch(function() { return null; });
       }
       await clickChabofangHumanVerification(session, videoUrl);
+      const turnstileToken = await waitChabofangTurnstileToken(session);
+      if (!turnstileToken) {
+        return {
+          ok: false,
+          reason: 'cloudflare',
+          message: '安全验证未完成，浏览器已自动关闭，请重试一次'
+        };
+      }
 
       const payload = await queryChabofangInBrowser(session, videoUrl);
       if (payload.ok === false) return payload;
@@ -2796,13 +2889,13 @@ module.exports = function createToolsRoutes(deps) {
       return;
     }
     const content = [];
-    (images || []).slice(0, 4).forEach(function(image, index) {
-      content.push({ type: 'text', text: '第 ' + (index + 1) + ' 页/图，请提取页面中的所有中文和英文文字。' });
+    (images || []).slice(0, 6).forEach(function(image, index) {
+      content.push({ type: 'text', text: '第 ' + (index + 1) + ' 页，请完整提取页面中的中文和英文文字。' });
       content.push({ type: 'image_url', image_url: { url: 'data:' + (image.mime || 'image/jpeg') + ';base64,' + image.base64 } });
     });
     content.push({
       type: 'text',
-      text: '请做 OCR，不要总结，不要改写。按页面顺序输出纯文本；保留标题、分点、金额、日期、品牌名、达人要求、禁区和交付物信息。'
+      text: '只做 OCR，不总结、不改写。按页面顺序输出纯文本；保留标题、分点、金额、日期、品牌名、达人要求、禁区和交付物信息。无法辨认的字标记为 [无法辨认]，禁止输出乱码。'
     });
     const payload = JSON.stringify({
       model: 'Qwen/Qwen3-VL-30B-A3B-Instruct',
@@ -2969,85 +3062,16 @@ module.exports = function createToolsRoutes(deps) {
     },
 
     '/api/transcribe/douyin': function(body, cb) {
-      const url = body.url || '';
-      if (!url) { cb({ text: 'url required' }); return; }
-      runPython('transcribe_douyin.py', 'transcribe', { url: url }, 300).then(function(result) {
-        logger.debug('/api/transcribe/douyin result', result);
-        if (result.error) {
-          cb({
-            text: '',
-            error: result.error,
-            title: result.title || '',
-            author: result.author || '',
-            platform: result.platform || 'douyin'
-          });
-          return;
-        }
-        cb({
-          text: result.text || '',
-          title: result.title || '',
-          author: result.author || '',
-          platform: result.platform || 'douyin'
-        });
-      }).catch(function(e) {
-        logger.error('/api/transcribe/douyin failed', e);
-        cb({ text: '', error: e.message || String(e), platform: 'douyin' });
+      transcribeLinkWithNativePipeline('douyin', body).then(cb).catch(function(error) {
+        logger.error('/api/transcribe/douyin native pipeline failed', error);
+        cb({ text: '', error: error.message || String(error), platform: 'douyin' });
       });
     },
 
     '/api/transcribe/bilibili': function(body, cb) {
-      const url = body.url || '';
-      if (!url) { cb({ text: 'url required' }); return; }
-      runPython('transcribe_bilibili.py', 'transcribe', { url: url }, 900).then(async function(result) {
-        let finalResult = result || {};
-        if (finalResult.error && !finalResult.text) {
-          logger.info('/api/transcribe/bilibili python fallback failed; trying video download', {
-            bvid: finalResult.bvid || extractBvid(url),
-            source: finalResult.source || '',
-            error: String(finalResult.error || '').slice(0, 240)
-          });
-          try {
-            const downloaded = await transcribeDownloadedBilibiliVideo(url, finalResult.bvid || extractBvid(url), finalResult.error);
-            if (downloaded.text) {
-              finalResult = Object.assign({}, finalResult, {
-                text: downloaded.text,
-                error: '',
-                source: downloaded.source || 'bilibili-download'
-              });
-            } else {
-              finalResult = Object.assign({}, finalResult, {
-                error: downloaded.error || finalResult.error,
-                source: downloaded.source || finalResult.source || 'bilibili-download'
-              });
-            }
-          } catch (fallbackError) {
-            logger.warn('/api/transcribe/bilibili video download fallback failed', fallbackError);
-            finalResult = Object.assign({}, finalResult, {
-              error: (finalResult.error ? finalResult.error + '；' : '') + (fallbackError.message || String(fallbackError))
-            });
-          }
-        }
-        if (finalResult.error && !finalResult.text) {
-          cb({
-            text: finalResult.text || '',
-            error: finalResult.error,
-            title: finalResult.title || '',
-            author: finalResult.author || '',
-            bvid: finalResult.bvid || extractBvid(url) || '',
-            source: finalResult.source || ''
-          });
-          return;
-        }
-        cb({
-          text: finalResult.text || '',
-          title: finalResult.title || '',
-          author: finalResult.author || '',
-          bvid: finalResult.bvid || extractBvid(url) || '',
-          source: finalResult.source || ''
-        });
-      }).catch(function(e) {
-        logger.error('/api/transcribe/bilibili failed', e);
-        cb({ text: '', error: e.message || String(e) });
+      transcribeLinkWithNativePipeline('bilibili', body).then(cb).catch(function(error) {
+        logger.error('/api/transcribe/bilibili native pipeline failed', error);
+        cb({ text: '', error: error.message || String(error), platform: 'bilibili' });
       });
     },
 
@@ -3262,12 +3286,23 @@ module.exports = function createToolsRoutes(deps) {
         const files = (result.files || [])
           .filter(function(file) { return fs.existsSync(file); })
           .map(fileEntryFromAbsolute);
+        if (result.actualResolution) {
+          files.forEach(function(file) {
+            file.width = result.actualResolution.width;
+            file.height = result.actualResolution.height;
+            file.resolution = result.actualResolution.width + '×' + result.actualResolution.height;
+          });
+        }
         cb({
           ok: result.ok && files.length > 0,
           platform: 'bilibili',
           tool: result.tool || '',
           files: files,
           attempts: result.attempts || [],
+          qualityFallback: Boolean(result.qualityFallback),
+          requestedHeight: result.requestedHeight || 0,
+          actualResolution: result.actualResolution || null,
+          warning: result.warning || '',
           error: result.ok && files.length ? '' : (result.error || 'B站视频下载失败')
         });
       }).catch(function(e) {
@@ -3468,12 +3503,12 @@ module.exports = function createToolsRoutes(deps) {
       messages.push({ role: 'user', content: body.prompt || body.message || '' });
       if (callOpenAICompatible) {
         callOpenAICompatible(messages, {
-          model: body.model || 'gpt-5.5',
+          model: body.model || process.env.CHAT_MODEL || 'gpt-5.6-terra',
           temperature: body.temperature === undefined ? 0.7 : body.temperature,
           maxTokens: body.max_tokens || body.maxTokens || 2000,
           timeoutMs: body.timeoutMs || body.timeout_ms || 180000
         }).then(function(reply) {
-          cb({ reply: reply || 'no reply', model: body.model || 'gpt-5.5' });
+          cb({ reply: reply || 'no reply', model: body.model || process.env.CHAT_MODEL || 'gpt-5.6-terra' });
         }).catch(function(err) {
           cb({ reply: 'error: ' + err.message });
         });
@@ -3486,20 +3521,34 @@ module.exports = function createToolsRoutes(deps) {
     },
 
     '/api/ai-fix': function(body, cb) {
-      logger.info('/api/ai-fix', { text_len: (body.text || '').length });
+      const mode = body.mode === 'transcript_correct' ? 'transcript_correct' : 'clean';
+      logger.info('/api/ai-fix', { text_len: (body.text || '').length, mode: mode });
       const text = body.text || '';
       if (!text) { cb({ error: 'text required' }); return; }
-      const messages = [
+      const messages = mode === 'transcript_correct' ? [
+        { role: 'system', content: '你是中文语音转写纠错器。只修正有明确上下文依据的错别字、同音误识别、漏字，以及明显错误的人名、游戏名和专业名词；补齐必要标点并按自然语义断句。必须完整保留原文信息、口语语气、重复、语气词和段落顺序，不得删减、概括、扩写、润色或改写观点。拿不准的词保持原样。严禁添加标题、解释、备注或思考过程，只输出纠错后的完整正文。' },
+        { role: 'user', content: '请纠正下面的语音转写稿，只输出完整正文：\n\n' + text }
+      ] : [
         { role: 'system', content: '【强制规则】1. 删除所有emoji表情符号，用文字替代或直接删除；2. 修正错别字、漏字、错听词；3. 修正语序混乱、搭配不当、成分残缺等病句；4. 按自然语义补齐标点、断句和分段，让正文更适合直接发布；5. 严禁改变原意，严禁扩写观点，严禁添加解释、备注、标题、思考过程。输出格式：仅输出纠错排版后的正文。' },
         { role: 'user', content: '请严格按规则纠错并排版，只输出正文：\n\n' + text }
       ];
-      callMiniMaxMessages(messages, 0.1, 2000, function(err, rawReply) {
-        if (err) { cb({ reply: 'error: ' + err.message }); return; }
+      const requestOptions = {
+        model: process.env.CHAT_MODEL || 'gpt-5.6-terra',
+        temperature: 0.1,
+        maxTokens: mode === 'transcript_correct' ? 8000 : 2000,
+        timeoutMs: 180000
+      };
+      const run = callOpenAICompatible
+        ? callOpenAICompatible(messages, requestOptions)
+        : callMiniMaxChat(messages[0].content, messages[1].content, requestOptions.maxTokens, requestOptions);
+      run.then(function(rawReply) {
         const clean = String(rawReply || '')
           .replace(/<think>[\s\S]*?<\/think>/gi, '')
           .replace(/\n{3,}/g, '\n\n')
           .trim();
-        cb({ reply: clean || rawReply || 'no reply' });
+        cb({ reply: clean || rawReply || 'no reply', model: requestOptions.model });
+      }).catch(function(err) {
+        if (err) { cb({ reply: 'error: ' + err.message }); return; }
       });
     },
 
@@ -3596,7 +3645,7 @@ ${videoUrl ? '视频链接：' + videoUrl : ''}
       const itemLabel = isDanmaku ? '弹幕' : '评论';
       const scenarioDesc = isDanmaku
         ? (scenario ? '重点使用“' + scenario + '”风格，' : '按 B 站弹幕语境生成，')
-        : (scenario ? '重点使用“' + scenario + '”风格，' : '五大风格（逻辑鬼才、本地业内人、抽象乐子人、阴阳怪气高手、暴躁狂热老铁）混合使用，');
+        : (scenario ? '重点使用“' + scenario + '”风格，' : '以自然路人评论为主，少量围绕原稿细节轻接梗，');
       const accountLine = account ? '\n账号倾向：' + account + '（可用该账号的人设语气）' : '';
       const targetCount = count;
       (async function() {
@@ -3614,20 +3663,23 @@ ${videoUrl ? '视频链接：' + videoUrl : ''}
               { label: '正常弹幕', rule: '写自然口语弹幕，长度 8-20 字，别像文案。', tokenPerItem: 34 }
             ]
           : [
-              { label: '短梗', rule: '至少一半写成 5-16 字短评，像路人顺手发的短梗。', tokenPerItem: 30 },
-              { label: '正常短评', rule: '以 12-35 字短评为主，口语、具体、不要长篇分析。', tokenPerItem: 42 },
-              { label: '细节吐槽', rule: '抓视频里的具体点吐槽，长度 20-55 字，别写成小作文。', tokenPerItem: 58 },
-              { label: '无厘头玩梗', rule: '混入几条抽象、玩梗、反差感评论，可以很短，但不要尬解释。', tokenPerItem: 34 },
-              { label: '认真共鸣', rule: '少量认真共鸣型评论，控制在 25-60 字，不要全都很长。', tokenPerItem: 62 }
+              { label: '短句反应', rule: '写 4-12 字的即时反应，允许半句话和口语停顿；不要全部用“哈哈、蹲、期待”起头。', tokenPerItem: 28 },
+              { label: '锚点接梗', rule: '抓原稿里的具体人物、动作、设定、口头禅或反差来轻接梗，写 12-30 字；不能脱离内容硬玩梗。', tokenPerItem: 46 },
+              { label: '自然短评', rule: '写 12-30 字的自然短评，要像不同路人随手评论，语气和句式彼此不同。', tokenPerItem: 40 },
+              { label: '细节调侃', rule: '围绕原稿的具体锚点做一本正经的荒诞推演、两句对话或半句留白，写 18-45 字；不能编造事实。', tokenPerItem: 54 },
+              { label: '稍长共鸣', rule: '写 35-75 字、有具体观点或个人感受的评论，像真人认真聊两句，不写总结报告。', tokenPerItem: 70 }
             ];
         const parallelLimit = Math.min(4, Math.max(1, Number(process.env.COMMENT_GENERATE_CONCURRENCY || 3)));
-        const maxWaves = 4;
+        const maxWaves = 6;
         let lastError = '';
 
         function plannedBatchCount(remaining) {
-          const targetBatchSize = isDanmaku ? 18 : 24;
+          const targetBatchSize = isDanmaku ? 18 : 16;
           const maxBatchCount = isDanmaku ? 14 : 10;
-          return Math.max(1, Math.min(maxBatchCount, Math.ceil(remaining / targetBatchSize)));
+          const normalBatchCount = Math.ceil(remaining / targetBatchSize);
+          // 少量评论也至少混两种真人语气，避免 10 条全挤成同一种短句反应。
+          const minCommentBatches = !isDanmaku && remaining >= 10 ? 2 : 1;
+          return Math.max(minCommentBatches, Math.min(maxBatchCount, normalBatchCount));
         }
 
         async function runWave(waveIndex) {
@@ -3653,29 +3705,36 @@ ${videoUrl ? '视频链接：' + videoUrl : ''}
           }
 
           async function runSpec(spec) {
+            const focusCount = Math.min(5, Math.max(1, script.length));
+            const focusSize = Math.ceil(script.length / focusCount);
+            const focusIndex = (waveIndex + spec.slot - 1) % focusCount;
+            const sourceFocus = script.slice(focusIndex * focusSize, (focusIndex + 1) * focusSize);
             let userPrompt = [
               '根据下面内容生成 ' + spec.requestCount + ' 条' + itemLabel + '：',
-              script.slice(0, 900),
+              '完整原稿：\n' + script,
+              '本批优先取材片段：\n' + sourceFocus,
               accountLine || '',
               scenarioDesc + '本批风格重点：' + spec.angle + '。',
               '本批评论形态：' + spec.profile.label + '。' + spec.profile.rule,
-              isDanmaku ? '长度配比：短弹幕优先，允许少量 2-5 字反应。' : '长度配比：约 45% 短评/短梗，40% 正常短评，15% 稍长细节评论；不要全写成长段。',
+              isDanmaku ? '长度配比：短弹幕优先，允许少量 2-5 字反应。' : '严格按本批指定形态写；整组会由短梗、正常短评、细节吐槽、玩梗和稍长共鸣共同组成。',
               styleRule,
-              '硬性要求：只输出' + itemLabel + '本身；每行一条；不要编号；不要标题；不要解释；不要重复；不要写“第几个角度”；不要写“继续讨论的空间”。'
+              isDanmaku ? '' : '抖音原生接梗规则（优先级高）：先从原稿找一个可验证的“评论锚点”（具体人物、动作、反差、一句话、物件或互动），接梗必须回到这个锚点。只有锚点清晰时，最多 30% 的评论可以轻接梗；其余保持自然反应、细节吐槽或疑问，绝不硬塞流行词。可用一本正经的荒诞推演、好消息/坏消息、两句对话、高情商/低情商或半句留白，但每条最多用一种方式。像“绷不住、汗流浃背、含金量、一眼、下个素材来了”这类通用词，整批最多各出现一次，且不能脱离原稿；系统文、千年后、卡池、国运等强设定只在原稿本身支持时最多用一条。表情最多一个并放句尾；不写攻击、造谣、性暗示、仇恨或鼓动性内容。',
+              '内容质量：评论必须对应原稿里的具体信息；原稿可能来自语音转写，拿不准的人名、队伍名或错别字不要直接引用；不要编造剧情、数值和游戏机制；输出前逐条检查，不能有缺字、错字、残句或不成对的引号。',
+              '硬性要求：只输出' + itemLabel + '本身；每行一条；不要编号；不要标题；不要解释；不要重复；不要靠“先蹲、码住、等后续、期待、别翻车”等万能话术凑数，同一万能话术最多出现 2 次；不要只改句尾制造假差异。'
             ].filter(Boolean).join('\n');
 
             if (comments.length) {
-              userPrompt += '\n\n已生成内容（不要重复）：\n' + comments.slice(-30).join('\n');
+              userPrompt += '\n\n已生成内容（不要重复，也不要改几个字后重写）：\n' + comments.slice(-100).join('\n');
             }
 
             return callTextModelWithRetry(promptIntro, userPrompt, {
-              model: process.env.COMMENT_MODEL || process.env.FHL_DEFAULT_MODEL || 'gpt-5.5',
+              model: process.env.COMMENT_MODEL || process.env.CHAT_MODEL || process.env.FHL_DEFAULT_MODEL || 'gpt-5.6-terra',
               apiKey: process.env.COMMENT_API_KEY,
               baseUrl: process.env.COMMENT_BASE_URL,
               maxTokens: Math.min(2500, Math.max(700, spec.requestCount * spec.profile.tokenPerItem)),
               temperature: spec.profile.label.includes('梗') || spec.profile.label.includes('无厘头') ? 0.9 : (isDanmaku ? 0.84 : 0.78),
-              timeoutMs: 35000,
-              attempts: 1
+              timeoutMs: 60000,
+              attempts: 2
             });
           }
 
@@ -3698,10 +3757,10 @@ ${videoUrl ? '视频链接：' + videoUrl : ''}
           }));
 
           let added = 0;
-          results.forEach(function(result, index) {
+          const parsedBatches = results.map(function(result, index) {
             if (result.status !== 'fulfilled') {
               lastError = String(result.reason && result.reason.message || result.reason || '').slice(0, 180);
-              return;
+              return [];
             }
             const parsedLines = parseGeneratedCommentLines(result.value, specs[index].requestCount * 2);
             if (!parsedLines.length) {
@@ -3716,7 +3775,15 @@ ${videoUrl ? '视频链接：' + videoUrl : ''}
                 replyPreview: String(result.value || '').slice(0, 500)
               });
             }
-            parsedLines.forEach(function(line) {
+            return parsedLines;
+          });
+          const longestBatch = parsedBatches.reduce(function(max, batch) {
+            return Math.max(max, batch.length);
+          }, 0);
+          for (let row = 0; row < longestBatch; row += 1) {
+            parsedBatches.forEach(function(batch) {
+              const line = batch[row];
+              if (!line) return;
               const key = line.replace(/\s+/g, '');
               if (!seen.has(key)) {
                 seen.add(key);
@@ -3724,7 +3791,7 @@ ${videoUrl ? '视频链接：' + videoUrl : ''}
                 added += 1;
               }
             });
-          });
+          }
 
           if (!added && !lastError) {
             lastError = '模型返回内容无法解析';
@@ -3740,16 +3807,12 @@ ${videoUrl ? '视频链接：' + videoUrl : ''}
           }
         }
 
-        if (comments.length < targetCount) {
-          buildLocalCommentFallback(script, targetCount - comments.length, isDanmaku, seen).forEach(function(line) {
-            comments.push(line);
-          });
-        }
-
         cb({
           comments: comments.slice(0, targetCount),
           fallback: Boolean(lastError),
-          warning: lastError ? ('部分批次失败，已用本地短评模板补齐；' + lastError) : ''
+          warning: comments.length < targetCount
+            ? ('模型本次只生成了 ' + comments.length + '/' + targetCount + ' 条有效内容，已停止用固定模板凑数，请直接再生成一次。' + (lastError ? ' ' + lastError : ''))
+            : (lastError ? ('部分批次重试后已补齐；' + lastError) : '')
         });
       })().catch(function(e) {
         cb({
@@ -3758,8 +3821,8 @@ ${videoUrl ? '视频链接：' + videoUrl : ''}
           fallback: false,
           debugPreviews: body.debug ? (e && e.debugPreviews || []) : undefined,
           debugConfig: body.debug ? {
-            model: process.env.COMMENT_MODEL || process.env.FHL_DEFAULT_MODEL || 'gpt-5.5',
-            baseUrl: process.env.COMMENT_BASE_URL || process.env.FHL_BASE_URL || '',
+            model: process.env.COMMENT_MODEL || process.env.CHAT_MODEL || process.env.FHL_DEFAULT_MODEL || 'gpt-5.6-terra',
+            baseUrl: process.env.COMMENT_BASE_URL || process.env.CHAT_BASE_URL || '',
             hasCommentKey: Boolean(process.env.COMMENT_API_KEY)
           } : undefined
         });

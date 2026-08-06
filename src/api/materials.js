@@ -1,6 +1,8 @@
 import { getAuthToken, request } from './client'
+import { erpDirectEnabled, erpFolders, erpList, erpSigned, erpUpload } from './erpMaterialDirect'
 
 export function listMaterials(filters = {}) {
+  if (erpDirectEnabled) return erpList(filters)
   return request('/api/materials/list', {
     method: 'POST',
     body: filters
@@ -8,6 +10,7 @@ export function listMaterials(filters = {}) {
 }
 
 export function getMaterialStats(type = 'video') {
+  if (erpDirectEnabled) return erpList({ type, pageSize: 100 }).then(data => ({ categories: data.categories, total: data.total }))
   return request('/api/materials/stats', {
     method: 'POST',
     body: { type }
@@ -15,6 +18,7 @@ export function getMaterialStats(type = 'video') {
 }
 
 export function getMaterialStorage() {
+  if (erpDirectEnabled) return Promise.resolve({ used: 0, total: 0, ratio: 0, remote_storage: true })
   return request('/api/materials/storage', {
     method: 'POST',
     body: {}
@@ -22,6 +26,7 @@ export function getMaterialStorage() {
 }
 
 export function uploadMaterial(payload) {
+  if (erpDirectEnabled) return Promise.reject(new Error('请使用文件上传入口'))
   return request('/api/materials/upload', {
     method: 'POST',
     body: payload
@@ -29,6 +34,7 @@ export function uploadMaterial(payload) {
 }
 
 export function uploadMaterialFile(payload = {}, onProgress) {
+  if (erpDirectEnabled) return erpUpload(payload.file, payload, onProgress)
   return new Promise((resolve, reject) => {
     const form = new FormData()
     Object.keys(payload || {}).forEach(key => {
@@ -63,6 +69,7 @@ export function uploadMaterialFile(payload = {}, onProgress) {
 }
 
 export function updateMaterial(payload) {
+  if (erpDirectEnabled) return Promise.reject(new Error('ERP 素材编辑接口尚未开放'))
   return request('/api/materials/update', {
     method: 'POST',
     body: payload
@@ -70,6 +77,7 @@ export function updateMaterial(payload) {
 }
 
 export function aiTagMaterial(id) {
+  if (erpDirectEnabled) return Promise.reject(new Error('ERP 上传图片后会自动创建 AI 打标任务'))
   return request('/api/materials/ai-tag', {
     method: 'POST',
     body: { id }
@@ -77,6 +85,7 @@ export function aiTagMaterial(id) {
 }
 
 export function deleteMaterial(id) {
+  if (erpDirectEnabled) return Promise.reject(new Error('ERP 素材删除接口尚未开放'))
   return request('/api/materials/delete', {
     method: 'POST',
     body: { id }
@@ -91,13 +100,20 @@ export function restoreMaterials(ids = []) {
 }
 
 export function recordMaterialDownload(id) {
+  if (erpDirectEnabled) return erpSigned(id, 'download').then(download_url => ({ download_url }))
   return request('/api/materials/download/' + encodeURIComponent(id), {
     method: 'POST',
     body: {}
   })
 }
 
+export function getMaterialPreview(id) {
+  if (erpDirectEnabled) return erpSigned(id, 'preview').then(preview_url => ({ preview_url }))
+  return Promise.resolve({ preview_url: '' })
+}
+
 export function listFolders(type = 'video') {
+  if (erpDirectEnabled) return erpFolders()
   return request('/api/materials/folders', {
     method: 'POST',
     body: { type }

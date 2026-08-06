@@ -19,13 +19,13 @@ module.exports = function createLlmRuntime(options) {
   var logger = options.logger || createLogger('llm');
   var sfKey = options.sfKey || '';
   var minimaxApiKey = options.minimaxApiKey || loadMiniMaxApiKey(options.root);
-  var openaiApiKey = process.env.FHL_API_KEY || process.env.OPENAI_API_KEY || '';
-  var openaiBaseUrl = process.env.FHL_BASE_URL || process.env.OPENAI_BASE_URL || 'https://www.fhl.mom/v1';
-  var defaultChatModel = process.env.FHL_DEFAULT_MODEL || process.env.OPENAI_STYLE_MODEL || 'gpt-5.5';
-  var fallbackOpenaiApiKey = process.env.FHL_FALLBACK_API_KEY || process.env.OPENAI_FALLBACK_API_KEY || '';
-  var fallbackOpenaiBaseUrl = process.env.FHL_FALLBACK_BASE_URL || process.env.OPENAI_FALLBACK_BASE_URL || '';
-  var fallbackChatModel = process.env.FHL_FALLBACK_MODEL || process.env.OPENAI_FALLBACK_MODEL || '';
-  var proxyUrl = process.env.FHL_PROXY_URL || process.env.MODEL_PROXY_URL || '';
+  var openaiApiKey = process.env.CHAT_API_KEY || process.env.FHL_API_KEY || process.env.OPENAI_API_KEY || '';
+  var openaiBaseUrl = process.env.CHAT_BASE_URL || process.env.FHL_BASE_URL || process.env.OPENAI_BASE_URL || 'https://www.fhl.mom/v1';
+  var defaultChatModel = process.env.CHAT_MODEL || process.env.FHL_DEFAULT_MODEL || process.env.OPENAI_STYLE_MODEL || 'gpt-5.5';
+  var fallbackOpenaiApiKey = process.env.FHL_API_KEY || process.env.FHL_FALLBACK_API_KEY || process.env.OPENAI_FALLBACK_API_KEY || '';
+  var fallbackOpenaiBaseUrl = process.env.FHL_BASE_URL || process.env.FHL_FALLBACK_BASE_URL || process.env.OPENAI_FALLBACK_BASE_URL || '';
+  var fallbackChatModel = process.env.FHL_DEFAULT_MODEL || process.env.FHL_FALLBACK_MODEL || process.env.OPENAI_FALLBACK_MODEL || '';
+  var proxyUrl = process.env.CHAT_PROXY_URL || process.env.FHL_PROXY_URL || process.env.MODEL_PROXY_URL || '';
   var proxyAgentPromise = null;
 
   function normalizeBaseUrl(value) {
@@ -166,6 +166,8 @@ module.exports = function createLlmRuntime(options) {
                   finish: json.choices && json.choices[0] && json.choices[0].finish_reason,
                   messagePreview: JSON.stringify(message).slice(0, 800)
                 });
+                reject(new Error('model returned empty content'));
+                return;
               }
               resolve(content);
             } catch(e) {

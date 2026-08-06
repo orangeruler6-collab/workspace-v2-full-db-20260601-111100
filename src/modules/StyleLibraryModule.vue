@@ -80,10 +80,15 @@
               <h2>账号</h2>
               <p class="pane-subtitle">{{ filteredAccounts.length }} / {{ accounts.length }} · {{ totalTranscriptCount }} 转写</p>
             </div>
-            <button class="btn icon-btn icon-only" :class="{ primary: accountManageMode }" type="button" :aria-label="accountManageMode ? '退出账号选择' : '批量选择账号'" :title="accountManageMode ? '退出选择' : '批量选择'" @click="toggleAccountManage">
-              <X v-if="accountManageMode" :size="15" aria-hidden="true" />
-              <CheckCircle2 v-else :size="15" aria-hidden="true" />
-            </button>
+            <div class="account-manage-actions">
+              <button class="btn icon-btn icon-only danger" type="button" aria-label="删除当前达人" title="删除当前达人" :disabled="!selectedAccount || deleting || batchTranscribing" @click="deleteCurrentAccount">
+                <Trash2 :size="15" aria-hidden="true" />
+              </button>
+              <button class="btn icon-btn icon-only" :class="{ primary: accountManageMode }" type="button" :aria-label="accountManageMode ? '退出账号选择' : '批量选择账号'" :title="accountManageMode ? '退出选择' : '批量选择'" @click="toggleAccountManage">
+                <X v-if="accountManageMode" :size="15" aria-hidden="true" />
+                <CheckCircle2 v-else :size="15" aria-hidden="true" />
+              </button>
+            </div>
           </div>
           <div v-if="accountManageMode" class="selection-toolbar" role="toolbar" aria-label="账号批量操作">
             <div class="selection-copy"><strong>已选 {{ selectedAccountIds.length }} 个</strong><span>删除本地资料</span></div>
@@ -129,6 +134,10 @@
               <p class="pane-subtitle">{{ selectedAccount ? `${videos.length} 条 · 转写 ${completedCount}/${videos.length}${pendingCount ? ` · 待处理 ${pendingCount}` : ''}` : '选择账号后查看视频' }}</p>
             </div>
             <div class="video-header-tools">
+              <button class="btn library-transcribe-all" type="button" :title="batchTranscribing ? batchStatusText : '转写当前账号全部未转写视频'" :disabled="!selectedAccount || !pendingCount || batchTranscribing || transcribing" @click="transcribeAllVideos">
+                <RefreshCw :size="15" aria-hidden="true" />
+                {{ batchTranscribing ? `后台转写 ${batchProgress}%` : '一键全部转写' }}
+              </button>
               <button class="btn icon-btn icon-only" :class="{ primary: videoManageMode }" type="button" :aria-label="videoManageMode ? '退出视频选择' : '批量选择视频'" :title="videoManageMode ? '退出选择' : '批量选择'" :disabled="!selectedAccount" @click="toggleVideoManage">
                 <X v-if="videoManageMode" :size="15" aria-hidden="true" />
                 <CheckCircle2 v-else :size="15" aria-hidden="true" />
@@ -209,9 +218,9 @@
                   <RefreshCw :size="16" aria-hidden="true" />
                   {{ transcribing ? '转写中…' : selectedVideoHasTranscript ? '重新转写' : '单视频转写' }}
                 </button>
-                <button class="btn detail-action-secondary" type="button" :disabled="!selectedVideoHasTranscript" @click="transcriptOpen = true">
+                <button class="btn detail-action-secondary" type="button" :disabled="!selectedVideoHasTranscript || transcriptLoading" @click="openTranscript">
                   <FileText :size="16" aria-hidden="true" />
-                  查看原稿
+                  {{ transcriptLoading ? '读取中…' : '查看原稿' }}
                 </button>
                 <a v-if="selectedVideoOpenUrl" class="btn detail-action-secondary detail-action-link" :href="selectedVideoOpenUrl" target="_blank" rel="noreferrer">
                   <ExternalLink :size="16" aria-hidden="true" />
@@ -220,6 +229,10 @@
                 <button v-else class="btn detail-action-secondary detail-action-link" type="button" disabled>
                   <ExternalLink :size="16" aria-hidden="true" />
                   原链接
+                </button>
+                <button class="btn danger detail-action-secondary" type="button" :disabled="!selectedVideo || deleting || transcribing || batchTranscribing" @click="deleteCurrentVideo">
+                  <Trash2 :size="16" aria-hidden="true" />
+                  {{ deleting ? '删除中…' : '删除此视频' }}
                 </button>
               </div>
             </section>
@@ -295,6 +308,7 @@ import {
   Search,
   Settings2,
   Sparkles,
+  Trash2,
   X
 } from 'lucide-vue-next'
 import {
@@ -304,9 +318,12 @@ import {
   downloadAccountTranscripts,
   generateAccountStyle,
   loadAccountDetail,
+  loadAccountVideoTranscript,
   loadStyleLibrary,
   loadStyleWorkbenchHealth,
+  loadStyleWorkbenchJob,
   saveAccountStyle,
+  startTranscribeAllAccountVideos,
   transcribeAccountVideo
 } from '../api/styleWorkbench'
 
@@ -315,6 +332,9 @@ const collecting = ref(false)
 const deleting = ref(false)
 const exporting = ref(false)
 const transcribing = ref(false)
+const batchTranscribing = ref(false)
+const batchProgress = ref(0)
+const batchStatusText = ref('准备中')
 const generatingStyle = ref(false)
 const savingStyle = ref(false)
 const healthLoading = ref(false)
@@ -322,6 +342,10 @@ const error = ref('')
 const library = ref(null)
 const selectedAccount = ref(null)
 const selectedVideoId = ref('')
+const loadedTranscript = ref('')
+const transcriptLoading = ref(false)
+const transcriptLoadError = ref('')
+let transcriptRequestVersion = 0
 const accountDetail = ref(null)
 const styleDraft = ref('')
 const accountSearch = ref('')
@@ -388,12 +412,14 @@ const sortedVideos = computed(() => {
   return items.sort((a, b) => videoMetric(b, sortMode.value) - videoMetric(a, sortMode.value))
 })
 const selectedVideoHasTranscript = computed(() => transcriptStatus(selectedVideo.value) === 'completed')
-const selectedTranscript = computed(() => selectedVideo.value?.transcript || selectedVideo.value?.transcriptText || selectedVideo.value?.content || '')
+const selectedTranscript = computed(() => loadedTranscript.value || selectedVideo.value?.transcript || selectedVideo.value?.transcriptText || selectedVideo.value?.content || '')
 const transcriptPreview = computed(() => {
   if (transcribing.value) return '正在转写视频。'
   if (!selectedVideo.value) return '未选择视频。'
+  if (transcriptLoading.value) return '正在读取原稿…'
   if (selectedTranscript.value) return previewText(selectedTranscript.value)
-  if (selectedVideoHasTranscript.value) return '已有转写稿，可打开查看或重新转写覆盖。'
+  if (transcriptLoadError.value) return transcriptLoadError.value
+  if (selectedVideoHasTranscript.value) return '原稿暂未读取到，点击“查看原稿”重试。'
   return '当前视频还没有转写稿。'
 })
 const stylePreview = computed(() => previewText(styleDraft.value) || (selectedAccount.value ? '风格卡待读取。' : '未选择账号。'))
@@ -412,6 +438,12 @@ watch(videos, (items) => {
   }
   if (!items.some((item) => item.id === selectedVideoId.value)) selectedVideoId.value = items[0].id
 })
+
+watch(
+  () => [selectedAccount.value?.id || '', selectedVideo.value?.id || ''],
+  () => loadSelectedTranscript(),
+  { immediate: true }
+)
 
 onMounted(loadAll)
 
@@ -435,6 +467,9 @@ async function loadAll() {
 }
 
 async function selectAccount(account) {
+  transcriptRequestVersion += 1
+  loadedTranscript.value = ''
+  transcriptLoadError.value = ''
   selectedAccount.value = account
   accountDetail.value = null
   selectedVideoId.value = ''
@@ -445,6 +480,46 @@ async function selectAccount(account) {
   } catch (err) {
     error.value = err.message || '账号详情读取失败'
   }
+}
+
+async function loadSelectedTranscript(force = false) {
+  const account = selectedAccount.value
+  const video = selectedVideo.value
+  const version = ++transcriptRequestVersion
+  loadedTranscript.value = video?.transcript || video?.transcriptText || video?.content || ''
+  transcriptLoadError.value = ''
+  if (!account || !video || !selectedVideoHasTranscript.value) {
+    transcriptLoading.value = false
+    return loadedTranscript.value
+  }
+  if (loadedTranscript.value && !force) return loadedTranscript.value
+  transcriptLoading.value = true
+  try {
+    const result = await loadAccountVideoTranscript({
+      platform: account.platform,
+      accountId: account.id,
+      videoId: video.id
+    })
+    if (version !== transcriptRequestVersion) return ''
+    loadedTranscript.value = String(result.transcript || '').trim()
+    if (!loadedTranscript.value) transcriptLoadError.value = '这条视频标记为已转写，但原稿文件为空。'
+    return loadedTranscript.value
+  } catch (err) {
+    if (version !== transcriptRequestVersion) return ''
+    transcriptLoadError.value = err.message || '原稿读取失败，点击“查看原稿”重试。'
+    return ''
+  } finally {
+    if (version === transcriptRequestVersion) transcriptLoading.value = false
+  }
+}
+
+async function openTranscript() {
+  const text = selectedTranscript.value || await loadSelectedTranscript(true)
+  if (!text) {
+    error.value = transcriptLoadError.value || '没有读取到该视频的原稿'
+    return
+  }
+  transcriptOpen.value = true
 }
 
 function toggleAccountManage() {
@@ -475,11 +550,31 @@ async function deleteSelectedAccounts() {
   deleting.value = true
   error.value = ''
   try {
-    await deleteStyleAccounts(selectedAccountIds.value)
+    const result = await deleteStyleAccounts(selectedAccountIds.value)
+    if (!result.deleted?.length) throw new Error('没有删除任何达人账号，请刷新后重试')
     toggleAccountManage()
     await loadAll()
   } catch (err) {
     error.value = err.message || '账号删除失败'
+  } finally {
+    deleting.value = false
+  }
+}
+
+async function deleteCurrentAccount() {
+  if (!selectedAccount.value) return
+  const account = selectedAccount.value
+  if (!window.confirm(`确认删除达人「${account.name}」吗？该账号的视频、转写稿和风格卡都会一起删除。`)) return
+  deleting.value = true
+  error.value = ''
+  try {
+    const result = await deleteStyleAccounts([account.id])
+    if (!result.deleted?.includes(account.id)) throw new Error('达人账号没有删除成功，请刷新后重试')
+    selectedAccount.value = null
+    accountDetail.value = null
+    await loadAll()
+  } catch (err) {
+    error.value = err.message || '达人账号删除失败'
   } finally {
     deleting.value = false
   }
@@ -498,6 +593,27 @@ async function deleteSelectedVideos() {
     })
     toggleVideoManage()
     await selectAccount(selectedAccount.value)
+  } catch (err) {
+    error.value = err.message || '视频删除失败'
+  } finally {
+    deleting.value = false
+  }
+}
+
+async function deleteCurrentVideo() {
+  if (!selectedAccount.value || !selectedVideo.value) return
+  const video = selectedVideo.value
+  if (!window.confirm(`确认删除「${video.title || '当前视频'}」吗？视频记录、转写稿和风格分析都会一起移除。`)) return
+  deleting.value = true
+  error.value = ''
+  try {
+    const account = selectedAccount.value
+    await deleteStyleVideos({
+      platform: account.platform,
+      accountId: account.id,
+      videoIds: [video.id]
+    })
+    await selectAccount(account)
   } catch (err) {
     error.value = err.message || '视频删除失败'
   } finally {
@@ -553,6 +669,49 @@ async function transcribeSelectedVideo() {
     error.value = err.message || '视频转写失败'
   } finally {
     transcribing.value = false
+  }
+}
+
+async function transcribeAllVideos() {
+  if (!selectedAccount.value || !pendingCount.value) return
+  batchTranscribing.value = true
+  batchProgress.value = 0
+  batchStatusText.value = '创建任务'
+  error.value = ''
+  try {
+    const account = selectedAccount.value
+    const started = await startTranscribeAllAccountVideos({
+      platform: account.platform,
+      accountId: account.id,
+      accountName: account.name
+    })
+    const createdJob = started.job || started
+    if (!createdJob.id) throw new Error('后台没有返回转写任务编号')
+    const result = await waitForBatchTranscriptionJob(createdJob.id)
+    await selectAccount(account)
+    if (result.failed) {
+      error.value = `全部转写完成：成功 ${result.completed} 条，跳过 ${result.skipped} 条，失败 ${result.failed} 条。`
+    }
+  } catch (err) {
+    error.value = err.message || '全部转写失败'
+  } finally {
+    batchTranscribing.value = false
+    batchProgress.value = 0
+    batchStatusText.value = '准备中'
+  }
+}
+
+async function waitForBatchTranscriptionJob(jobId) {
+  while (true) {
+    const response = await loadStyleWorkbenchJob(jobId)
+    const job = response.job || response
+    batchProgress.value = Math.max(0, Math.min(100, Number(job.progress || 0)))
+    batchStatusText.value = job.message || '后台转写中'
+    if (job.status === 'completed') return job.result || {}
+    if (['failed', 'cancelled', 'interrupted'].includes(job.status)) {
+      throw new Error(job.error || job.message || '全部转写任务失败')
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 1800))
   }
 }
 

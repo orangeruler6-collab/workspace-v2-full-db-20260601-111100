@@ -267,7 +267,7 @@
           <div class="placeholder-inner">
             <span class="placeholder-icon">🎨</span>
             <span class="placeholder-text">每条提示词会生成一张卡片</span>
-            <span class="placeholder-hint">输入提示词后点击生成，可连续添加多条并发生成。</span>
+            <span class="placeholder-hint">输入提示词后点击生成；单用户同时生成 2 张，其余自动排队。</span>
           </div>
         </div>
         <div v-else-if="model !== 'gpt-image2' && !results.length && !loading" class="result-placeholder">
@@ -440,7 +440,7 @@ const i2iDragActive = ref(false)
 const draggingResultUrl = ref('')
 const imageFileCache = new Map()
 const gptJobControllers = new Map()
-const GPT_MAX_CONCURRENT = 1
+const GPT_MAX_CONCURRENT = 2
 const GPT_TASK_POLL_MS = 2500
 let gptQueueRunning = false
 let activeGptWorkers = 0
@@ -727,15 +727,19 @@ function addPromptJobs(amount = 1, base64List = []) {
 }
 
 function pendingPromptJobs() {
-  return promptJobs.value.filter(job => job.status === 'queued')
+  // queued 有两种含义：尚未提交到后端、已提交且正在等后端调度。
+  // 只有没有 taskId 的前一种才能创建任务，否则同一个申请会被反复提交。
+  return promptJobs.value.filter(job => job.status === 'queued' && !job.taskId)
 }
 
-function hasSubmittedActiveGptJob() {
-  return promptJobs.value.some(job => job.taskId && (job.status === 'queued' || job.status === 'running'))
+function submittedOrSubmittingGptJobCount() {
+  return promptJobs.value.filter(job => (
+    job.status === 'running' || (job.taskId && job.status === 'queued')
+  )).length
 }
 
 function claimPromptJob() {
-  if (hasSubmittedActiveGptJob()) return null
+  if (submittedOrSubmittingGptJobCount() >= GPT_MAX_CONCURRENT) return null
   const job = pendingPromptJobs()[0]
   if (job) job.status = 'running'
   return job
@@ -814,7 +818,7 @@ async function pollGptTasks() {
   } finally {
     syncGptLoading()
     const hasActive = promptJobs.value.some(job => job.taskId && (job.status === 'queued' || job.status === 'running'))
-    if (!hasActive && pendingPromptJobs().length) {
+    if (pendingPromptJobs().length && submittedOrSubmittingGptJobCount() < GPT_MAX_CONCURRENT) {
       runGptQueue()
     } else if (!hasActive) {
       stopGptTaskPolling()
@@ -839,9 +843,9 @@ async function restoreGptTasks() {
   try {
     const data = await listGptImageTasks(20)
     const tasks = data.list || []
-    const nowSec = Math.floor(Date.now() / 1000)
     const visible = tasks
-      .filter(task => !isTerminalGptStatus(task.status) || nowSec - Number(task.created_at || 0) < 30 * 60)
+      // 已完成结果属于“历史”，生图工作区只恢复仍在排队/运行的申请。
+      .filter(task => !isTerminalGptStatus(task.status))
       .slice(0, 12)
     visible.forEach(task => applyGptTaskToJob(task))
     if (visible.length) {
@@ -934,6 +938,7 @@ async function runGptPromptJob(job) {
   const base64List = Array.isArray(job.base64List) ? job.base64List : []
   try {
     const data = await createGptImageTask({
+      client_request_id: job.id,
       prompt: job.rawPrompt || job.prompt,
       ...(base64List.length ? { image_base64_list: base64List } : {}),
       ratio: ratio.value,

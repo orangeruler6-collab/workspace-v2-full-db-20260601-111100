@@ -1,4 +1,5 @@
 const fs = require('fs');
+const crypto = require('crypto');
 const https = require('https');
 const os = require('os');
 const path = require('path');
@@ -39,11 +40,18 @@ module.exports = function createImagegenRoutes(deps) {
   const gptImageOutageMs = Math.max(0, Number(process.env.GPT_IMAGE2_PROVIDER_OUTAGE_MS || 10 * 60 * 1000));
   const gptImageProviderOutage = { primary: { until: 0, error: '' } };
   const imagegenPublicBaseUrl = String(process.env.USAGI_IMAGEGEN_PUBLIC_BASE_URL || process.env.USAGI_PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const imagegenGlobalConcurrency = Math.max(1, parseInt(process.env.GPT_IMAGE2_GLOBAL_CONCURRENCY, 10) || 4);
+  const imagegenUserConcurrency = Math.min(
+    imagegenGlobalConcurrency,
+    Math.max(1, parseInt(process.env.GPT_IMAGE2_USER_CONCURRENCY, 10) || 2)
+  );
 
   // DB instance closure
   let dbInstance = null;
   let dbRecovered = false;
-  let imagegenTaskRunnerActive = false;
+  let activeImagegenTaskCount = 0;
+  let imagegenTaskDispatching = false;
+  const activeImagegenTasksByUser = new Map();
 
   function getDb() {
     if (dbInstance) return dbInstance;
@@ -100,14 +108,12 @@ module.exports = function createImagegenRoutes(deps) {
         logger.warn('reset running imagegen tasks failed', updateErr.message);
         return;
       }
-      db.all(`SELECT id FROM imagegen_tasks WHERE status='queued' ORDER BY created_at ASC LIMIT 3`, [], function(err, rows) {
-      if (err) {
-        logger.warn('recover imagegen tasks failed', err.message);
-        return;
-      }
-      (rows || []).forEach(function(row, index) {
-        setTimeout(kickImagegenTaskQueue, 1000 + index * 1000);
-      });
+      db.get(`SELECT id FROM imagegen_tasks WHERE status='queued' ORDER BY created_at ASC LIMIT 1`, [], function(err, row) {
+        if (err) {
+          logger.warn('recover imagegen tasks failed', err.message);
+          return;
+        }
+        if (row) setTimeout(kickImagegenTaskQueue, 1000);
       });
     });
   }
@@ -374,22 +380,69 @@ module.exports = function createImagegenRoutes(deps) {
     });
   }
 
+  function imagegenTaskUserKey(task) {
+    const userId = Number(task && task.user_id) || 0;
+    if (userId > 0) return `id:${userId}`;
+    return `name:${String(task && task.username || 'anonymous').trim().toLowerCase() || 'anonymous'}`;
+  }
+
+  function activeImagegenTasksForUser(task) {
+    return activeImagegenTasksByUser.get(imagegenTaskUserKey(task)) || 0;
+  }
+
+  function trackActiveImagegenTask(task, delta) {
+    const key = imagegenTaskUserKey(task);
+    const next = Math.max(0, (activeImagegenTasksByUser.get(key) || 0) + delta);
+    if (next) activeImagegenTasksByUser.set(key, next);
+    else activeImagegenTasksByUser.delete(key);
+  }
+
   function kickImagegenTaskQueue() {
-    if (imagegenTaskRunnerActive) return;
+    if (imagegenTaskDispatching || activeImagegenTaskCount >= imagegenGlobalConcurrency) return;
+    imagegenTaskDispatching = true;
     const db = getDb();
-    db.get(`SELECT * FROM imagegen_tasks WHERE status='queued' ORDER BY created_at ASC LIMIT 1`, [], function(err, task) {
+    db.all(`SELECT id, user_id, username FROM imagegen_tasks WHERE status='queued' ORDER BY created_at ASC`, [], function(err, rows) {
       if (err) {
+        imagegenTaskDispatching = false;
         logger.warn('select imagegen task failed', err.message);
         return;
       }
-      if (!task) return;
-      imagegenTaskRunnerActive = true;
-      runImagegenTask(task.id, function() {
-        imagegenTaskRunnerActive = false;
-        setTimeout(kickImagegenTaskQueue, 500);
-      });
+      const task = (rows || []).find(row => activeImagegenTasksForUser(row) < imagegenUserConcurrency);
+      if (!task) {
+        imagegenTaskDispatching = false;
+        return;
+      }
+      db.run(
+        `UPDATE imagegen_tasks SET status='running', error='', started_at=strftime('%s','now'), updated_at=strftime('%s','now') WHERE id=? AND status='queued'`,
+        [task.id],
+        function(claimErr) {
+          imagegenTaskDispatching = false;
+          if (claimErr) {
+            logger.warn('claim imagegen task failed', claimErr.message);
+            setTimeout(kickImagegenTaskQueue, 500);
+            return;
+          }
+          if (!this.changes) {
+            setTimeout(kickImagegenTaskQueue, 20);
+            return;
+          }
+          activeImagegenTaskCount += 1;
+          trackActiveImagegenTask(task, 1);
+          runImagegenTask(task.id, function() {
+            activeImagegenTaskCount = Math.max(0, activeImagegenTaskCount - 1);
+            trackActiveImagegenTask(task, -1);
+            setTimeout(kickImagegenTaskQueue, 500);
+          });
+          setTimeout(kickImagegenTaskQueue, 20);
+        }
+      );
     });
   }
+
+  logger.info('GPT-Image2 task concurrency configured', {
+    global: imagegenGlobalConcurrency,
+    perUser: imagegenUserConcurrency
+  });
 
   function runImagegenTask(taskId, done) {
     done = typeof done === 'function' ? done : function() {};
@@ -419,6 +472,7 @@ module.exports = function createImagegenRoutes(deps) {
         base_url: request.base_url || request.baseUrl || '',
         proxy: request.proxy || '',
         provider: request.provider || request.route || task.provider || 'primary',
+        model: gptImageModel(type === 'i2i' ? '2K' : (request.resolution || request.resolution_type), request.model),
         prompt: prompt,
         size: size,
         quality: request.quality || 'auto',
@@ -514,7 +568,8 @@ module.exports = function createImagegenRoutes(deps) {
     };
     const pyEnv = Object.assign({}, process.env, proxyEnv, {
       PYTHONIOENCODING: 'utf-8',
-      GPT_IMAGE2_TIMEOUT_SEC: String(childTimeoutSec)
+      GPT_IMAGE2_TIMEOUT_SEC: String(childTimeoutSec),
+      GPT_IMAGE2_MODEL: String(params.model || process.env.GPT_IMAGE2_MODEL || 'gpt-image-2')
     });
     const scriptPath = path.join(serverDir, 'gpt_image2.py');
     if (!fs.existsSync(scriptPath)) {
@@ -525,7 +580,9 @@ module.exports = function createImagegenRoutes(deps) {
     fs.writeFileSync(tmpFile, Buffer.from(JSON.stringify({ params: params }), 'utf8'));
     const py = spawn(getPythonCandidates()[0] || 'python', [scriptPath, tmpFile], {
       env: pyEnv,
-      shell: false
+      shell: false,
+      // 图片生成结果由 stdout 回传；隐藏 Windows 的临时 Python 控制台。
+      windowsHide: true
     });
     const outChunks = [], errChunks = [];
     let done = false;
@@ -595,7 +652,8 @@ module.exports = function createImagegenRoutes(deps) {
     };
     const pyEnv = Object.assign({}, process.env, proxyEnv, {
       PYTHONIOENCODING: 'utf-8',
-      GPT_IMAGE2_TIMEOUT_SEC: String(childTimeoutSec)
+      GPT_IMAGE2_TIMEOUT_SEC: String(childTimeoutSec),
+      GPT_IMAGE2_MODEL: String(params.model || process.env.GPT_IMAGE2_MODEL || 'gpt-image-2')
     });
     const scriptPath = path.join(serverDir, 'gpt_image2_responses.py');
     if (!fs.existsSync(scriptPath)) {
@@ -818,6 +876,13 @@ module.exports = function createImagegenRoutes(deps) {
     return (table[res] && table[res][key]) || table['1K'][key] || table['1K']['1:1'];
   }
 
+  function gptImageModel(resolution, explicitModel) {
+    if (explicitModel) return String(explicitModel);
+    return String(resolution || '').toUpperCase() === '4K'
+      ? (process.env.GPT_IMAGE2_4K_MODEL || 'gpt-image-2-4k')
+      : (process.env.GPT_IMAGE2_MODEL || 'gpt-image-2');
+  }
+
   function gptImageEditSize(ratio, fallback) {
     if (/^\d+x\d+$/i.test(String(fallback || ''))) return fallback;
     return gptImageSize(ratio, '2K', fallback);
@@ -854,7 +919,9 @@ module.exports = function createImagegenRoutes(deps) {
       if (action === 'list') {
         const limit = Math.min(50, Math.max(1, parseInt(body.limit) || 20));
         const scope = taskUserScope(body);
-        db.all(`SELECT * FROM imagegen_tasks WHERE ${scope.where} ORDER BY created_at DESC LIMIT ?`, scope.params.concat(limit), function(err, rows) {
+        const includeTerminal = body.include_terminal === true;
+        const statusFilter = includeTerminal ? '' : ` AND status IN ('queued','running')`;
+        db.all(`SELECT * FROM imagegen_tasks WHERE ${scope.where}${statusFilter} ORDER BY created_at DESC LIMIT ?`, scope.params.concat(limit), function(err, rows) {
           if (err) { cb({ error: err.message }); return; }
           cb({ list: (rows || []).map(publicTaskRow) });
         });
@@ -867,16 +934,26 @@ module.exports = function createImagegenRoutes(deps) {
         cb({ error: 'reference image required' });
         return;
       }
-      const id = makeTaskId();
       const userId = body._auth?.id || 0;
       const username = body._auth?.username || body._auth?.display_name || '';
+      const clientRequestId = String(body.client_request_id || '').trim().slice(0, 160);
+      // 同一个前端申请始终映射到同一个任务 ID。即使网络重试或前端误调用，
+      // 数据库主键也只允许创建一次；不同申请仍可按每用户并发 2 条执行。
       const provider = String(body.provider || body.route || 'primary');
+      const idempotencySeed = clientRequestId
+        ? `client:${userId}:${username}:${clientRequestId}`
+        // 兼容仍未刷新的旧页面：它没有申请 ID，同一用户在 10 秒内发来的
+        // 完全相同请求只创建一次。刷新后的新页面使用独立申请 ID，不受此限制。
+        : `legacy:${userId}:${username}:${type}:${provider}:${prompt}:${Math.floor(Date.now() / 10000)}`;
+      const id = (clientRequestId ? 'igc_' : 'igl_')
+        + crypto.createHash('sha256').update(idempotencySeed).digest('hex').slice(0, 28);
       const requestPayload = {
         prompt: prompt,
         provider: provider,
         route: body.route || '',
         ratio: body.ratio || '1:1',
         resolution: body.resolution || body.resolution_type || '1K',
+        model: body.model || '',
         size: body.size || '',
         quality: body.quality || 'auto',
         background: body.background || '',
@@ -895,6 +972,7 @@ module.exports = function createImagegenRoutes(deps) {
           provider: provider,
           ratio: requestPayload.ratio,
           resolution: requestPayload.resolution,
+          model: requestPayload.model,
           size: requestPayload.size,
           quality: requestPayload.quality,
           transport: requestPayload.transport,
@@ -908,7 +986,17 @@ module.exports = function createImagegenRoutes(deps) {
         `INSERT INTO imagegen_tasks (id, user_id, username, model, type, provider, prompt, request_json, status) VALUES (?, ?, ?, 'gpt-image2', ?, ?, ?, ?, 'queued')`,
         [id, userId, username, type, provider, prompt, requestJson],
         function(err) {
-          if (err) { cb({ error: err.message }); return; }
+          if (err) {
+            if (/unique|constraint/i.test(String(err.message || ''))) {
+              db.get(`SELECT * FROM imagegen_tasks WHERE id=?`, [id], function(existingErr, existingRow) {
+                if (existingErr || !existingRow) { cb({ error: existingErr?.message || err.message }); return; }
+                cb({ task: publicTaskRow(existingRow), deduplicated: true });
+              });
+              return;
+            }
+            cb({ error: err.message });
+            return;
+          }
           db.get(`SELECT * FROM imagegen_tasks WHERE id=?`, [id], function(getErr, row) {
             if (getErr) { cb({ error: getErr.message }); return; }
             setTimeout(kickImagegenTaskQueue, 20);
@@ -983,6 +1071,7 @@ module.exports = function createImagegenRoutes(deps) {
         base_url: body.base_url || body.baseUrl || '',
         proxy: body.proxy || '',
         provider: body.provider || body.route || 'primary',
+        model: gptImageModel(body.resolution || body.resolution_type, body.model),
         prompt: prompt,
         size: size,
         quality: body.quality || 'auto',
@@ -1014,6 +1103,7 @@ module.exports = function createImagegenRoutes(deps) {
         base_url: body.base_url || body.baseUrl || '',
         proxy: body.proxy || '',
         provider: body.provider || body.route || 'primary',
+        model: gptImageModel('2K', body.model),
         prompt: prompt,
         image_base64_list: images,
         size: size,

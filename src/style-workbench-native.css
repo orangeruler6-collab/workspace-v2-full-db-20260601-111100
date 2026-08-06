@@ -351,6 +351,18 @@
   gap: var(--space-2);
 }
 
+.style-workbench-native .library-transcribe-all {
+  min-height: 34px;
+  padding-inline: 12px;
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--line));
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+}
+
+.style-workbench-native .library-transcribe-all:not(:disabled):hover {
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+}
+
 .style-workbench-native .section-title-row {
   display: flex;
   align-items: center;
@@ -8924,18 +8936,15 @@
 }
 
 .style-workbench-native .douyin-hotlist-item.is-surging {
-  border-color: color-mix(in oklch, var(--rose) 48%, var(--line));
+  border-color: color-mix(in oklch, var(--rose) 20%, var(--line));
   background:
     linear-gradient(180deg, color-mix(in oklch, var(--panel-raised) 98%, var(--panel)) 0%, var(--panel) 100%);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in oklch, var(--rose) 18%, transparent),
-    0 10px 24px color-mix(in oklch, var(--rose) 7%, transparent);
+  box-shadow: 0 8px 20px color-mix(in oklch, var(--rose) 5%, transparent);
 }
 
 .style-workbench-native .douyin-hotlist-item.is-surging::before {
-  width: 6px;
+  width: 4px;
   background: linear-gradient(180deg, var(--rose), var(--amber));
-  box-shadow: 0 0 0 1px color-mix(in oklch, var(--rose) 14%, transparent);
 }
 
 .style-workbench-native .douyin-hotlist-rank {
@@ -9013,7 +9022,7 @@
 }
 
 .style-workbench-native .douyin-hotlist-item.has-cover .douyin-hotlist-item-head {
-  grid-template-columns: 48px minmax(0, 1fr) 30px;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
 }
 
 .style-workbench-native .douyin-hotlist-cover {
@@ -9026,19 +9035,41 @@
 }
 
 .style-workbench-native .douyin-hotlist-cover-placeholder {
+  position: relative;
   display: grid;
   place-items: center;
+  overflow: hidden;
   color: var(--accent-strong);
   background: color-mix(in oklch, var(--accent-tint) 72%, var(--panel));
   font-size: 16px;
   font-weight: 800;
 }
 
+.style-workbench-native .douyin-hotlist-video-link {
+  cursor: pointer;
+  text-decoration: none;
+  transition: border-color 160ms ease, transform 160ms ease;
+}
+
+.style-workbench-native .douyin-hotlist-video-link:hover,
+.style-workbench-native .douyin-hotlist-video-link:focus-visible {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
 .style-workbench-native .douyin-hotlist-cover-placeholder img {
-  width: 32px;
-  height: 32px;
-  border-radius: 11px;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
   object-fit: cover;
+}
+
+.style-workbench-native .douyin-hotlist-cover-placeholder > span {
+  position: relative;
+  z-index: 0;
 }
 
 .style-workbench-native .douyin-hotlist-cover-placeholder.tone-1,
@@ -9077,12 +9108,51 @@
   line-height: 1.22;
 }
 
+.style-workbench-native .douyin-hotlist-video-title-link {
+  display: block;
+  overflow: hidden;
+  color: inherit;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.style-workbench-native .douyin-hotlist-video-title-link:hover,
+.style-workbench-native .douyin-hotlist-video-title-link:focus-visible {
+  color: var(--accent-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .style-workbench-native .douyin-hotlist-item-head .btn {
   width: 30px;
   min-width: 30px;
   min-height: 30px;
   padding: 0;
   border-radius: 999px;
+}
+
+.style-workbench-native .douyin-hotlist-card-actions {
+  display: flex;
+  max-width: none;
+  min-width: max-content;
+  justify-content: flex-end;
+  gap: 5px;
+  overflow: visible;
+}
+
+.style-workbench-native .douyin-hotlist-item:hover .douyin-hotlist-card-actions,
+.style-workbench-native .douyin-hotlist-item:focus-within .douyin-hotlist-card-actions {
+  max-width: none;
+}
+
+.style-workbench-native .douyin-hotlist-card-actions .douyin-hotlist-write-action {
+  width: auto;
+  min-width: max-content;
+  padding-inline: 9px;
+  color: var(--accent-strong);
+  font-size: 10px;
+  font-weight: 760;
 }
 
 .style-workbench-native .douyin-hotlist-item-meta {
@@ -9109,9 +9179,16 @@
 .style-workbench-native .douyin-hotlist-account-meta {
   color: var(--muted-strong);
   font-weight: 680;
+  text-decoration: none;
+}
+
+.style-workbench-native a.douyin-hotlist-account-meta:hover,
+.style-workbench-native a.douyin-hotlist-account-meta:focus-visible {
+  color: var(--accent-strong);
 }
 
 .style-workbench-native .douyin-hotlist-source-avatar {
+  position: relative;
   display: inline-grid;
   width: 18px;
   height: 18px;
@@ -9128,9 +9205,37 @@
 }
 
 .style-workbench-native .douyin-hotlist-source-avatar img {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.style-workbench-native .douyin-hotlist-source-avatar > span {
+  position: relative;
+  z-index: 0;
+}
+
+.style-workbench-native .douyin-hotlist-platform-badge {
+  display: inline-flex;
+  min-height: 17px;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border: 1px solid color-mix(in oklch, var(--line-strong) 45%, var(--line));
+  border-radius: 6px;
+  color: var(--muted-strong);
+  background: color-mix(in oklch, var(--panel-soft) 74%, transparent);
+  font-size: 9px;
+  font-weight: 760;
+}
+
+.style-workbench-native .douyin-hotlist-platform-badge.bilibili {
+  border-color: color-mix(in oklch, var(--blue) 24%, var(--line));
+  color: color-mix(in oklch, var(--blue) 78%, var(--text-strong));
+  background: color-mix(in oklch, var(--blue-soft) 58%, var(--panel));
 }
 
 .style-workbench-native .douyin-hotlist-source-avatar.tone-1,
@@ -9248,6 +9353,11 @@
 .style-workbench-native .douyin-hotlist-metric.tone-likes {
   --metric-color: var(--rose);
   --metric-soft: var(--rose-soft);
+}
+
+.style-workbench-native .douyin-hotlist-metric.tone-views {
+  --metric-color: var(--accent);
+  --metric-soft: var(--accent-tint);
 }
 
 .style-workbench-native .douyin-hotlist-metric.tone-comments {
@@ -9852,7 +9962,14 @@
   }
 
   .style-workbench-native .douyin-hotlist-item.has-cover .douyin-hotlist-item-head {
-    grid-template-columns: 48px minmax(0, 1fr) 30px;
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+
+  .style-workbench-native .douyin-hotlist-card-actions {
+    grid-column: 1 / -1;
+    min-width: 0;
+    justify-content: flex-start;
+    flex-wrap: wrap;
   }
 
   .style-workbench-native .douyin-hotlist-item-main h3 {

@@ -129,13 +129,13 @@ def transcribe_audio_file(file_path):
 
 
 def transcribe_audio_file_preferred(file_path):
-    text, error = transcribe_audio_file_with_volcengine(file_path)
+    text, error = transcribe_audio_file(file_path)
     if text:
-        return text, "", "volcengine"
-    fallback_text, fallback_error = transcribe_audio_file(file_path)
+        return text, "", "siliconflow"
+    fallback_text, fallback_error = transcribe_audio_file_with_volcengine(file_path)
     if fallback_text:
-        return fallback_text, "", "siliconflow"
-    return "", "火山转写失败：" + str(error) + "；硅基流动兜底失败：" + str(fallback_error), ""
+        return fallback_text, "", "volcengine"
+    return "", "硅基流动转写失败：" + str(error) + "；火山兜底失败：" + str(fallback_error), ""
 
 
 def find_extracted_audio(result, url):
@@ -219,7 +219,13 @@ def transcribe_douyin(url):
     text = result.get("transcript_text", "")
     author = result.get("author", "")
     if text:
-        return {"text": text, "title": result.get("title", ""), "author": author, "platform": "douyin"}
+        return {
+            "text": text,
+            "title": result.get("title", ""),
+            "author": author,
+            "platform": "douyin",
+            "source": result.get("transcript_provider") or "siliconflow",
+        }
 
     audio_path = find_extracted_audio(result, clean_url)
     fallback_text, fallback_error, fallback_source = transcribe_audio_file_preferred(audio_path)

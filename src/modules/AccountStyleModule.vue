@@ -123,7 +123,7 @@
             <div class="operation-actions">
               <button class="btn btn-primary btn-sm operation-primary" :disabled="analyzing" @click="handlePrimaryAction">
                 <span aria-hidden="true">{{ primaryAction.icon }}</span>
-                {{ analyzing && primaryAction.key === 'analyze' ? 'GPT-5.5 分析中...' : primaryAction.label }}
+                {{ analyzing && primaryAction.key === 'analyze' ? 'GPT-5.6 Terra 分析中...' : primaryAction.label }}
               </button>
               <button
                 v-if="primaryAction.key !== 'upload'"
@@ -136,7 +136,7 @@
                 class="btn btn-ghost btn-sm"
                 :disabled="analyzing"
                 @click="runAnalyze">
-                {{ analyzing ? 'GPT-5.5 分析中...' : analyzeButtonLabel }}
+                {{ analyzing ? 'GPT-5.6 Terra 分析中...' : analyzeButtonLabel }}
               </button>
             </div>
           </div>
@@ -253,7 +253,7 @@
             </div>
             <div class="toolbar-actions">
               <button class="btn btn-ghost btn-sm" :disabled="analyzing" @click="runAnalyze">
-                {{ analyzing ? 'GPT-5.5 分析中...' : '重新分析' }}
+                {{ analyzing ? 'GPT-5.6 Terra 分析中...' : '重新分析' }}
               </button>
               <button class="btn btn-primary btn-sm" @click="confirmStyle">保存并启用</button>
             </div>
@@ -711,14 +711,14 @@ async function runAnalyze() {
   const style = selectedStyle.value
   if (!style) return
   if (!style.samples.length) {
-    showToast('请先添加样本文案，再用 GPT-5.5 分析风格', 'error')
+    showToast('请先添加样本文案，再用 GPT-5.6 Terra 分析风格', 'error')
     return
   }
   if (analyzing.value) return
   analyzing.value = true
   try {
     await saveAccountStyles(styles.value)
-    const data = await analyzeAccountStyle(style.id, 'gpt-5.5')
+    const data = await analyzeAccountStyle(style.id, 'gpt-5.6-terra')
     const nextStyle = data.style
     const index = styles.value.findIndex(item => item.id === style.id)
     if (nextStyle && index >= 0) {
@@ -728,9 +728,9 @@ async function runAnalyze() {
       style.status = '待确认'
     }
     activeTab.value = 'styleCard'
-    showToast('GPT-5.5 已生成账号风格卡', 'success')
+    showToast('GPT-5.6 Terra 已生成账号风格卡', 'success')
   } catch (e) {
-    showToast('GPT-5.5 风格分析失败：' + (e.message || e), 'error')
+    showToast('GPT-5.6 Terra 风格分析失败：' + (e.message || e), 'error')
   } finally {
     analyzing.value = false
   }

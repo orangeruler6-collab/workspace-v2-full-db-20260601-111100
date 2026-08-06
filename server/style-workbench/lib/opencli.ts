@@ -1,3 +1,6 @@
+import { spawn } from "child_process";
+import { existsSync } from "fs";
+import path from "path";
 import { Account, CollectOrder, Platform, Video } from "./types";
 import {
   asArray,
@@ -11,6 +14,7 @@ import {
   runOpenCli,
   stringField,
   timeOpenCliOperation,
+  withOpenCliProfile,
   withTimingMeta,
   type OpenCliTimingEntry,
   type OpenCliTimingMeta,
@@ -45,6 +49,8 @@ const DOUYIN_BROWSER_VIDEO_SCAN_LIMIT = 500;
 const DOUYIN_BATCH_POST_SCAN_TIMEOUT_MS = 300_000;
 const DOUYIN_RELATED_COMMENT_VIDEO_LIMIT = 6;
 const DOUYIN_RELATED_COMMENT_PER_VIDEO_LIMIT = 20;
+const DOUYIN_ACCOUNT_SEARCH_PROFILE_ALIASES = ["collector-link-crawl", "axwqsu75"];
+const DOUYIN_ACCOUNT_SEARCH_SHORTCUT = "数据收集专用 - Chrome.lnk";
 
 type DouyinMediaLookupOptions = {
   limit?: number;
@@ -129,6 +135,7 @@ const DOUYIN_STATS_BROWSER_WORKSPACE = `douyin-video-stats-${process.pid}`;
 const DOUYIN_STATS_HOME_URL = "https://www.douyin.com/robots.txt";
 let douyinStatsBrowserReady = false;
 let douyinStatsBrowserQueue: Promise<unknown> = Promise.resolve();
+let accountSearchProfilePromise: Promise<string> | null = null;
 
 export function normalizeAccountInput(platform: Platform, uidOrUrl: string) {
   return platform === "bilibili" ? extractBilibiliUid(uidOrUrl) : extractDouyinSecUid(uidOrUrl);
@@ -144,7 +151,8 @@ export async function resolveAccountUid(
   if (explicit) return normalizeAccountInput(platform, explicit);
 
   if (platform === "bilibili") {
-    return searchBilibiliUserUid(name, { signal: options.signal });
+    const profile = await ensureAccountSearchProfile(options.signal);
+    return withOpenCliProfile(profile, () => searchBilibiliUserUid(name, { signal: options.signal }));
   }
 
   return searchDouyinUserSecUid(name, { signal: options.signal });
@@ -157,17 +165,14 @@ async function searchDouyinUserSecUid(name: string, options: { signal?: AbortSig
 async function searchDouyinUserSecUidWithBrowser(name: string, options: { signal?: AbortSignal } = {}) {
   const workspace = `douyin-search-${process.pid}-${Date.now()}-${shortHash(name)}`;
   const searchUrl = `https://www.douyin.com/search/${encodeURIComponent(name)}?type=user`;
+  let profile = "";
 
   try {
-    const openResult = parseJsonish(
-      await runOpenCli(buildOpenCliBrowserArgs(workspace, "open", [searchUrl], { window: "background" }), {
-        timeout: 30_000,
-        signal: options.signal
-      })
-    );
+    profile = await ensureDouyinAccountSearchProfile(options.signal);
+    const openResult = parseJsonish(await openDouyinAccountSearchPage(workspace, searchUrl, profile, options.signal));
     const tab = openResult && typeof openResult === "object" ? String((openResult as Record<string, unknown>).page || "") : "";
     const evalArgs = buildOpenCliBrowserArgs(workspace, "eval", [DOUYIN_SEARCH_EXTRACT_JS], tab ? { tab } : {});
-    const rows = asArray(parseJsonish(await runOpenCli(evalArgs, { timeout: 20_000, signal: options.signal })));
+    const rows = asArray(parseJsonish(await runOpenCli(evalArgs, { timeout: 20_000, signal: options.signal, profile })));
     return selectDouyinSecUidFromRows(rows, name);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -175,8 +180,109 @@ async function searchDouyinUserSecUidWithBrowser(name: string, options: { signal
       `opencli browser 没有解析到抖音账号「${name}」：${message || "没有返回结果"}。请确认账号名能在抖音搜索到，或临时填写主页链接 / sec_uid。`
     );
   } finally {
-    await runOpenCli(buildOpenCliBrowserArgs(workspace, "close"), { timeout: 5_000 }).catch(() => undefined);
+    await runOpenCli(buildOpenCliBrowserArgs(workspace, "close"), { timeout: 5_000, profile: profile || null }).catch(() => undefined);
   }
+}
+
+async function openDouyinAccountSearchPage(workspace: string, searchUrl: string, profile: string, signal?: AbortSignal) {
+  const args = buildOpenCliBrowserArgs(workspace, "open", [searchUrl], { window: "background" });
+  try {
+    // Douyin search occasionally finishes just after 30 seconds on the first page
+    // opened by a freshly launched collection profile.
+    return await runOpenCli(args, { timeout: 60_000, signal, profile });
+  } catch (firstError) {
+    if (signal?.aborted) throw firstError;
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    return runOpenCli(args, { timeout: 60_000, signal, profile });
+  }
+}
+
+type ConnectedOpenCliProfile = {
+  contextId: string;
+  alias: string;
+  connected: boolean;
+};
+
+async function ensureDouyinAccountSearchProfile(signal?: AbortSignal) {
+  return ensureAccountSearchProfile(signal);
+}
+
+async function ensureAccountSearchProfile(signal?: AbortSignal) {
+  if (accountSearchProfilePromise) return accountSearchProfilePromise;
+  const pending = ensureAccountSearchProfileUnlocked(signal);
+  accountSearchProfilePromise = pending;
+  try {
+    return await pending;
+  } finally {
+    if (accountSearchProfilePromise === pending) accountSearchProfilePromise = null;
+  }
+}
+
+async function ensureAccountSearchProfileUnlocked(signal?: AbortSignal) {
+  const before = await listConnectedOpenCliProfiles(signal);
+  const direct = selectDouyinAccountSearchProfile(before);
+  if (direct) return direct;
+
+  launchDouyinAccountSearchShortcut();
+  const beforeIds = new Set(before.map((item) => item.contextId));
+  const deadline = Date.now() + 45_000;
+  while (Date.now() < deadline) {
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    const profiles = await listConnectedOpenCliProfiles(signal);
+    const matched = selectDouyinAccountSearchProfile(profiles);
+    if (matched) return matched;
+    const newlyConnected = profiles.find((item) => item.connected && !beforeIds.has(item.contextId));
+    if (newlyConnected) return newlyConnected.contextId || newlyConnected.alias;
+  }
+  throw new Error("数据收集专用 Chrome 已拉起，但 OpenCLI Browser Bridge 在 45 秒内没有连接。请确认 Profile 1 中扩展已启用。");
+}
+
+async function listConnectedOpenCliProfiles(signal?: AbortSignal) {
+  const output = await runOpenCli(["profile", "list"], {
+    timeout: 10_000,
+    signal,
+    profile: null
+  }).catch(() => "");
+  let disconnectedSection = false;
+  return String(output || "").split(/\r?\n/).map((line): ConnectedOpenCliProfile | null => {
+    const value = line.trim();
+    if (!value || /^Update available:|^Run:|^Download:/i.test(value)) return null;
+    if (/Disconnected saved profiles/i.test(value)) {
+      disconnectedSection = true;
+      return null;
+    }
+    if (/Connected Browser Bridge profiles/i.test(value)) {
+      disconnectedSection = false;
+      return null;
+    }
+    const parts = value.split(/\s+(?:—|–|-|\u2014|\u2013)\s+/);
+    if (parts.length < 2) return null;
+    const identity = parts[0].trim().match(/^(\S+)(?:\s+(.*))?$/);
+    if (!identity) return null;
+    return {
+      contextId: identity[1],
+      alias: String(identity[2] || "").trim(),
+      connected: !disconnectedSection && /^connected\b/i.test(parts.slice(1).join(" - ").trim())
+    };
+  }).filter((item): item is ConnectedOpenCliProfile => Boolean(item));
+}
+
+function selectDouyinAccountSearchProfile(profiles: ConnectedOpenCliProfile[]) {
+  const matched = profiles.find((item) => item.connected && DOUYIN_ACCOUNT_SEARCH_PROFILE_ALIASES.some((alias) => item.alias === alias || item.contextId === alias));
+  return matched ? (matched.contextId || matched.alias) : "";
+}
+
+function launchDouyinAccountSearchShortcut() {
+  if (process.platform !== "win32") throw new Error("数据收集专用 Chrome 自动拉起目前仅支持 Windows。");
+  const shortcut = path.join(process.env.USERPROFILE || "", "Desktop", DOUYIN_ACCOUNT_SEARCH_SHORTCUT);
+  if (!existsSync(shortcut)) throw new Error(`找不到桌面快捷方式：${DOUYIN_ACCOUNT_SEARCH_SHORTCUT}`);
+  const child = spawn("explorer.exe", [shortcut], {
+    windowsHide: true,
+    detached: true,
+    stdio: "ignore"
+  });
+  child.unref();
 }
 
 export async function getDouyinRelatedTopicComments(
@@ -335,14 +441,17 @@ export async function collectVideos(input: {
   signal?: AbortSignal;
 }) {
   if (input.platform === "bilibili") {
-    return collectBilibiliVideos({
-      account: input.account,
-      limit: input.limit,
-      order: input.order,
-      page: input.page,
-      hydrateDetails: input.hydrateDetails,
-      signal: input.signal
-    });
+    const profile = await ensureAccountSearchProfile(input.signal);
+    return withOpenCliProfile(profile, () =>
+      collectBilibiliVideos({
+        account: input.account,
+        limit: input.limit,
+        order: input.order,
+        page: input.page,
+        hydrateDetails: input.hydrateDetails,
+        signal: input.signal
+      })
+    );
   }
 
   const args = [
@@ -390,6 +499,7 @@ export async function collectDouyinPostVideosBatch(input: {
   const concurrency = Math.min(Math.max(input.concurrency, 1), input.accounts.length);
 
   try {
+    await assertOpenCliBrowserBridge(input.signal);
     await runOpenCli(buildOpenCliBrowserArgs(workspace, "open", [DOUYIN_STATS_HOME_URL], { window: "background" }), {
       timeout: 30_000,
       signal: input.signal
@@ -420,6 +530,29 @@ export async function collectDouyinPostVideosBatch(input: {
     return input.accounts.map((account) => makeFailedDouyinBatchCollectResult(account, `抖音批量抓取失败：${message}`));
   } finally {
     await runOpenCli(buildOpenCliBrowserArgs(workspace, "close"), { timeout: 5_000 }).catch(() => undefined);
+  }
+}
+
+async function assertOpenCliBrowserBridge(signal?: AbortSignal) {
+  const session = `browser-bridge-check-${process.pid}-${Date.now()}`;
+  try {
+    // A real session bind is the authoritative readiness check. `opencli
+    // doctor` can briefly report a stale disconnected state immediately after
+    // Chrome relaunches even though the selected profile is already usable.
+    await runOpenCli(buildOpenCliBrowserArgs(session, "bind", [], { window: "background" }), {
+      timeout: 8_000,
+      signal
+    });
+  } catch (error) {
+    if (signal?.aborted || isAbortError(error)) throw createAbortError();
+    const message = error instanceof Error ? error.message : String(error || "");
+    throw new Error(
+      /Browser Bridge extension not connected|Extension:\s*not connected|Connectivity:\s*failed|not connected|profile_disconnected/i.test(message)
+        ? "BROWSER_CONNECT: Browser Bridge extension not connected"
+        : `BROWSER_CONNECT: ${message || "Browser Bridge session bind failed"}`
+    );
+  } finally {
+    await runOpenCli(buildOpenCliBrowserArgs(session, "close"), { timeout: 3_000 }).catch(() => undefined);
   }
 }
 

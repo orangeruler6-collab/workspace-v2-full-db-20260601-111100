@@ -105,6 +105,9 @@ function createCliDb(dbPath) {
 module.exports = function createSqliteAdapter(options) {
   const dbPath = options.dbPath;
   const logger = options.logger;
+  const busyTimeoutMs = Math.max(1000, Number(options.busyTimeoutMs || process.env.SQLITE_BUSY_TIMEOUT_MS || 10000));
+  const busyRetries = Math.max(0, Number(options.busyRetries || process.env.SQLITE_BUSY_RETRIES || 6));
+  const busyRetryDelayMs = Math.max(25, Number(options.busyRetryDelayMs || process.env.SQLITE_BUSY_RETRY_DELAY_MS || 150));
   let sqlite3 = null;
 
   try {
@@ -123,6 +126,54 @@ module.exports = function createSqliteAdapter(options) {
         // Return native sqlite3 Database with wrapper for callback compatibility
         const Database = sqlite3.Database;
         const db = new Database(dbPath);
+        if (typeof db.configure === 'function') db.configure('busyTimeout', busyTimeoutMs);
+        db.on('error', function(error) {
+          if (logger && logger.error) logger.error(error);
+        });
+
+        function isBusyError(error) {
+          return Boolean(error && (error.code === 'SQLITE_BUSY' || error.errno === 5));
+        }
+
+        function retryBusy(attempt, error, retry) {
+          if (!isBusyError(error) || attempt >= busyRetries) return false;
+          setTimeout(retry, busyRetryDelayMs * (attempt + 1));
+          return true;
+        }
+
+        function reportUnhandled(error) {
+          if (!error) return;
+          if (logger && logger.error) logger.error(error);
+        }
+
+        function runNative(sql, params, callback, attempt) {
+          db.run(sql, params, function(error) {
+            const meta = { lastID: this.lastID, changes: this.changes };
+            if (retryBusy(attempt, error, function() {
+              runNative(sql, params, callback, attempt + 1);
+            })) return;
+            callback.call(meta, error || null);
+          });
+        }
+
+        function allNative(sql, params, callback, attempt) {
+          db.all(sql, params, function(error, rows) {
+            if (retryBusy(attempt, error, function() {
+              allNative(sql, params, callback, attempt + 1);
+            })) return;
+            callback(error || null, rows || []);
+          });
+        }
+
+        function getNative(sql, params, callback, attempt) {
+          db.get(sql, params, function(error, row) {
+            if (retryBusy(attempt, error, function() {
+              getNative(sql, params, callback, attempt + 1);
+            })) return;
+            callback(error || null, row);
+          });
+        }
+
         return {
           run(sql, params, callback) {
             if (typeof params === 'function') {
@@ -131,13 +182,10 @@ module.exports = function createSqliteAdapter(options) {
             }
             params = params || [];
             if (!callback) {
-              // Run synchronously without callback - blocks until complete
-              db.run(sql, params);
+              runNative(sql, params, reportUnhandled, 0);
               return this;
             }
-            db.run(sql, params, function(err) {
-              callback.call({ lastID: this.lastID, changes: this.changes }, err);
-            });
+            runNative(sql, params, callback, 0);
             return this;
           },
           all(sql, params, callback) {
@@ -145,9 +193,7 @@ module.exports = function createSqliteAdapter(options) {
               callback = params;
               params = [];
             }
-            db.all(sql, params || [], function(err, rows) {
-              callback(err, rows || []);
-            });
+            allNative(sql, params || [], callback, 0);
             return this;
           },
           get(sql, params, callback) {
@@ -155,9 +201,7 @@ module.exports = function createSqliteAdapter(options) {
               callback = params;
               params = [];
             }
-            db.get(sql, params || [], function(err, row) {
-              callback(err, row);
-            });
+            getNative(sql, params || [], callback, 0);
             return this;
           },
           serialize(callback) {
@@ -165,7 +209,9 @@ module.exports = function createSqliteAdapter(options) {
             return this;
           },
           close() {
-            db.close();
+            db.close(function(error) {
+              if (error && logger && logger.error) logger.error(error);
+            });
           }
         };
       }

@@ -45,6 +45,20 @@
           </div>
 
           <div class="card-body">
+          <div class="transcribe-options-bar">
+            <div class="transcribe-options-copy">
+              <strong>转写设置</strong>
+              <span>三个入口共用</span>
+            </div>
+            <label class="ai-correction-option" :class="{ active: aiCorrectionEnabled }">
+              <input v-model="aiCorrectionEnabled" type="checkbox" />
+              <span class="ai-correction-switch" aria-hidden="true"></span>
+              <span class="ai-correction-copy">
+                <strong>AI 纠错</strong>
+                <small>修正错别字、同音词与断句，不改原意</small>
+              </span>
+            </label>
+          </div>
           <div v-show="transcribePlatform === 'douyin'" class="transcribe-pane">
             <div class="operation-step">
               <span class="step-index">1</span>
@@ -424,6 +438,7 @@ const { handleCopy } = useClipboard(showToast)
 const transcribePlatform = ref('douyin')
 const commentPanelRef = ref(null)
 const audioDragging = ref(false)
+const aiCorrectionEnabled = ref(false)
 const publishInput = reactive({
   platform: 'both',
   topicHint: '',
@@ -457,7 +472,7 @@ const {
   handleRunDouyin,
   handleFixDouyin,
   handleWriteToFeishu
-} = useDouyinTool(showToast)
+} = useDouyinTool(showToast, { aiCorrectionEnabled })
 
 const {
   bilibiliUrl,
@@ -472,7 +487,7 @@ const {
   bilibiliFixing,
   handleTranscribeBilibili,
   handleFix: handleFixBilibili
-} = useBilibiliTranscription(showToast)
+} = useBilibiliTranscription(showToast, { aiCorrectionEnabled })
 
 const {
   audioFileName,
@@ -486,7 +501,7 @@ const {
   setAudioFile,
   handleTranscribeAudio,
   handleFixAudio
-} = useAudioTranscription(showToast)
+} = useAudioTranscription(showToast, { aiCorrectionEnabled })
 
 const latestTranscriptText = computed(() => {
   return String(
@@ -669,6 +684,113 @@ function audioSourceLabel(source) {
   display: grid;
   gap: 14px;
   padding: 14px;
+}
+
+.transcribe-options-bar {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-bg-soft);
+}
+
+.transcribe-options-copy {
+  display: grid;
+  gap: 2px;
+  color: var(--text);
+  font-size: 11px;
+}
+
+.transcribe-options-copy strong {
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.transcribe-options-copy span {
+  color: var(--text-muted);
+}
+
+.ai-correction-option {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: border-color .18s ease, background-color .18s ease;
+}
+
+.ai-correction-option:hover,
+.ai-correction-option.active {
+  border-color: var(--border-bright);
+  background: var(--chip-bg);
+}
+
+.ai-correction-option > input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ai-correction-switch {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  flex: 0 0 34px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-bg);
+  transition: border-color .18s ease, background-color .18s ease;
+}
+
+.ai-correction-switch::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .18);
+  content: "";
+  transition: left .18s ease, background-color .18s ease;
+}
+
+.ai-correction-option.active .ai-correction-switch {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.ai-correction-option.active .ai-correction-switch::after {
+  left: 16px;
+  background: #fff;
+}
+
+.ai-correction-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.ai-correction-copy strong {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.ai-correction-copy small {
+  color: var(--text-muted);
+  font-size: 10px;
+  white-space: nowrap;
 }
 
 .tool-icon {
@@ -1213,9 +1335,14 @@ function audioSourceLabel(source) {
 
 @media (max-width: 760px) {
   .card-hdr,
-  .result-head {
+  .result-head,
+  .transcribe-options-bar {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .ai-correction-option {
+    width: 100%;
   }
 
   .transcribe-switch {

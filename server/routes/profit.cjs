@@ -535,6 +535,19 @@ function initProfitDb(db, cb) {
       updated_at INTEGER DEFAULT 0,
       updated_by TEXT
     )`);
+    db.run(`CREATE TABLE IF NOT EXISTS profit_strategy_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      grp TEXT NOT NULL,
+      year INTEGER NOT NULL,
+      month INTEGER NOT NULL,
+      content TEXT NOT NULL,
+      completed INTEGER DEFAULT 0,
+      sort_order INTEGER DEFAULT 0,
+      created_by TEXT DEFAULT '',
+      created_at INTEGER DEFAULT 0,
+      updated_at INTEGER DEFAULT 0
+    )`);
+    db.run('CREATE INDEX IF NOT EXISTS idx_profit_strategy_scope ON profit_strategy_items(grp, year, month, sort_order, id)');
     db.run('ALTER TABLE profit_targets ADD COLUMN revenue_target INTEGER DEFAULT 0', function() {
       cb();
     });
@@ -1010,6 +1023,100 @@ module.exports = function createProfitRoutes(deps) {
           if (writeErr) { cb({ error: writeErr.message }); return; }
           clearReadCache();
           cb({ ok: true, key: key, target: target, marginTarget: target, revenueTarget: revenueTarget });
+        }
+      );
+    });
+  }
+
+  function strategyScope(body) {
+    return {
+      grp: normalizeGroup(body && (body.grp || body.group)),
+      year: Number(body && body.year || 0) || new Date().getFullYear(),
+      month: Math.max(1, Math.min(12, Number(body && body.month || 0) || (new Date().getMonth() + 1)))
+    };
+  }
+
+  function listStrategyItems(body, cb) {
+    var scope = strategyScope(body);
+    if (!scope.grp) { cb({ error: 'missing grp' }); return; }
+    withProfitDb(function(err, db) {
+      if (err) { cb({ error: err.message }); return; }
+      db.all(
+        `SELECT id, grp, year, month, content, completed, sort_order, created_by, created_at, updated_at
+         FROM profit_strategy_items
+         WHERE grp = ? AND year = ? AND month = ?
+         ORDER BY sort_order ASC, id ASC`,
+        [scope.grp, scope.year, scope.month],
+        function(queryErr, rows) {
+          db.close();
+          if (queryErr) { cb({ error: queryErr.message }); return; }
+          cb({ items: (rows || []).map(function(row) {
+            row.completed = Boolean(row.completed);
+            return row;
+          }) });
+        }
+      );
+    });
+  }
+
+  function saveStrategyItem(body, cb) {
+    var scope = strategyScope(body);
+    var id = Math.max(0, Number(body && body.id || 0) || 0);
+    var content = String(body && body.content || '').trim().slice(0, 300);
+    var completed = body && (body.completed === true || body.completed === 1 || body.completed === '1') ? 1 : 0;
+    var sortOrder = Math.max(0, Number(body && (body.sortOrder ?? body.sort_order) || 0) || 0);
+    var user = body && body._auth || {};
+    var createdBy = String(user.real_name || user.display_name || user.username || '').trim();
+    var timestamp = Math.floor(Date.now() / 1000);
+    if (!scope.grp) { cb({ error: 'missing grp' }); return; }
+    if (!content) { cb({ error: '事项内容不能为空' }); return; }
+    withProfitDb(function(err, db) {
+      if (err) { cb({ error: err.message }); return; }
+      if (id) {
+        db.run(
+          `UPDATE profit_strategy_items
+           SET content = ?, completed = ?, sort_order = ?, updated_at = ?
+           WHERE id = ? AND grp = ? AND year = ? AND month = ?`,
+          [content, completed, sortOrder, timestamp, id, scope.grp, scope.year, scope.month],
+          function(writeErr) {
+            var changed = this && this.changes || 0;
+            db.close();
+            if (writeErr) { cb({ error: writeErr.message }); return; }
+            if (!changed) { cb({ error: '事项不存在或已被删除' }); return; }
+            cb({ ok: true, id: id });
+          }
+        );
+        return;
+      }
+      db.run(
+        `INSERT INTO profit_strategy_items
+         (grp, year, month, content, completed, sort_order, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [scope.grp, scope.year, scope.month, content, completed, sortOrder, createdBy, timestamp, timestamp],
+        function(writeErr) {
+          var insertedId = this && this.lastID || 0;
+          db.close();
+          if (writeErr) { cb({ error: writeErr.message }); return; }
+          cb({ ok: true, id: insertedId });
+        }
+      );
+    });
+  }
+
+  function deleteStrategyItem(body, cb) {
+    var scope = strategyScope(body);
+    var id = Math.max(0, Number(body && body.id || 0) || 0);
+    if (!scope.grp || !id) { cb({ error: 'missing strategy item id' }); return; }
+    withProfitDb(function(err, db) {
+      if (err) { cb({ error: err.message }); return; }
+      db.run(
+        'DELETE FROM profit_strategy_items WHERE id = ? AND grp = ? AND year = ? AND month = ?',
+        [id, scope.grp, scope.year, scope.month],
+        function(writeErr) {
+          var changed = this && this.changes || 0;
+          db.close();
+          if (writeErr) { cb({ error: writeErr.message }); return; }
+          cb({ ok: true, deleted: changed });
         }
       );
     });
@@ -1688,6 +1795,9 @@ module.exports = function createProfitRoutes(deps) {
     '/api/profits': collection,
     '/api/profits/targets': listTargets,
     '/api/profits/targets/save': saveTarget,
+    '/api/profits/strategy-items': listStrategyItems,
+    '/api/profits/strategy-items/save': saveStrategyItem,
+    '/api/profits/strategy-items/delete': deleteStrategyItem,
     '/api/profits/:id': item,
     '/api/profits/stats': stats,
     '/api/profits/parse': parse,

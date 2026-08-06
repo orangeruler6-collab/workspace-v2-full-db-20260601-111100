@@ -31,6 +31,7 @@
               <span class="user-meta">
                 @{{ user.username }}
                 <span class="meta-badge" v-if="user.group_name">{{ user.group_name }}</span>
+                <span class="meta-badge erp" v-if="user.erp_linked">ERP 已绑定</span>
                 <span class="meta-badge minister" v-if="isMinister(user)">部长</span>
                 <span class="meta-badge leader" v-else-if="isLeader(user)">组长</span>
                 <span class="meta-badge" v-else-if="user.employee_type">{{ user.employee_type }}</span>
@@ -65,7 +66,7 @@
               </label>
             </div>
             <div v-if="user.role === 'member'" class="permission-grid">
-              <div class="permission-note">普通模块已默认全员开放；这里只控制敏感权限。</div>
+              <div class="permission-note">普通模块默认开放；敏感业务模块仅组长/部长或明确勾选的成员可用。后台管理与自检仅管理员可用。</div>
               <label v-for="module in restrictedModules" :key="module.id" class="permission-check">
                 <input v-model="user.permissions" type="checkbox" :value="module.id" />
                 <span>{{ module.label }}</span>
@@ -114,7 +115,7 @@
             <span>创建后立即启用</span>
           </label>
           <div v-if="draft.role === 'member'" class="modal-perms">
-            <div class="permission-note">普通模块默认开放；如需开放敏感模块，在这里勾选。</div>
+            <div class="permission-note">普通模块默认开放；这里仅授予敏感业务模块。后台管理与自检不会授予成员。</div>
             <label v-for="module in restrictedModules" :key="module.id" class="perm-check">
               <input v-model="draft.permissions" type="checkbox" :value="module.id" />
               <span>{{ module.label }}</span>
@@ -134,12 +135,12 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { createUser, deleteUser, listUsers, resetUserPassword, updateUser } from '../api/admin'
 import { getCurrentAuthUser } from '../api/client'
-import { MEMBER_MODULES, RESTRICTED_MEMBER_MODULES } from '../permissions'
+import { MEMBER_MODULES, SENSITIVE_MEMBER_MODULES } from '../permissions'
 import { useToast } from '../composables/useToast'
 
 const { showToast } = useToast()
 const memberModules = MEMBER_MODULES
-const restrictedModules = MEMBER_MODULES.filter(module => RESTRICTED_MEMBER_MODULES.includes(module.id))
+const restrictedModules = MEMBER_MODULES.filter(module => SENSITIVE_MEMBER_MODULES.includes(module.id))
 const groups = ['内容一部', '内容二组', '内容三组', '内容四组', '内容五组', '内容六组', 'MCN经纪组']
 
 const users = ref([])
@@ -235,7 +236,7 @@ async function handleCreate() {
       role: draft.role,
       active: draft.active,
       is_on_job: true,
-      permissions: draft.role === 'admin' ? [] : draft.permissions.filter(id => RESTRICTED_MEMBER_MODULES.includes(id))
+      permissions: draft.role === 'admin' ? [] : draft.permissions.filter(id => SENSITIVE_MEMBER_MODULES.includes(id))
     })
     showToast('账号已创建', 'success')
     resetDraft()
@@ -259,7 +260,7 @@ async function handleSave(user) {
       is_pending: user.is_pending,
       role: user.role,
       active: user.active,
-      permissions: user.role === 'admin' ? [] : user.permissions.filter(id => RESTRICTED_MEMBER_MODULES.includes(id))
+      permissions: user.role === 'admin' ? [] : user.permissions.filter(id => SENSITIVE_MEMBER_MODULES.includes(id))
     })
     showToast('权限已保存', 'success')
     await loadUsers()

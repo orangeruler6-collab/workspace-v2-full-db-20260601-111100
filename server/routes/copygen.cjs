@@ -210,7 +210,7 @@ module.exports = function createCopygenRoutes(deps) {
         '生成3个切角，title和logic都要短。'
       ].join('\n');
       callModelWithRetry('', prompt, {
-        model: body.model || process.env.MODEL_STYLE_MODEL || process.env.OPENAI_STYLE_MODEL || 'gpt-5.2',
+        model: body.model || process.env.COPYGEN_MODEL || process.env.CHAT_MODEL || process.env.MODEL_STYLE_MODEL || process.env.OPENAI_STYLE_MODEL || 'gpt-5.6-terra',
         maxOutputTokens: 520
       }).then(function(raw) {
         let parsed;
@@ -240,7 +240,7 @@ module.exports = function createCopygenRoutes(deps) {
         '输出可直接发布的中文正文，不要解释，不要标题。'
       ].join('\n').slice(0, 3200);
       callModelText('', prompt, {
-        model: body.model || process.env.MODEL_STYLE_MODEL || process.env.OPENAI_STYLE_MODEL || 'gpt-5.2',
+        model: body.model || process.env.COPYGEN_MODEL || process.env.CHAT_MODEL || process.env.MODEL_STYLE_MODEL || process.env.OPENAI_STYLE_MODEL || 'gpt-5.6-terra',
         maxOutputTokens: body.length === 'B站长稿' ? 1800 : 1100
       }).then(function(raw) {
         const output = text(raw);
@@ -288,7 +288,7 @@ module.exports = function createCopygenRoutes(deps) {
         copy
       ].join('\n');
       callModelText('你只做短视频发布文案、封面标题、视频简介推荐，必须遵守字数和格式。', prompt, {
-        model: body.model || process.env.MODEL_STYLE_MODEL || process.env.OPENAI_STYLE_MODEL || 'gpt-5.2',
+        model: body.model || process.env.COPYGEN_MODEL || process.env.CHAT_MODEL || process.env.MODEL_STYLE_MODEL || process.env.OPENAI_STYLE_MODEL || 'gpt-5.6-terra',
         maxOutputTokens: 700
       }).then(function(raw) {
         const recommendation = text(raw);

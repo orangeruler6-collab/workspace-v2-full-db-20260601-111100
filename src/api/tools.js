@@ -59,11 +59,15 @@ export function queryDouyinPlayCount(input) {
   })
 }
 
-export function fixText(text) {
+export function fixText(text, options = {}) {
   return request('/api/ai-fix', {
     method: 'POST',
-    body: { text }
+    body: { text, ...options }
   })
+}
+
+export function correctTranscriptText(text) {
+  return fixText(text, { mode: 'transcript_correct' })
 }
 
 export function generateComments(payload) {

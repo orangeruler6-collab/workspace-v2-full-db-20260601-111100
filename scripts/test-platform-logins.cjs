@@ -2,9 +2,10 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { publishAccountCatalog, chromeProfileDirectoryMap, openCliBrowserProfileAliases } = require('../server/lib/accountCatalog.cjs');
+const { resolveProductionChrome } = require('../server/lib/productionChrome.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const CHROME = process.env.CHROME_BIN || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const CHROME = resolveProductionChrome([process.env.CHROME_BIN]) || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const OPENCLI_MAIN = process.env.OPENCLI_MAIN ||
   path.join(process.env.APPDATA || path.join(process.env.USERPROFILE || '', 'AppData', 'Roaming'), 'npm', 'node_modules', '@jackwener', 'opencli', 'dist', 'src', 'main.js');
 const EXTENSION = process.env.OPENCLI_EXTENSION_DIR

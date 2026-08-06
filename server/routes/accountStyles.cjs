@@ -155,6 +155,7 @@ function buildAnalyzePrompts(style) {
 module.exports = function createAccountStyleRoutes(deps) {
   const root = deps.root || path.join(__dirname, '..', '..');
   const callModelText = deps.callModelText || deps.callOpenAIText;
+  const styleAnalysisModel = process.env.STYLE_CHAT_MODEL || process.env.CHAT_MODEL || 'gpt-5.6-terra';
   const dataDir = path.join(root, 'data');
   const dbPath = path.join(dataDir, 'account_styles.db');
   if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
@@ -325,7 +326,8 @@ module.exports = function createAccountStyleRoutes(deps) {
         if (!style.samples.length) { cb({ error: '请先添加样本文案' }); return; }
         const prompts = buildAnalyzePrompts(style);
         callModelText(prompts.systemPrompt, prompts.userPrompt, {
-          model: body.model || process.env.MODEL_STYLE_MODEL || process.env.OPENAI_STYLE_MODEL || 'gpt-5.5',
+          // Ignore stale clients that still submit the former gpt-5.5 model.
+          model: styleAnalysisModel,
           timeoutMs: 180000
         }).then(function(raw) {
           let parsed;
@@ -335,7 +337,7 @@ module.exports = function createAccountStyleRoutes(deps) {
           style.status = '待确认';
           saveLibrary(styles, function(saved) {
             if (saved.error) { cb(saved); return; }
-            cb({ ok: true, style: style, styleCard: style.styleCard, model: body.model || process.env.MODEL_STYLE_MODEL || process.env.OPENAI_STYLE_MODEL || 'gpt-5.5' });
+            cb({ ok: true, style: style, styleCard: style.styleCard, model: styleAnalysisModel });
           });
         }).catch(function(err) {
           cb({ error: err.message || '模型网关分析失败' });

@@ -46,7 +46,7 @@ export function deleteAccountStyleSample(id, sampleId) {
   })
 }
 
-export function analyzeAccountStyle(id, model = 'gpt-5.5') {
+export function analyzeAccountStyle(id, model = 'gpt-5.6-terra') {
   return request('/api/account-styles/analyze', {
     method: 'POST',
     body: { id, model }

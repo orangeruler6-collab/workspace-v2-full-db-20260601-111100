@@ -24,8 +24,11 @@ const requestedBatchSize = Math.max(1, Number(args.batchSize || process.env.ACCO
 const batchSize = 1;
 const batchPauseMs = Math.max(0, Number(args.batchPauseMs || process.env.ACCOUNT_DATA_BATCH_PAUSE_MS || 5000) || 0);
 const cleanupBetweenBatches = args.cleanupBetweenBatches !== 'false' && process.env.ACCOUNT_DATA_CLEANUP_BETWEEN_BATCHES !== 'false';
+const preCloseAllChrome = args.preCloseAllChrome !== 'false' && process.env.ACCOUNT_DATA_PRE_CLOSE_ALL_CHROME !== 'false';
 const skipDisconnected = args.skipDisconnected !== 'false' && process.env.ACCOUNT_DATA_SKIP_DISCONNECTED !== 'false';
-const abortAfterInfrastructureFailures = Math.max(0, Number(args.abortAfterInfrastructureFailures || process.env.ACCOUNT_DATA_ABORT_AFTER_INFRA_FAILURES || 5) || 0);
+const abortAfterInfrastructureFailures = Math.max(0, Number(args.abortAfterInfrastructureFailures || process.env.ACCOUNT_DATA_ABORT_AFTER_INFRA_FAILURES || 2) || 0);
+const bridgeRetries = Math.max(0, Number(args.bridgeRetries || process.env.ACCOUNT_DATA_BRIDGE_RETRIES || 0) || 0);
+const bridgeRetryDelayMs = Math.max(0, Number(args.bridgeRetryDelayMs || process.env.ACCOUNT_DATA_BRIDGE_RETRY_DELAY_MS || 5000) || 0);
 const profileCloseVerifyTimeoutMs = Math.max(1000, Number(args.profileCloseVerifyTimeoutMs || process.env.ACCOUNT_DATA_PROFILE_CLOSE_VERIFY_TIMEOUT_MS || 12000) || 12000);
 const profileCloseVerifyIntervalMs = Math.max(300, Number(args.profileCloseVerifyIntervalMs || process.env.ACCOUNT_DATA_PROFILE_CLOSE_VERIFY_INTERVAL_MS || 1000) || 1000);
 const childNodeOptions = mergeNodeOptions(process.env.NODE_OPTIONS || '', process.env.ACCOUNT_DATA_CHILD_NODE_OPTIONS || '--max-old-space-size=4096');
@@ -154,11 +157,21 @@ function mergeNodeOptions(current, addition) {
 }
 
 function infrastructureFailureText(value) {
-  return /Fatal process out of memory|heap out of memory|out of memory|chrome-error:\/\/chromewebdata|Browser connection dropped|Browser Bridge session may have restarted|Target tab .*not part of the current browser session|command_result_unknown|Target closed|Page crashed|RESULT_CODE_KILLED|WebSocket.*closed|Session closed|browser has been closed/i.test(String(value || ''));
+  return /Fatal process out of memory|heap out of memory|out of memory|chrome-error:\/\/chromewebdata|Browser connection dropped|Browser Bridge session may have restarted|Browser profile .*not connected|profile not connected|detached_mid_command|Detached while handling command|Target tab .*not part of the current browser session|command_result_unknown|Target closed|Page crashed|RESULT_CODE_KILLED|WebSocket.*closed|Session closed|browser has been closed/i.test(String(value || ''))
+    || /timeout:.*opencli.*(?:\bbrowser\b|\btab\b|\beval\b|\bclick\b)/i.test(String(value || ''));
+}
+
+function bridgeDisconnectText(value) {
+  return /not connected|profile not connected|Browser profile|Browser Bridge|detached_mid_command|Detached while handling command/i.test(String(value || ''))
+    || /timeout:.*opencli.*(?:\bbrowser\b|\btab\b|\beval\b|\bclick\b)/i.test(String(value || ''));
+}
+
+function loginRequiredFailureText(value) {
+  return /needs login|login required|not logged in|unauthorized|forbidden|passport\.bilibili\.com\/login|\u672a\u767b\u5f55|\u767b\u5f55\u5931\u6548|\u8bf7\u5148\u767b\u5f55|\u626b\u7801\u767b\u5f55|(?:^|\D)401(?:\D|$)|(?:^|\D)403(?:\D|$)/i.test(String(value || ''));
 }
 
 function isInfrastructureFailure(result) {
-  if (!result || result.ok || result.skipped) return false;
+  if (!result || result.ok || result.skipped || result.failureKind === 'login_required') return false;
   return infrastructureFailureText([
     result.error,
     result.stderrTail,
@@ -320,8 +333,25 @@ function run(command, argv, options = {}) {
     });
     let stdout = '';
     let stderr = '';
+    let timedOut = false;
     const timer = setTimeout(() => {
-      try { child.kill(); } catch (_) {}
+      timedOut = true;
+      stderr += `\nTIMEOUT after ${options.timeoutMs || childTimeoutMs}ms; terminating child process tree`;
+      if (process.platform === 'win32' && child.pid) {
+        try {
+          const killer = spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], {
+            windowsHide: true,
+            stdio: 'ignore'
+          });
+          killer.on('error', () => {
+            try { child.kill(); } catch (_) {}
+          });
+        } catch (_) {
+          try { child.kill(); } catch (_) {}
+        }
+      } else {
+        try { child.kill('SIGKILL'); } catch (_) {}
+      }
     }, options.timeoutMs || childTimeoutMs);
     child.stdout.on('data', chunk => { stdout += chunk.toString('utf8'); });
     child.stderr.on('data', chunk => { stderr += chunk.toString('utf8'); });
@@ -331,7 +361,7 @@ function run(command, argv, options = {}) {
     });
     child.on('close', code => {
       clearTimeout(timer);
-      resolve({ code: code == null ? 1 : code, stdout, stderr });
+      resolve({ code: timedOut ? 124 : (code == null ? 1 : code), stdout, stderr });
     });
   });
 }
@@ -436,19 +466,24 @@ async function verifyChromeProfilesClosed(directories, reason) {
   };
 }
 
-async function closeAllChrome(reason) {
-  if (process.env.ACCOUNT_DATA_FORCE_KILL_CHROME_AFTER_BATCH !== '1') return { ok: true, skipped: true, reason: reason || '' };
+async function closeAllChrome(reason, force) {
+  if (!force && process.env.ACCOUNT_DATA_FORCE_KILL_CHROME_AFTER_BATCH !== '1') return { ok: true, skipped: true, reason: reason || '' };
   const script = [
     `$rows=Get-CimInstance Win32_Process -Filter "name = 'chrome.exe'";`,
     '$ids=@();',
     '$rows | ForEach-Object { $ids += $_.ProcessId; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue };',
-    '$ids | Select-Object -Unique'
+    '$remaining=@(Get-CimInstance Win32_Process -Filter "name = \'chrome.exe\'" | Select-Object -ExpandProperty ProcessId);',
+    '[pscustomobject]@{ killed=$ids | Select-Object -Unique; remaining=$remaining } | ConvertTo-Json -Compress'
   ].join(' ');
   const result = await run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script], { timeoutMs: 60000 });
+  let details = {};
+  try { details = JSON.parse(String(result.stdout || '').trim() || '{}'); } catch (_) {}
+  const remaining = Array.isArray(details.remaining) ? details.remaining : (details.remaining ? [details.remaining] : []);
   return {
-    ok: result.code === 0,
+    ok: result.code === 0 && remaining.length === 0,
     reason: reason || '',
-    killedPids: String(result.stdout || '').trim().split(/\s+/).filter(Boolean),
+    killedPids: Array.isArray(details.killed) ? details.killed : (details.killed ? [details.killed] : []),
+    remainingPids: remaining,
     stderr: String(result.stderr || '').trim()
   };
 }
@@ -500,27 +535,56 @@ async function collectOneProfile(profile, batchIndex, platformOverride) {
   forwardArg(argv, 'browserOpenTimeoutMs');
   forwardArg(argv, 'browserEvalTimeoutMs');
   forwardArg(argv, 'browserClickTimeoutMs');
+  forwardArg(argv, 'pageReadyTimeoutMs');
+  forwardArg(argv, 'loginProbeTimeoutMs');
   forwardArg(argv, 'postOpenWaitMs');
   forwardArg(argv, 'downloadTimeoutMs');
+  forwardArg(argv, 'dualLaunchGapMs');
   forwardArg(argv, 'skipDisconnected');
   forwardArg(argv, 'allowNewContextFallback');
   forwardArg(argv, 'reconnectOnDisconnect');
   console.error(`[batch] ${profile}${platformOverride ? ':' + platformOverride : ''} start`);
-  const child = await run(process.execPath, argv, {
-    timeoutMs: childTimeoutMs,
-    env: Object.assign({}, process.env, childNodeOptions ? { NODE_OPTIONS: childNodeOptions } : {})
-  });
-  const latest = latestSummaryAfter(startedMs, artifactPrefix);
-  const summary = latest ? latest.summary : null;
-  const summaryFile = summary ? latest.full : '';
-  const disconnectText = [
-    summary?.profileState?.error,
-    ...(summary?.datasets || []).filter(item => item && item.ok === false).map(item => item.error),
-    child.stderr
-  ].filter(Boolean).join('\n');
-  const disconnected = /not connected|profile not connected|Browser profile/i.test(disconnectText);
-  const skipped = Boolean(skipDisconnected && disconnected);
-  const ok = skipped || (child.code === 0 && Boolean(summary && summary.ok !== false));
+  const attempts = [];
+  let child = null;
+  let summary = null;
+  let summaryFile = '';
+  let disconnectText = '';
+  let disconnected = false;
+  let authenticationMissing = false;
+  for (let attempt = 0; attempt <= bridgeRetries; attempt += 1) {
+    const attemptStartedMs = Date.now();
+    child = await run(process.execPath, argv, {
+      timeoutMs: childTimeoutMs,
+      env: Object.assign({}, process.env, childNodeOptions ? { NODE_OPTIONS: childNodeOptions } : {})
+    });
+    const latest = latestSummaryAfter(attemptStartedMs, artifactPrefix);
+    summary = latest ? latest.summary : null;
+    summaryFile = summary ? latest.full : '';
+    disconnectText = [
+      summary?.profileState?.error,
+      ...(summary?.datasets || []).filter(item => item && item.ok === false).map(item => item.error),
+      child.stderr
+    ].filter(Boolean).join('\n');
+    authenticationMissing = summary?.failure?.kind === 'login_required'
+      || loginRequiredFailureText(disconnectText);
+    disconnected = bridgeDisconnectText(disconnectText);
+    attempts.push({
+      attempt: attempt + 1,
+      startedAt: new Date(attemptStartedMs).toISOString(),
+      finishedAt: new Date().toISOString(),
+      exitCode: child.code,
+      summaryFile,
+      bridgeDisconnected: disconnected,
+      loginRequired: authenticationMissing,
+      error: tailText(disconnectText, 1000)
+    });
+    if (authenticationMissing || !disconnected || attempt >= bridgeRetries) break;
+    console.error(`[batch] ${profile}${platformOverride ? ':' + platformOverride : ''} bridge disconnected; retry ${attempt + 1}/${bridgeRetries}`);
+    if (bridgeRetryDelayMs) await wait(bridgeRetryDelayMs);
+  }
+  // Login is a terminal target failure, not a successful skip.
+  const skipped = false;
+  const ok = child.code === 0 && Boolean(summary && summary.ok !== false);
   const result = {
     ok,
     profile,
@@ -528,11 +592,28 @@ async function collectOneProfile(profile, batchIndex, platformOverride) {
     target: platformOverride ? `${profile}:${platformOverride}` : '',
     batch: batchIndex + 1,
     skipped,
-    skipReason: skipped ? 'profile_not_connected' : '',
+    skipReason: '',
     exitCode: child.code,
     summaryFile,
     platforms: profilePlatforms,
-    error: ok ? '' : (summary?.datasets || []).filter(item => item && item.ok === false).map(item => item.error).filter(Boolean).join('; ') || tailText(child.stderr, 1000),
+    bridgeDisconnected: disconnected,
+    retryAttempts: Math.max(0, attempts.length - 1),
+    attempts,
+    failureKind: authenticationMissing ? 'login_required' : disconnected ? 'browser_bridge_disconnected' : 'collection_failed',
+    retryable: !authenticationMissing && disconnected,
+    diagnostics: summary?.failure || {
+      requestedProfile: summary?.requestedProfile || profile,
+      resolvedProfile: summary?.profileState?.resolvedProfile || '',
+      daemonStatus: summary?.profileState?.daemon?.status || '',
+      profileStateError: summary?.profileState?.error || '',
+      launched: summary?.profileState?.launched || null
+    },
+    error: ok ? '' : [
+      summary?.failure?.error,
+      summary?.profileState?.error,
+      ...(summary?.datasets || []).filter(item => item && item.ok === false).map(item => item.error),
+      tailText(child.stderr, 1000)
+    ].filter(Boolean).join('; '),
     stdoutTail: tailText(child.stdout, 1000),
     stderrTail: tailText(child.stderr, 1000)
   };
@@ -543,12 +624,18 @@ async function collectOneProfile(profile, batchIndex, platformOverride) {
 async function main() {
   fs.mkdirSync(outDir, { recursive: true });
   if (!profiles.length) throw new Error('missing --profiles');
+  const preCollectionBrowserCleanup = preCloseAllChrome
+    ? await closeAllChrome('before account data collection', true)
+    : { ok: true, skipped: true };
+  if (!preCollectionBrowserCleanup.ok) {
+    throw new Error(`failed to close Chrome before collection: ${preCollectionBrowserCleanup.remainingPids.join(',') || preCollectionBrowserCleanup.stderr || 'unknown error'}`);
+  }
   const startedAt = new Date().toISOString();
   const results = [];
   const batchResults = [];
   let aborted = false;
   let abortReason = '';
-  let consecutiveInfrastructureFailureBatches = 0;
+  let consecutiveInfrastructureFailureProfiles = new Set();
   const workItems = uniqueTargets(targets).length
     ? uniqueTargets(targets)
     : profiles.map(profile => ({ profile, platform: '' }));
@@ -556,15 +643,29 @@ async function main() {
   let previousProfileDirectories = [];
   function persistProgress(extra = {}) {
     if (!writeState) return;
-    const completedTargets = results.map(item => item.target || item.profile).filter(Boolean);
+    const completedTargets = results
+      .filter(item => item && item.ok === true)
+      .map(item => item.target || item.profile)
+      .filter(Boolean);
+    const blockedTargets = results
+      .filter(item => item && item.failureKind === 'login_required')
+      .map(item => item.target || item.profile)
+      .filter(Boolean);
     const nextOffset = queueTotal ? ((queueOffset + completedTargets.length) % queueTotal) : 0;
     const current = safeReadJson(stateFile) || {};
     const patch = {
       ok: true,
       running: true,
-      trigger: current.trigger || collectTrigger,
+      trigger: collectTrigger,
       collectorPid: process.pid,
+      startedAt,
+      finishedAt: '',
+      targets: workItems.map(item => item.platform ? `${item.profile}:${item.platform}` : item.profile),
+      error: '',
+      failures: [],
+      exitCode: null,
       completedTargets,
+      blockedTargets,
       skippedProfiles: unique(results.filter(item => item.skipped).map(item => item.profile)),
       batchProgress: {
         completed: completedTargets.length,
@@ -611,7 +712,13 @@ async function main() {
     results.push(...settled);
     const activeFailures = settled.filter(item => !item.ok && !item.skipped);
     const infrastructureOnly = activeFailures.length > 0 && activeFailures.every(isInfrastructureFailure);
-    consecutiveInfrastructureFailureBatches = infrastructureOnly ? consecutiveInfrastructureFailureBatches + 1 : 0;
+    if (infrastructureOnly) {
+      for (const item of activeFailures) {
+        if (item.profile) consecutiveInfrastructureFailureProfiles.add(item.profile);
+      }
+    } else {
+      consecutiveInfrastructureFailureProfiles = new Set();
+    }
     const cleanup = cleanupBetweenBatches
       ? await closeChromeProfileDirectories(batch.map(item => profileDirectoryFor(item.profile)), `after batch ${batchIndex + 1}`)
       : [];
@@ -635,16 +742,16 @@ async function main() {
     });
     console.error(`[batch] group ${batchIndex + 1}/${profileBatches.length} done`);
     persistProgress();
-    if (abortAfterInfrastructureFailures && consecutiveInfrastructureFailureBatches >= abortAfterInfrastructureFailures) {
+    if (abortAfterInfrastructureFailures && consecutiveInfrastructureFailureProfiles.size >= abortAfterInfrastructureFailures) {
       aborted = true;
-      abortReason = `连续 ${consecutiveInfrastructureFailureBatches} 批浏览器/opencli 基础设施失败，已提前止损`;
+      abortReason = `连续 ${consecutiveInfrastructureFailureProfiles.size} 个不同 Profile 浏览器/opencli 基础设施失败，已提前止损`;
       console.error(`[batch] aborted: ${abortReason}`);
       break;
     }
     if (batchPauseMs && batchIndex < profileBatches.length - 1) await wait(batchPauseMs);
   }
   const summary = {
-    ok: !aborted && results.every(item => item.ok || item.skipped),
+    ok: !aborted && results.every(item => item.ok === true),
     aborted,
     abortReason,
     startedAt,
@@ -655,7 +762,10 @@ async function main() {
     requestedBatchSize,
     executionMode: 'serial',
     cleanupBetweenBatches,
+    preCollectionBrowserCleanup,
     skipDisconnected,
+    bridgeRetries,
+    bridgeRetryDelayMs,
     abortAfterInfrastructureFailures,
     childNodeOptions,
     platforms,
@@ -673,12 +783,19 @@ async function main() {
   if (writeState) {
     const now = new Date().toISOString();
     const currentState = safeReadJson(stateFile) || {};
-    const completedTargets = results.map(item => item.target || item.profile).filter(Boolean);
+    const completedTargets = results
+      .filter(item => item && item.ok === true)
+      .map(item => item.target || item.profile)
+      .filter(Boolean);
+    const blockedTargets = results
+      .filter(item => item && item.failureKind === 'login_required')
+      .map(item => item.target || item.profile)
+      .filter(Boolean);
     const nextOffset = queueTotal ? ((queueOffset + completedTargets.length) % queueTotal) : 0;
     const nextState = Object.assign({}, currentState, {
       ok: summary.ok,
       running: false,
-      trigger: currentState.trigger || collectTrigger,
+      trigger: collectTrigger,
       collectorPid: 0,
       startedAt,
       finishedAt: now,
@@ -693,9 +810,12 @@ async function main() {
       requestedBatchSize,
       executionMode: 'serial',
       cleanupBetweenBatches,
+      preCollectionBrowserCleanup,
       skipDisconnected,
       skippedProfiles: results.filter(item => item.skipped).map(item => item.profile),
       completedTargets,
+      blockedTargets,
+      loginRequiredTargets: blockedTargets,
       batchProgress: {
         completed: completedTargets.length,
         total: workItems.length,
@@ -704,11 +824,23 @@ async function main() {
         checkpointAt: now
       },
       error: summary.ok ? '' : 'batch collection failed',
+      // Record bridge failures for a later deliberate retry, but never arm an
+      // automatic retry after a memory-sensitive full collection.
+      recoverable: false,
+      retryableTargets: results
+        .filter(item => item && !item.ok && Boolean(item.retryable))
+        .map(item => item.target || item.profile)
+        .filter(Boolean),
       failures: results.filter(item => !item.ok && !item.skipped).map(item => ({
         profile: item.profile,
         platforms: item.platforms,
         error: item.error || 'collection failed',
-        summaryFile: item.summaryFile || ''
+        summaryFile: item.summaryFile || '',
+        category: item.failureKind || (item.bridgeDisconnected ? 'browser_bridge_disconnected' : 'collection_failed'),
+        retryable: Boolean(item.retryable),
+        retryAttempts: Number(item.retryAttempts) || 0,
+        attempts: item.attempts || [],
+        diagnostics: item.diagnostics || null
       })),
       stdoutTail: '',
       stderrTail: '',

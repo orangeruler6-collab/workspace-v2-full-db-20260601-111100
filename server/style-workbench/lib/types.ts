@@ -263,7 +263,7 @@ export type DraftAssets = {
 type DraftBase = {
   id: string;
   title: string;
-  mode: "topic" | "rewrite";
+  mode: "topic" | "rewrite" | "script" | "commentary";
   prompt: string;
   input?: string;
   supportDocLinks?: string;
@@ -281,6 +281,8 @@ export type WriteSourceDigest = {
   linkCount: number;
   textMaterialCount: number;
   onlyLinkCount: number;
+  videoLinkCount?: number;
+  documentLinkCount?: number;
   supportDocProvided?: boolean;
   webResearchEnabled?: boolean;
 };
@@ -323,6 +325,7 @@ export type Project = {
   slug: string;
   name: string;
   description?: string;
+  createdBy?: string;
   sourceAccountIds: string[];
   sourceMaterialIds?: string[];
   createdAt: string;
@@ -659,7 +662,7 @@ export type DouyinHotlistAccount = Pick<
 
 export type DouyinHotlistItem = {
   rank: number;
-  account: Pick<Account, "id" | "name" | "uid" | "avatarUrl">;
+  account: Pick<Account, "id" | "platform" | "name" | "uid" | "sourceUrl" | "avatarUrl">;
   video: VideoListItem;
   heatScore: number;
   ageHours?: number;

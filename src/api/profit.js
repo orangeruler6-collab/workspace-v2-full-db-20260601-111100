@@ -31,6 +31,30 @@ export function saveProfitTarget(payload) {
   })
 }
 
+export function listProfitStrategyItems(options = {}) {
+  return request('/api/profits/strategy-items', {
+    query: {
+      grp: options.grp,
+      year: options.year,
+      month: options.month
+    }
+  })
+}
+
+export function saveProfitStrategyItem(payload) {
+  return request('/api/profits/strategy-items/save', {
+    method: 'POST',
+    body: payload
+  })
+}
+
+export function deleteProfitStrategyItem(payload) {
+  return request('/api/profits/strategy-items/delete', {
+    method: 'POST',
+    body: payload
+  })
+}
+
 export function parseProfitText(text) {
   return request('/api/profits/parse', {
     method: 'POST',

@@ -1,4 +1,5 @@
 import { execFile } from "child_process";
+import { AsyncLocalStorage } from "async_hooks";
 import { existsSync } from "fs";
 import path from "path";
 import { promisify } from "util";
@@ -28,7 +29,17 @@ export type OpenCliTimingOptions = {
 export type RunOpenCliOptions = OpenCliTimingOptions & {
   timeout?: number;
   timingStage?: string;
+  profile?: string | null;
+  bypassProxy?: boolean;
+  useWindowsCommandShim?: boolean;
+  usePowerShellCommandShim?: boolean;
 };
+
+const openCliProfileContext = new AsyncLocalStorage<string>();
+
+export function withOpenCliProfile<T>(profile: string, operation: () => Promise<T>) {
+  return openCliProfileContext.run(profile.trim(), operation);
+}
 
 export function opencliBin() {
   return process.env.OPENCLI_BIN || "opencli";
@@ -63,13 +74,25 @@ function resolveWindowsOpenCliScript(configured: string) {
 export async function runOpenCli(args: string[], options: RunOpenCliOptions = {}) {
   let stdout: string;
   let stderr: string;
-  const runtime = resolveOpenCliCommand();
-  const profile = process.env.OPENCLI_PROFILE?.trim() || "";
-  const commandArgs = [
-    ...runtime.argsPrefix,
+  const usePowerShellCommandShim = options.usePowerShellCommandShim && process.platform === "win32";
+  const useWindowsCommandShim = options.useWindowsCommandShim && process.platform === "win32" && !usePowerShellCommandShim;
+  const runtime = usePowerShellCommandShim
+    ? { command: "powershell.exe", argsPrefix: [] }
+    : useWindowsCommandShim
+      ? { command: process.env.ComSpec || "cmd.exe", argsPrefix: [] }
+    : resolveOpenCliCommand();
+  const profile = options.profile === null
+    ? ""
+    : options.profile?.trim() || openCliProfileContext.getStore() || process.env.OPENCLI_PROFILE?.trim() || "";
+  const invocationArgs = [
     ...(profile ? ["--profile", profile] : []),
     ...args
   ];
+  const commandArgs = usePowerShellCommandShim
+    ? ["-NoLogo", "-Command", [opencliBin(), ...invocationArgs].map(quotePowerShellCommandArg).join(" ")]
+    : useWindowsCommandShim
+    ? ["/d", "/s", "/c", [opencliBin(), ...invocationArgs].map(quoteWindowsCommandArg).join(" ")]
+    : [...runtime.argsPrefix, ...invocationArgs];
   const startedAt = Date.now();
   let timingRecorded = false;
 
@@ -79,7 +102,7 @@ export async function runOpenCli(args: string[], options: RunOpenCliOptions = {}
       maxBuffer: 1024 * 1024 * 20,
       timeout: options.timeout,
       signal: options.signal,
-      env: buildRuntimeProxyEnv()
+      env: options.bypassProxy ? buildDirectNetworkEnv() : buildRuntimeProxyEnv()
     });
     stdout = result.stdout;
     stderr = result.stderr;
@@ -97,6 +120,24 @@ export async function runOpenCli(args: string[], options: RunOpenCliOptions = {}
 
   if (!timingRecorded) recordTiming(options, startedAt, true);
   return stdout.trim();
+}
+
+function quoteWindowsCommandArg(value: string) {
+  const text = String(value || "");
+  return /[\s"]/u.test(text) ? `"${text.replace(/"/g, '\\"')}"` : text;
+}
+
+function quotePowerShellCommandArg(value: string) {
+  const text = String(value || "");
+  return /[\s']/u.test(text) ? `'${text.replace(/'/g, "''")}'` : text;
+}
+
+function buildDirectNetworkEnv() {
+  const env = { ...process.env };
+  ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "USAGI_PROXY_URL"].forEach((key) => {
+    delete env[key];
+  });
+  return env;
 }
 
 export async function timeOpenCliOperation<T>(

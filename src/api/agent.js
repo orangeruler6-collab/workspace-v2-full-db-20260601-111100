@@ -66,6 +66,41 @@ export function runAgentTask(payload, signal) {
   })
 }
 
+export function uploadAgentAttachment(file, payload = {}, onProgress) {
+  return new Promise((resolve, reject) => {
+    const form = new FormData()
+    form.append('file', file, file.name)
+    Object.entries(payload || {}).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') form.append(key, String(value))
+    })
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', '/api/agent/attachments/upload', true)
+    const token = getAuthToken()
+    if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token)
+    xhr.upload.onprogress = event => {
+      if (event.lengthComputable && onProgress) onProgress(Math.round(event.loaded / event.total * 100))
+    }
+    xhr.onerror = () => reject(new Error('附件上传失败，请检查网络后重试'))
+    xhr.onload = () => {
+      let data = null
+      try { data = JSON.parse(xhr.responseText || '{}') } catch (e) {}
+      if (xhr.status < 200 || xhr.status >= 300 || !data || data.error || data.ok === false) {
+        reject(new Error(data?.error || `附件上传失败 (${xhr.status})`))
+        return
+      }
+      resolve(data)
+    }
+    xhr.send(form)
+  })
+}
+
+export function listAgentAttachments(draftId) {
+  return request('/api/agent/attachments/list', {
+    method: 'POST',
+    body: { draft_id: draftId }
+  })
+}
+
 export function previewAgentTools(payload) {
   return request('/api/agent/tools/preview', {
     method: 'POST',

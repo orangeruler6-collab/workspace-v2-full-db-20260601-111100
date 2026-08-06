@@ -16,7 +16,7 @@
     </header>
 
     <section class="vector-shell">
-      <aside class="vector-subnav">
+      <nav class="vector-subnav" aria-label="向量库子模块">
         <div class="subnav-title">
           <span>子模块</span>
           <strong>{{ totalCount }} 条</strong>
@@ -34,7 +34,7 @@
           </span>
           <em>{{ counts[cfg.key] || 0 }}</em>
         </button>
-      </aside>
+      </nav>
 
       <main class="vector-content">
         <div class="content-top">
@@ -144,8 +144,15 @@
 
             <div class="form-grid">
               <label class="field">
-                <span>账号</span>
-                <input class="inp" v-model="form.account" placeholder="必填，用于后续生成账号风格卡" />
+                <span>{{ curCollection === 'knowledge' ? '归属部门' : curCollection === 'projects' ? '项目名称' : '账号' }}</span>
+                <select v-if="curCollection === 'knowledge'" class="inp" v-model="form.account">
+                  <option value="MCN事业部">MCN事业部</option>
+                </select>
+                <input
+                  v-else
+                  class="inp"
+                  v-model="form.account"
+                  placeholder="必填，用于后续生成账号风格卡" />
               </label>
               <label v-if="curCollection !== 'wenan'" class="field">
                 <span>{{ form.itemType === 'style_card' ? '风格来源' : '子类' }}</span>
@@ -191,6 +198,38 @@
               </label>
             </template>
 
+            <template v-else-if="isDocumentCollection">
+              <label class="field">
+                <span>{{ curCollection === 'projects' ? '沉淀标题' : '知识标题' }}</span>
+                <input class="inp" v-model="form.case_tags" placeholder="可不填，将优先采用文档标题或文件名" />
+              </label>
+              <label class="field">
+                <span>备注（选填）</span>
+                <textarea class="inp source" v-model="form.golden_line" placeholder="补充这份资料的用途、适用范围或注意事项"></textarea>
+              </label>
+              <label class="field">
+                <span>云文档链接</span>
+                <div class="knowledge-link-row">
+                  <input class="inp" v-model="form.link" placeholder="企业微信文档或飞书云文档链接" />
+                  <button class="btn btn-ghost" type="button" :disabled="parsingKnowledgeLink || !form.link.trim()" @click="parseKnowledgeDocument(false)">
+                    {{ parsingKnowledgeLink ? '解析中...' : '解析正文' }}
+                  </button>
+                </div>
+              </label>
+              <div class="knowledge-upload-box">
+                <input ref="knowledgeFileInput" class="visually-hidden" type="file" accept=".doc,.docx,.xlsx,.xls,.xlsm,.csv,.pdf,.txt,.md" @change="handleKnowledgeFile" />
+                <button class="btn btn-ghost" type="button" :disabled="uploadingKnowledgeFile" @click="knowledgeFileInput?.click()">
+                  {{ uploadingKnowledgeFile ? `上传解析中 ${knowledgeUploadProgress}%` : '上传 Word / Excel' }}
+                </button>
+                <span v-if="form.knowledge_file_name">{{ form.knowledge_file_name }} · 已提取 {{ form.content.length }} 字</span>
+              </div>
+              <div v-if="knowledgeStatus" class="source-status" :class="{ error: knowledgeStatusType === 'error' }">{{ knowledgeStatus }}</div>
+              <details v-if="form.content" class="record-original knowledge-preview">
+                <summary>查看已解析正文（{{ form.content.length }} 字）</summary>
+                <pre>{{ form.content }}</pre>
+              </details>
+            </template>
+
             <template v-else>
               <label class="field">
                 <span>案例标签</span>
@@ -208,7 +247,7 @@
 
             <details class="ai-box">
               <summary>AI 辅助解析</summary>
-              <textarea class="inp ai-raw" v-model="aiRaw" placeholder="把原始文案、案例描述或 BF 需求粘进来，AI 会按当前子库字段拆出来。"></textarea>
+              <textarea class="inp ai-raw" v-model="aiRaw" placeholder="把原始文案、案例描述、BF 需求或部门资料粘进来，AI 会按当前子库字段拆出来。"></textarea>
               <div class="ai-actions">
                 <button class="btn btn-ghost" :disabled="analyzing || !aiRaw.trim()" @click="runAnalyze">
                   {{ analyzing ? '解析中...' : 'AI 拆字段' }}
@@ -234,7 +273,7 @@
               <div class="filters">
                 <input class="inp search" v-model="keyword" placeholder="搜索内容 / 标签 / 链接" />
                 <select class="inp compact" v-model="filterAccount">
-                  <option value="">全部账号</option>
+                  <option value="">{{ curCollection === 'knowledge' ? '全部部门' : curCollection === 'projects' ? '全部项目' : '全部账号' }}</option>
                   <option v-for="account in accountOptions" :key="account" :value="account">{{ account }}</option>
                 </select>
                 <select v-if="curCollection !== 'wenan'" class="inp compact" v-model="filterScene">
@@ -251,7 +290,7 @@
               </div>
               <div class="stat">
                 <strong>{{ accountOptions.length }}</strong>
-                <span>账号数</span>
+                <span>{{ curCollection === 'knowledge' ? '部门数' : curCollection === 'projects' ? '项目数' : '账号数' }}</span>
               </div>
               <div v-if="curCollection !== 'wenan'" class="stat">
                 <strong>{{ sceneOptions.length }}</strong>
@@ -277,7 +316,7 @@
             <div v-if="loading" class="empty-state">正在加载...</div>
             <div v-else-if="!listD.length" class="empty-state">
               <strong>还没有可显示的数据</strong>
-              <span>切换筛选条件，或者先在左侧录入第一条。</span>
+              <span>切换筛选条件，或者先录入第一条。</span>
             </div>
             <div v-else class="record-list">
               <article
@@ -287,14 +326,27 @@
                 :class="{ 'is-style-card': item.type === 'style_card' }">
                 <div class="record-main">
                   <div class="record-title">{{ mainTitle(item) }}</div>
-                  <p class="record-summary">{{ originalPreview(item) }}</p>
+                  <p class="record-summary">{{ recordPreview(item) }}</p>
                   <div class="record-meta">
                     <span>{{ item.account || '通用' }}</span>
-                    <span v-if="originalText(item)" class="source-chip">原文 {{ originalText(item).length }} 字</span>
+                    <span v-if="isDocumentCollection && recordBody(item)" class="source-chip">已收录正文</span>
+                    <span v-else-if="!isDocumentCollection && originalText(item)" class="source-chip">原文 {{ Number(item.text_length) || originalText(item).length }} 字</span>
+                    <a
+                      v-if="recordLink(item)"
+                      class="source-link"
+                      :href="recordLink(item)"
+                      :title="recordLink(item)"
+                      target="_blank"
+                      rel="noopener noreferrer">打开来源 ↗</a>
+                    <button
+                      v-if="recordFile(item)"
+                      class="source-link"
+                      type="button"
+                      @click="downloadRecordFile(item)">下载附件 ↓</button>
                   </div>
-                  <details v-if="originalText(item)" class="record-original">
-                    <summary>查看原文</summary>
-                    <pre>{{ originalText(item) }}</pre>
+                  <details v-if="recordBody(item)" class="record-original">
+                    <summary>{{ isDocumentCollection ? '查看正文' : '查看原文' }}</summary>
+                    <pre>{{ recordBody(item) }}</pre>
                   </details>
                 </div>
                 <div class="record-actions">
@@ -320,12 +372,15 @@ import {
   analyzeVectorText,
   collectVectorAccount,
   deleteVectorItem,
+  downloadKnowledgeFile,
   getVectorFacets,
   getVectorItem,
   getVectorStats,
   listVectorItems,
+  parseKnowledgeLink,
   prepareVectorAccountItems,
-  prepareVectorCopyItems
+  prepareVectorCopyItems,
+  uploadKnowledgeFile
 } from '../api/vector'
 import { readFeishu, transcribeVideo } from '../api/tools'
 import { useConfirm } from '../composables/useConfirm'
@@ -364,13 +419,39 @@ const collections = [
     desc: '收集优秀案例、差评案例、数据复盘，给复盘和选题做证据。',
     tags: ['案例标签', '复盘', '链接'],
     scenes: ['优秀案例', '差评案例', '数据复盘']
+  },
+  {
+    key: 'knowledge',
+    title: '部门知识库',
+    short: '制度 / 流程 / 经验',
+    icon: '📚',
+    kicker: 'TEAM KNOWLEDGE',
+    desc: '沉淀部门制度、业务流程、操作手册和培训资料，供项目与 AI 持续检索调用。',
+    tags: ['制度规范', '业务流程', '操作手册', '培训资料'],
+    scenes: ['制度规范', '业务流程', '操作手册', '培训资料', '常见问题']
+  },
+  {
+    key: 'projects',
+    title: '项目沉淀',
+    short: '方案 / 执行 / 复盘',
+    icon: '🗂️',
+    kicker: 'PROJECT ARCHIVE',
+    desc: '按项目沉淀方案、执行记录、交付成果和复盘结论，方便后续同类项目直接检索复用。',
+    tags: ['项目方案', '执行记录', '交付成果', '项目复盘'],
+    scenes: ['项目方案', '执行记录', '交付成果', '项目复盘', '客户反馈']
   }
 ]
 
 const curCollection = ref('wenan')
 const listD = ref([])
-const counts = reactive({ wenan: 0, bf: 0, cases: 0 })
-const facets = reactive({ wenan: { accounts: [], scenes: [] }, bf: { accounts: [], scenes: [] }, cases: { accounts: [], scenes: [] } })
+const counts = reactive({ wenan: 0, bf: 0, cases: 0, knowledge: 0, projects: 0 })
+const facets = reactive({
+  wenan: { accounts: [], scenes: [] },
+  bf: { accounts: [], scenes: [] },
+  cases: { accounts: [], scenes: [] },
+  knowledge: { accounts: [], scenes: [] },
+  projects: { accounts: [], scenes: [] }
+})
 const currentTotal = ref(0)
 const pageSize = 60
 const offset = ref(0)
@@ -396,6 +477,12 @@ const collectedItems = ref([])
 const selectedCollectedIds = ref([])
 const preparedDrafts = ref([])
 const confirmingDraftId = ref('')
+const parsingKnowledgeLink = ref(false)
+const uploadingKnowledgeFile = ref(false)
+const knowledgeUploadProgress = ref(0)
+const knowledgeStatus = ref('')
+const knowledgeStatusType = ref('')
+const knowledgeFileInput = ref(null)
 let filterTimer = null
 
 const form = reactive({
@@ -410,7 +497,9 @@ const form = reactive({
   marketing_target: '',
   content_direction: '',
   case_tags: '',
-  link: ''
+  link: '',
+  knowledge_file_id: '',
+  knowledge_file_name: ''
 })
 const collector = reactive({
   platform: 'douyin',
@@ -420,6 +509,7 @@ const collector = reactive({
 
 const currentConfig = computed(() => collections.find(item => item.key === curCollection.value) || collections[0])
 const totalCount = computed(() => Object.values(counts).reduce((sum, value) => sum + (Number(value) || 0), 0))
+const isDocumentCollection = computed(() => ['knowledge', 'projects'].includes(curCollection.value))
 const availableScenes = computed(() => {
   return currentConfig.value.scenes || []
 })
@@ -434,6 +524,7 @@ const styleCards = computed(() => listD.value.filter(item => item.type === 'styl
 const canSubmit = computed(() => {
   if (curCollection.value === 'wenan') return form.account.trim() && (form.source.trim() || form.link.trim() || form.feishu_link.trim())
   if (curCollection.value === 'bf') return form.content_direction.trim() || form.marketing_target.trim()
+  if (isDocumentCollection.value) return Boolean(form.case_tags.trim() || form.golden_line.trim() || form.content.trim() || form.link.trim() || form.knowledge_file_id)
   return form.content.trim() || form.case_tags.trim() || form.link.trim()
 })
 function unique(values) {
@@ -479,6 +570,8 @@ function mainTitle(item) {
     return shortText(item.hook || item.golden_line || item.source_title || item.case_tags || '文案素材', 36)
   }
   if (curCollection.value === 'bf') return shortText(item.marketing_target || item.scene || item.account || 'BF素材', 36)
+  if (curCollection.value === 'knowledge') return shortText(item.case_tags || item.scene || item.account || '部门知识', 36)
+  if (curCollection.value === 'projects') return shortText(item.case_tags || item.scene || item.account || '项目沉淀', 36)
   return shortText(item.case_tags || item.scene || item.account || '案例素材', 36)
 }
 
@@ -498,6 +591,49 @@ function originalText(item) {
 
 function originalPreview(item) {
   return shortText(originalText(item) || mainBody(item), 120)
+}
+
+function recordBody(item) {
+  const text = originalText(item)
+  if (!isDocumentCollection.value) return text
+  const title = String(item.case_tags || '').trim()
+  return text && text !== title ? text : ''
+}
+
+function recordLink(item) {
+  const direct = normalizeSourceUrl(item.link || '')
+  if (/^https?:\/\//i.test(direct)) return direct
+  const candidates = [item.progression, item.source, item.content, item.text]
+  for (const candidate of candidates) {
+    const match = String(candidate || '').match(/https?:\/\/[^\s<>"']+/i)
+    if (match) return normalizeSourceUrl(match[0])
+  }
+  return ''
+}
+
+function recordFile(item) {
+  const match = String(item.source || '').match(/^knowledge-file:\/\/([^/|]+)(?:[\/|](.+))?$/i)
+  if (!match) return null
+  let filename = match[2] || '知识库附件'
+  try { filename = decodeURIComponent(filename) } catch (e) {}
+  return { id: match[1], filename }
+}
+
+async function downloadRecordFile(item) {
+  const file = recordFile(item)
+  if (!file) return
+  try {
+    await downloadKnowledgeFile(file.id, file.filename)
+  } catch (error) {
+    showToast(`附件下载失败：${error.message}`, 'error')
+  }
+}
+
+function recordPreview(item) {
+  const body = recordBody(item)
+  if (body) return shortText(body, 120)
+  if (isDocumentCollection.value && recordLink(item)) return '已关联来源文档，可点击下方直接查看。'
+  return originalPreview(item)
 }
 
 function normalizeSourceUrl(url) {
@@ -700,7 +836,7 @@ async function confirmDraft(draft) {
 
 function resetForm() {
   editId.value = ''
-  form.account = ''
+  form.account = curCollection.value === 'knowledge' ? 'MCN事业部' : ''
   form.itemType = 'copy'
   form.scene = curCollection.value === 'wenan' ? '文案' : (currentConfig.value.scenes || [])[0]
   form.content = ''
@@ -712,6 +848,11 @@ function resetForm() {
   form.content_direction = ''
   form.case_tags = ''
   form.link = ''
+  form.knowledge_file_id = ''
+  form.knowledge_file_name = ''
+  knowledgeStatus.value = ''
+  knowledgeStatusType.value = ''
+  knowledgeUploadProgress.value = 0
   analyzeError.value = ''
   sourceStatus.value = ''
   sourceStatusType.value = ''
@@ -774,12 +915,77 @@ function buildPayload() {
       content_direction: form.content_direction
     }
   }
+  if (isDocumentCollection.value) {
+    const fileSource = form.knowledge_file_id
+      ? `knowledge-file://${form.knowledge_file_id}/${encodeURIComponent(form.knowledge_file_name || '知识库附件')}`
+      : form.source
+    return {
+      ...base,
+      account: curCollection.value === 'knowledge' ? 'MCN事业部' : (form.account.trim() || '通用项目'),
+      type: curCollection.value === 'knowledge' ? 'knowledge' : 'project',
+      source: fileSource,
+      text: [form.golden_line, form.content].filter(Boolean).join('\n\n') || form.case_tags || form.link,
+      golden_line: form.golden_line,
+      case_tags: form.case_tags.trim() || form.knowledge_file_name.replace(/\.[^.]+$/, '') || (curCollection.value === 'knowledge' ? '部门知识' : '项目沉淀'),
+      link: form.link
+    }
+  }
   return {
     ...base,
     type: 'case',
     text: form.content || form.case_tags || form.link,
     case_tags: form.case_tags,
     link: form.link
+  }
+}
+
+async function parseKnowledgeDocument(silent = false) {
+  silent = silent === true
+  const url = form.link.trim()
+  if (!url) return false
+  parsingKnowledgeLink.value = true
+  knowledgeStatus.value = '正在读取云文档正文...'
+  knowledgeStatusType.value = ''
+  try {
+    const result = await parseKnowledgeLink(url)
+    form.content = result.text || ''
+    if (!form.case_tags.trim() && result.title) form.case_tags = result.title
+    knowledgeStatus.value = `云文档已解析，共 ${Number(result.text_length) || form.content.length} 字`
+    if (!silent) showToast('云文档正文已解析', 'success')
+    return true
+  } catch (error) {
+    knowledgeStatus.value = `云文档解析失败：${error.message}`
+    knowledgeStatusType.value = 'error'
+    if (silent) throw error
+    return false
+  } finally {
+    parsingKnowledgeLink.value = false
+  }
+}
+
+async function handleKnowledgeFile(event) {
+  const file = event?.target?.files?.[0]
+  if (!file) return
+  uploadingKnowledgeFile.value = true
+  knowledgeUploadProgress.value = 0
+  knowledgeStatus.value = '正在上传并解析附件...'
+  knowledgeStatusType.value = ''
+  try {
+    const result = await uploadKnowledgeFile(file, progress => { knowledgeUploadProgress.value = progress })
+    const uploaded = result.file || {}
+    form.knowledge_file_id = uploaded.id || ''
+    form.knowledge_file_name = uploaded.filename || file.name
+    form.content = uploaded.text || ''
+    if (!form.case_tags.trim()) form.case_tags = uploaded.title || file.name.replace(/\.[^.]+$/, '')
+    knowledgeStatus.value = `附件解析完成，共提取 ${Number(uploaded.parsed_length) || form.content.length} 字`
+    showToast('附件已上传并解析', 'success')
+  } catch (error) {
+    knowledgeStatus.value = `附件解析失败：${error.message}`
+    knowledgeStatusType.value = 'error'
+  } finally {
+    uploadingKnowledgeFile.value = false
+    knowledgeUploadProgress.value = 100
+    if (event?.target) event.target.value = ''
   }
 }
 
@@ -790,6 +996,9 @@ async function saveItem() {
   }
   saving.value = true
   try {
+    if (isDocumentCollection.value && form.link.trim() && !form.content.trim()) {
+      await parseKnowledgeDocument(true)
+    }
     if (curCollection.value === 'wenan' && hasExtractableSource.value && !form.source.trim()) {
       await extractSources()
       if (!form.source.trim()) throw new Error('来源还没有提取到正文，暂不入库')
@@ -845,6 +1054,14 @@ async function editItem(item) {
   form.content_direction = item.content_direction || ''
   form.case_tags = item.case_tags || ''
   form.link = item.link || ''
+  if (curCollection.value === 'knowledge') {
+    const file = recordFile(item)
+    form.account = 'MCN事业部'
+    form.golden_line = item.golden_line || ''
+    form.content = recordBody(item) || ''
+    form.knowledge_file_id = file?.id || ''
+    form.knowledge_file_name = file?.filename || ''
+  }
   focusEditor()
 }
 
@@ -990,8 +1207,8 @@ onMounted(async () => {
 
 <style scoped>
 .vector-page {
-  height: 100%;
-  overflow: auto;
+  min-height: 100%;
+  overflow: visible;
   padding: 18px;
   color: var(--text);
 }
@@ -1042,7 +1259,7 @@ onMounted(async () => {
 
 .vector-shell {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   align-items: start;
 }
@@ -1060,15 +1277,21 @@ onMounted(async () => {
 .vector-subnav {
   position: sticky;
   top: 12px;
-  border-radius: 22px;
-  padding: 12px;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: minmax(96px, .38fr) repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  align-items: stretch;
+  border-radius: 18px;
+  padding: 8px;
 }
 
 .subnav-title {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 8px 8px 12px;
+  padding: 8px 10px;
+  border-right: 1px solid var(--border);
   color: var(--text-dim);
   font-size: 12px;
 }
@@ -1080,8 +1303,9 @@ onMounted(async () => {
 .subnav-item {
   width: 100%;
   border: 1px solid transparent;
-  border-radius: 16px;
-  padding: 12px;
+  min-width: 0;
+  border-radius: 13px;
+  padding: 9px 11px;
   display: grid;
   grid-template-columns: 34px 1fr auto;
   gap: 10px;
@@ -1098,6 +1322,10 @@ onMounted(async () => {
   background: var(--panel-bg-hover);
   border-color: var(--border-mid);
   transform: translateY(-1px);
+}
+
+.subnav-item.active {
+  box-shadow: inset 3px 0 0 var(--primary);
 }
 
 .subnav-icon {
@@ -1578,9 +1806,6 @@ textarea.inp {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-height: 58vh;
-  overflow: auto;
-  padding-right: 4px;
 }
 
 .record-card {
@@ -1623,6 +1848,65 @@ textarea.inp {
   font-size: 11px;
 }
 
+.record-meta .source-link {
+  appearance: none;
+  cursor: pointer;
+  padding: 5px 9px;
+  border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 9%, var(--panel-bg));
+  color: var(--primary);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.record-meta .source-link:hover {
+  border-color: color-mix(in srgb, var(--primary) 48%, var(--border));
+  background: color-mix(in srgb, var(--primary) 15%, var(--panel-bg));
+}
+
+.knowledge-link-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.knowledge-upload-box {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  padding: 11px;
+  border: 1px dashed color-mix(in srgb, var(--primary) 26%, var(--border));
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--primary) 5%, var(--panel-bg-soft));
+}
+
+.knowledge-upload-box span {
+  min-width: 0;
+  color: var(--text-dim);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.knowledge-preview {
+  margin-top: 0;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
 .record-original {
   margin-top: 10px;
   border: 1px solid var(--border);
@@ -1642,8 +1926,6 @@ textarea.inp {
 .record-original pre {
   margin: 0;
   padding: 0 10px 10px;
-  max-height: 220px;
-  overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--text);
@@ -1703,19 +1985,12 @@ textarea.inp {
 }
 
 @media (max-width: 1180px) {
-  .vector-shell,
   .workspace {
     grid-template-columns: 1fr;
   }
 
   .vector-subnav {
-    position: static;
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-  }
-
-  .subnav-title {
-    grid-column: 1 / -1;
+    grid-template-columns: minmax(92px, .34fr) repeat(5, minmax(0, 1fr));
   }
 }
 
@@ -1732,10 +2007,30 @@ textarea.inp {
     flex-direction: column;
   }
 
-  .vector-subnav,
   .form-grid,
   .stats-strip {
     grid-template-columns: 1fr;
+  }
+
+  .vector-subnav {
+    position: static;
+    display: flex;
+    align-items: stretch;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+
+  .knowledge-link-row {
+    grid-template-columns: 1fr;
+  }
+
+  .subnav-title {
+    flex: 0 0 112px;
+  }
+
+  .subnav-item {
+    flex: 0 0 190px;
   }
 
   .filters,

@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const { resolveProductionChrome } = require('../server/lib/productionChrome.cjs');
 const XLSX = require('xlsx');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -17,7 +18,7 @@ const TEXT = {
   refresh: '\u5237\u65b0\u6570\u636e'
 };
 
-const CHROME = process.env.CHROME_BIN || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const CHROME = resolveProductionChrome([process.env.CHROME_BIN]) || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const OPENCLI = process.env.OPENCLI_BIN || path.join(process.env.APPDATA || path.join(process.env.USERPROFILE, 'AppData', 'Roaming'), 'npm', 'opencli.cmd');
 const EXTENSION = process.env.OPENCLI_EXTENSION_DIR || 'C:\\Users\\Administrator\\Documents\\Codex\\opencli-extension-loadable';
 const DOWNLOADS = path.join(process.env.USERPROFILE || '', 'Downloads');

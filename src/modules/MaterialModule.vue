@@ -8,11 +8,7 @@
     @drop.prevent="onDrop">
     <header class="module-page-header material-header">
       <div class="module-page-title">
-        <span class="module-page-icon">🗃️</span>
-        <div class="module-page-copy">
-          <div class="module-page-kicker">MATERIAL NAS</div>
-          <h2>素材库</h2>
-        </div>
+        <h2>素材库</h2>
       </div>
       <div class="type-tabs">
         <button
@@ -27,39 +23,14 @@
       <div class="header-actions module-page-actions">
         <button class="btn btn-ghost btn-sm" @click="triggerUpload()">上传素材</button>
         <button class="btn btn-ghost btn-sm" @click="loadList()" :disabled="loading">刷新</button>
-        <span class="stat-pill">当前 {{ total }} 个 · {{ formatSize(totalSize) }}</span>
         <button class="btn btn-ghost btn-sm" @click="toggleBasketOpen">剪辑篮 {{ clipBasketCount }}</button>
-        <button class="btn btn-ghost btn-sm" @click="runUndo" :disabled="!undoStack.length">撤回 Ctrl+Z</button>
+        <span v-if="uploading" class="upload-msg">上传 {{ uploadCurrentName || '素材' }} · {{ uploadCurrentPct }}%</span>
         <span v-if="uploadMsg" class="upload-msg" :class="uploadMsgType">{{ uploadMsg }}</span>
       </div>
     </header>
 
     <div class="nas-layout">
       <aside class="nas-sidebar">
-        <section
-          class="upload-zone"
-          :class="{ dragover: dragging }"
-          @click="triggerUpload()"
-          @drop.prevent.stop="onDrop"
-          @dragenter.prevent.stop="onDragEnter"
-          @dragover.prevent.stop="onDragOver"
-          @dragleave.prevent.stop="onDragLeave">
-          <div class="upload-icon">+</div>
-          <div class="upload-title">拖拽或点击上传</div>
-          <div class="upload-sub">上传到内网文件系统：{{ currentFolderLabel }}</div>
-          <div v-if="uploading" class="upload-progress">
-            <div class="upload-file-row">
-              <span :title="uploadCurrentName">{{ uploadQueueText }} {{ uploadCurrentName || '上传中' }}</span>
-              <strong>{{ uploadCurrentPct }}%</strong>
-            </div>
-            <div class="progress-bar"><div class="progress-fill" :style="{ width: uploadPct + '%' }"></div></div>
-            <div class="upload-speed-row">
-              <span>{{ uploadSpeedText || '计算速率...' }}</span>
-              <span v-if="uploadEtaText">剩余 {{ uploadEtaText }}</span>
-              <span>总进度 {{ uploadPct }}%</span>
-            </div>
-          </div>
-        </section>
         <input ref="uploadInputRef" type="file" :accept="typeExts[materialType]" multiple hidden @change="onFileSelect" />
 
         <section class="tree-panel">
@@ -108,13 +79,6 @@
           </div>
         </section>
 
-        <section class="storage-card">
-          <span>存储概览</span>
-          <strong>{{ formatSize(storage?.indexed_size || 0) }}</strong>
-          <p>已入库 {{ storage?.indexed_count || 0 }} 个素材</p>
-          <p>内网文件系统 {{ storage?.remote_count || 0 }} 个文件 · {{ formatSize(storage?.remote_size || 0) }}</p>
-          <small :title="storage?.root">{{ storage?.storage_mode === 'internal-file-store' ? '内网文件系统已启用' : '兼容模式：服务端暂存' }}</small>
-        </section>
       </aside>
 
       <main class="nas-main" :class="{ 'has-detail': detailItem || detailFolder }" @contextmenu="showBlankCtxMenu($event)">
@@ -159,22 +123,37 @@
           </div>
         </section>
 
-        <section class="category-strip">
-          <button class="cat-chip" :class="{ active: selectedCat === ALL_CATEGORY }" @click="selectCategory(ALL_CATEGORY)">全部</button>
-          <button
-            v-for="cat in categories"
-            :key="cat.category"
-            class="cat-chip"
-            :class="{ active: selectedCat === cat.category }"
-            @click="selectCategory(cat.category)">
-            {{ cat.category }} {{ cat.cnt }}
-          </button>
+        <section class="category-strip" aria-label="素材筛选">
+          <div class="filter-row">
+            <span>分类</span>
+            <button class="cat-chip" :class="{ active: selectedCat === ALL_CATEGORY }" @click="selectCategory(ALL_CATEGORY)">全部</button>
+            <button
+              v-for="cat in categories"
+              :key="cat.category"
+              class="cat-chip"
+              :class="{ active: selectedCat === cat.category }"
+              @click="selectCategory(cat.category)">
+              {{ cat.category }} {{ cat.cnt }}
+            </button>
+          </div>
+          <div v-if="tagOptions.length" class="filter-row">
+            <span>标签</span>
+            <button class="cat-chip" :class="{ active: !selectedTag }" @click="toggleTagFilter('')">全部标签</button>
+            <button
+              v-for="tag in tagOptions"
+              :key="tag"
+              class="cat-chip"
+              :class="{ active: selectedTag === tag }"
+              @click="toggleTagFilter(tag)">
+              {{ tag }}
+            </button>
+          </div>
         </section>
 
         <section class="content-section">
           <div class="section-title">
             <span>当前目录</span>
-            <em>{{ visibleFolders.length }} 个文件夹 · {{ total }} 个素材 · {{ formatSize(totalSize) }}</em>
+            <em>{{ visibleFolders.length }} 个文件夹 · {{ selectedTag ? filteredList.length : total }} 个素材 · {{ formatSize(totalSize) }}</em>
           </div>
 
           <div v-if="projectBindingHint && !selectedCount" class="context-bar">
@@ -212,7 +191,7 @@
             </div>
           </div>
 
-          <div v-else-if="!visibleFolders.length && list.length === 0" class="list-empty">
+          <div v-else-if="!visibleFolders.length && filteredList.length === 0" class="list-empty">
             <div class="empty-icon">∅</div>
             <div class="empty-text">当前目录没有素材</div>
             <div class="empty-sub">可以新建子文件夹、上传素材，或从 AI剪辑自动入库。</div>
@@ -247,7 +226,7 @@
               </div>
             </article>
             <article
-              v-for="item in list"
+              v-for="item in filteredList"
               :key="item.id"
               class="material-card"
               :class="{ selected: isSelected(item) }"
@@ -330,7 +309,7 @@
               </span>
             </div>
             <div
-              v-for="item in list"
+              v-for="item in filteredList"
               :key="item.id"
               class="table-row"
               :class="{ selected: isSelected(item) }"
@@ -613,6 +592,7 @@
 </template>
 
 <script setup>
+import { computed, ref, watch } from 'vue'
 import { useMaterialLibrary } from './materials/useMaterialLibrary'
 
 const props = defineProps({
@@ -632,12 +612,10 @@ const {
   categories,
   total,
   totalSize,
-  storage,
   folderRows,
   visibleFolders,
   rootFolderStats,
   currentFolder,
-  currentFolderLabel,
   breadcrumbItems,
   newFolderName,
   folderLoading,
@@ -659,14 +637,10 @@ const {
   list,
   dragging,
   uploading,
-  uploadPct,
   uploadMsg,
   uploadMsgType,
   uploadCurrentPct,
   uploadCurrentName,
-  uploadSpeedText,
-  uploadEtaText,
-  uploadQueueText,
   onDragEnter,
   onDragOver,
   onDragLeave,
@@ -716,7 +690,6 @@ const {
   folderMoveNaming,
   folderMoveTarget,
   dragOverFolder,
-  undoStack,
   clipBasketItems,
   clipBasketCount,
   basketOpen,
@@ -739,7 +712,6 @@ const {
   removeFromClipBasket,
   clearClipBasket,
   toggleBasketOpen,
-  runUndo,
   batchDeleteSelected,
   batchMoveSelected,
   batchAiTagSelected,
@@ -764,6 +736,40 @@ const {
   ctxDelete,
   ctxChangeCategory
 } = useMaterialLibrary(props)
+
+const selectedTag = ref('')
+const tagOptions = computed(() => {
+  const tags = new Map()
+  for (const item of list.value || []) {
+    const values = Array.isArray(item.tags) ? item.tags : String(item.tags || '').split(/[,，]/)
+    for (const raw of values) {
+      const tag = String(raw || '').trim()
+      if (!tag || tag.length > 18) continue
+      tags.set(tag, (tags.get(tag) || 0) + 1)
+    }
+  }
+  return [...tags.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-Hans-CN'))
+    .slice(0, 36)
+    .map(([tag]) => tag)
+})
+const filteredList = computed(() => {
+  if (!selectedTag.value) return list.value || []
+  return (list.value || []).filter(item => {
+    const values = Array.isArray(item.tags) ? item.tags : String(item.tags || '').split(/[,，]/)
+    return values.some(tag => String(tag || '').trim() === selectedTag.value)
+  })
+})
+
+// 切换目录、类型或翻页后，不能保留一个当前页面不存在的旧标签，
+// 否则会把素材列表错误地筛成空白。
+watch(tagOptions, options => {
+  if (selectedTag.value && !options.includes(selectedTag.value)) selectedTag.value = ''
+})
+
+function toggleTagFilter(tag) {
+  selectedTag.value = selectedTag.value === tag ? '' : tag
+}
 
 function toggleBgmTag(tag) {
   const tags = editTagsStr.value.split(',').map(t => t.trim()).filter(Boolean)
@@ -840,7 +846,6 @@ function fileTypeLabel(item) {
   gap: 10px;
 }
 
-.stat-pill,
 .upload-msg {
   max-width: 320px;
   padding: 6px 12px;
@@ -861,7 +866,7 @@ function fileTypeLabel(item) {
   min-height: 0;
   flex: 1;
   display: grid;
-  grid-template-columns: 310px minmax(0, 1fr) auto;
+  grid-template-columns: 230px minmax(0, 1fr) auto;
   gap: 16px;
   overflow: hidden;
 }
@@ -875,13 +880,10 @@ function fileTypeLabel(item) {
 
 .nas-sidebar {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 12px;
+  min-height: 0;
 }
 
-.upload-zone,
 .tree-panel,
-.storage-card,
 .scan-card,
 .nas-toolbar,
 .category-strip,
@@ -890,83 +892,6 @@ function fileTypeLabel(item) {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
-}
-
-.upload-zone {
-  padding: 16px;
-  cursor: pointer;
-  text-align: center;
-  border-style: dashed;
-}
-
-.upload-zone:hover,
-.upload-zone.dragover {
-  border-color: var(--accent);
-  background: rgba(0, 245, 212, 0.05);
-}
-
-.upload-icon {
-  font-size: 26px;
-  color: var(--accent);
-}
-
-.upload-title {
-  margin-top: 4px;
-  color: var(--text);
-  font-weight: 700;
-}
-
-.upload-sub {
-  margin-top: 4px;
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.upload-progress {
-  margin-top: 12px;
-}
-
-.upload-file-row,
-.upload-speed-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.upload-file-row {
-  margin-bottom: 7px;
-}
-
-.upload-file-row span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.upload-file-row strong {
-  color: var(--text);
-  font-size: 12px;
-}
-
-.upload-speed-row {
-  margin-top: 7px;
-  flex-wrap: wrap;
-}
-
-.progress-bar {
-  height: 5px;
-  background: var(--surface2);
-  border-radius: 999px;
-  overflow: hidden;
-}
-
-.progress-fill {
-  height: 100%;
-  background: linear-gradient(90deg, var(--accent), var(--primary));
 }
 
 .tree-panel {
@@ -984,8 +909,7 @@ function fileTypeLabel(item) {
   border-bottom: 1px solid var(--border);
 }
 
-.panel-head span,
-.storage-card span {
+.panel-head span {
   display: block;
   color: var(--text-muted);
   font-size: 11px;
@@ -1109,28 +1033,6 @@ function fileTypeLabel(item) {
   padding: 10px;
   color: var(--text-muted);
   font-size: 12px;
-}
-
-.storage-card {
-  padding: 14px;
-}
-
-.storage-card strong {
-  display: block;
-  margin-top: 4px;
-  color: var(--text);
-  font-size: 22px;
-}
-
-.storage-card p,
-.storage-card small {
-  display: block;
-  margin: 6px 0 0;
-  color: var(--text-muted);
-  font-size: 11px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .nas-main {
@@ -1309,10 +1211,24 @@ function fileTypeLabel(item) {
 }
 
 .category-strip {
-  display: flex;
+  display: grid;
   gap: 8px;
-  overflow-x: auto;
   padding: 10px 12px;
+}
+
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.filter-row > span {
+  flex: 0 0 38px;
+  color: var(--text-muted);
+  font-size: 11px;
 }
 
 .cat-chip {
@@ -1459,8 +1375,8 @@ function fileTypeLabel(item) {
 
 .material-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 10px;
 }
 
 .explorer-grid {
@@ -1610,7 +1526,8 @@ function fileTypeLabel(item) {
 
 .material-thumb {
   position: relative;
-  height: 145px;
+  height: auto;
+  aspect-ratio: 16 / 10;
   background: #070713;
   cursor: pointer;
   overflow: hidden;
@@ -1659,8 +1576,8 @@ function fileTypeLabel(item) {
 .material-info {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 11px;
+  gap: 4px;
+  padding: 8px;
 }
 
 .material-name,
@@ -1673,7 +1590,7 @@ function fileTypeLabel(item) {
 
 .material-name {
   color: var(--text);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -1690,6 +1607,11 @@ function fileTypeLabel(item) {
   gap: 8px;
 }
 
+.material-path,
+.use-row {
+  display: none;
+}
+
 .cat-badge {
   padding: 3px 8px;
   border: 1px solid rgba(0, 245, 212, 0.2);
@@ -1702,12 +1624,14 @@ function fileTypeLabel(item) {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  max-height: 44px;
+  flex-wrap: nowrap;
+  max-height: 20px;
   overflow: hidden;
 }
 
 .tag-chip {
-  padding: 2px 7px;
+  flex: 0 0 auto;
+  padding: 2px 6px;
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--text-dim);
@@ -1759,10 +1683,7 @@ function fileTypeLabel(item) {
 }
 
 .material-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 2px;
+  display: none;
 }
 
 .danger {
@@ -2441,16 +2362,15 @@ function fileTypeLabel(item) {
 
 @media (max-width: 1100px) {
   .nas-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: 200px minmax(0, 1fr) auto;
   }
 
   .nas-sidebar {
-    grid-template-rows: auto auto auto;
-    overflow: visible;
+    overflow: hidden;
   }
 
   .tree-panel {
-    max-height: 260px;
+    max-height: none;
   }
 
   .nas-toolbar {
@@ -2463,8 +2383,84 @@ function fileTypeLabel(item) {
   }
 
   .detail-panel {
-    width: auto;
+    width: 260px;
+    overflow: hidden;
+  }
+
+  .material-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .nas-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .nas-sidebar,
+  .detail-panel {
     overflow: visible;
+  }
+
+  .tree-panel {
+    max-height: 260px;
+  }
+
+  .detail-panel {
+    width: auto;
+  }
+}
+
+@media (max-width: 680px) {
+  .material-header,
+  .header-actions {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .type-tabs {
+    order: 3;
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .type-tab {
+    flex: 1 0 auto;
+  }
+
+  .nas-layout {
+    gap: 10px;
+  }
+
+  .content-section,
+  .nas-toolbar,
+  .category-strip {
+    padding: 10px;
+  }
+
+  .material-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .select-check {
+    top: 6px;
+    left: 6px;
+    width: 20px;
+    height: 20px;
+  }
+
+  .material-info {
+    padding: 7px;
+  }
+
+  .folder-create,
+  .toolbar-actions {
+    width: 100%;
+  }
+
+  .search-inp {
+    min-width: 0;
   }
 }
 </style>

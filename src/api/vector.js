@@ -1,4 +1,4 @@
-import { request } from './client'
+import { getAuthToken, request } from './client'
 
 function normalizeList(data) {
   const items = data.items || data.data || []
@@ -81,5 +81,66 @@ export function analyzeVectorText(text, account = '通用', collection = 'wenan'
     method: 'POST',
     body: { text, account, collection }
   })
+}
+
+export function parseKnowledgeLink(url) {
+  return request('/api/vector/knowledge-link/parse', {
+    method: 'POST',
+    body: { url }
+  })
+}
+
+export function uploadKnowledgeFile(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const form = new FormData()
+    form.append('file', file)
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', '/api/vector/knowledge-file/upload', true)
+    const token = getAuthToken()
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) onProgress(Math.round((event.loaded / event.total) * 100))
+    }
+    xhr.onerror = () => reject(new Error('附件上传失败'))
+    xhr.onload = () => {
+      let data = {}
+      try { data = JSON.parse(xhr.responseText || '{}') } catch (e) {}
+      if (xhr.status < 200 || xhr.status >= 300 || data.error) {
+        reject(new Error(data.error || `附件上传失败 (${xhr.status})`))
+        return
+      }
+      resolve(data)
+    }
+    xhr.send(form)
+  })
+}
+
+export async function downloadKnowledgeFile(fileId, fallbackName = '知识库附件') {
+  const token = getAuthToken()
+  const headers = { 'Content-Type': 'application/json' }
+  if (token) headers.Authorization = `Bearer ${token}`
+  const response = await fetch('/api/vector/knowledge-file/download', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ file_id: fileId })
+  })
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data.error || `附件下载失败 (${response.status})`)
+  }
+  const disposition = response.headers.get('content-disposition') || ''
+  const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)
+  let filename = fallbackName
+  if (encoded?.[1]) {
+    try { filename = decodeURIComponent(encoded[1]) } catch (e) {}
+  }
+  const url = URL.createObjectURL(await response.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 

@@ -762,6 +762,23 @@ async function planScenesWithAi(script, duration, options) {
   const prompts = buildTimelinePrompt(script, duration, options);
   const errors = [];
   const sfKey = options && options.siliconflowApiKey || process.env.SILICONFLOW_API_KEY || process.env.SF_KEY || '';
+  if (options && options.callModelText) {
+    try {
+      const raw = await options.callModelText(prompts.system, prompts.user, {
+        model: process.env.AI_EDIT_MODEL || process.env.CHAT_MODEL || process.env.OPENAI_STYLE_MODEL || 'gpt-5.6-terra',
+        temperature: 0.2,
+        maxTokens: 3200,
+        timeoutMs: 120000
+      });
+      const parsed = parseJsonLoose(raw);
+      const scenes = alignSceneTimes(parsed && parsed.scenes, script, duration, options);
+      if (scenes.length) return { scenes, planner: 'anpin', warning: '' };
+      errors.push('anpin returned no usable scenes');
+    } catch(e) {
+      errors.push(e.message || 'anpin failed');
+    }
+  }
+
   if (sfKey) {
     try {
       const raw = await requestSiliconFlowText(sfKey, prompts.system, prompts.user, {
@@ -772,30 +789,13 @@ async function planScenesWithAi(script, duration, options) {
       });
       const parsed = parseJsonLoose(raw);
       const scenes = alignSceneTimes(parsed && parsed.scenes, script, duration, options);
-      if (scenes.length) return { scenes, planner: 'siliconflow', warning: '' };
+      if (scenes.length) return { scenes, planner: 'siliconflow', warning: errors.join('；') };
       errors.push('SiliconFlow returned no usable scenes');
     } catch(e) {
       errors.push(e.message || 'SiliconFlow failed');
     }
   } else {
     errors.push('SILICONFLOW_API_KEY is not configured');
-  }
-
-  if (options && options.callModelText) {
-    try {
-      const raw = await options.callModelText(prompts.system, prompts.user, {
-        model: process.env.AI_EDIT_MODEL || process.env.OPENAI_STYLE_MODEL || 'gpt-5.5',
-        temperature: 0.2,
-        maxTokens: 3200,
-        timeoutMs: 120000
-      });
-      const parsed = parseJsonLoose(raw);
-      const scenes = alignSceneTimes(parsed && parsed.scenes, script, duration, options);
-      if (scenes.length) return { scenes, planner: 'model-gateway', warning: errors.join('；') };
-      errors.push('model gateway returned no usable scenes');
-    } catch(e) {
-      errors.push(e.message || 'model gateway failed');
-    }
   }
 
   return {

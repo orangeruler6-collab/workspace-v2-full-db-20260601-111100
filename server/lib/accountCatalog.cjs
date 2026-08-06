@@ -25,6 +25,17 @@ const disabledAccountDataPlatforms = new Map([
 ]);
 
 const userExcludedAccountDataPlatforms = new Map([
+  ['profile-36:kuaishou', 'user removed Li Ye Wang SG Kuaishou from collection (2026-07-22)'],
+  ['profile-32:kuaishou', 'user removed Pao Tui De Bao Zi Kuaishou from collection (2026-07-22)'],
+  ['profile-9:kuaishou', 'user removed Fan Shi Qi Kuaishou from collection (2026-07-22)'],
+  ['profile-30:kuaishou', 'user removed Bu Wan Jiu Fen Shou Kuaishou from collection (2026-07-22)'],
+  ['profile-24:kuaishou', 'user removed Chang Wan Bai Xiao Sheng Kuaishou from collection (2026-07-22)'],
+  ['profile-10:kuaishou', 'user removed Hei Xiao Hu Kuaishou from collection (2026-07-22)'],
+  ['profile-12:kuaishou', 'user removed Pi Pi Shuo You Xi Kuaishou from collection (2026-07-22)'],
+  ['profile-38:kuaishou', 'user removed Hua Man Lou Kuaishou from collection (2026-07-22)'],
+  ['profile-46:kuaishou', 'user removed You Shi Zhao Xue Jie Kuaishou from collection (2026-07-22)'],
+  ['profile-48:bilibili', '用户确认以后不再采集 Lee小强的B站数据（2026-07-16）'],
+  ['profile-30:bilibili', '用户确认以后不再采集“不玩就分手”的B站数据（2026-07-16）'],
   ['profile-9:bilibili', 'aux platform not logged in during serial collection'],
   ['profile-10:bilibili', 'aux platform not logged in during serial collection'],
   ['profile-11:kuaishou', 'aux platform not logged in during serial collection'],
@@ -170,12 +181,26 @@ const desktopLoginProfiles = [
   { id: 'login-profile-48', alias: 'profile-48', name: 'Lee小强', chromeProfileDirectory: 'Profile 48' },
   { id: 'login-profile-20', alias: 'profile-20', name: '游热娃子', chromeProfileDirectory: 'Profile 20' },
   { id: 'login-profile-27', alias: 'profile-27', name: '游戏永动机', chromeProfileDirectory: 'Profile 27' },
-  { id: 'login-profile-31', alias: 'profile-31', name: '游电工厂', chromeProfileDirectory: 'Profile 31' }
+  { id: 'login-profile-31', alias: 'profile-31', name: '游电工厂', chromeProfileDirectory: 'Profile 31' },
+  { id: 'login-profile-50', alias: 'profile-50', name: '沙雕101', chromeProfileDirectory: 'Profile 50', platforms: ['douyin'] },
+  { id: 'login-profile-51', alias: 'profile-51', name: '娱乐小狮酱', chromeProfileDirectory: 'Profile 51', platforms: ['douyin'] },
+  { id: 'login-profile-52', alias: 'profile-52', name: '甄有话说', chromeProfileDirectory: 'Profile 52', platforms: ['douyin'] }
 ];
+
+// Profiles here are available to project-level creator collection only. They are
+// intentionally kept out of catalogAccounts so daily account-data jobs do not run them.
+const creatorCollectionProfiles = [
+  { alias: 'profile-50', name: '沙雕101', chromeProfileDirectory: 'Profile 50' }
+];
+
+for (const item of creatorCollectionProfiles) {
+  chromeProfileDirectories[item.alias] = item.chromeProfileDirectory;
+  chromeProfileDirectories[item.name] = item.chromeProfileDirectory;
+}
 
 const accountGroupFallbacks = [
   { groupName: '内容一部', groupId: 1, accounts: ['最游话说', '最翁damn', '最翁Damnnn', '薛定谔的机', '李野王SG', '游电工厂', '硬件侠', '情风师兄', '上官北', '上官北丶', '王路飞cp', '王路飞CP'] },
-  { groupName: '内容二组', groupId: 2, accounts: ['痞仔伯爵', '暴走星号键', '雷鸭', '雷鸭Fist', '报告砖家', '网瘾少女一条'] },
+  { groupName: '内容二组', groupId: 2, accounts: ['痞仔伯爵', '暴走星号键', '雷鸭', '雷鸭Fist', '报告砖家', '网瘾少女一条', '沙雕101'] },
   { groupName: '内容三组', groupId: 3, accounts: ['策划克星阿强', '中二探长', '团子好贵', '嘿小虎', '灵梦小师妹', '跑腿的包子', '饭十七', '皮皮说游戏', '娱乐小狮酱', '甄有话说'] },
   { groupName: '内容四组', groupId: 4, accounts: ['天机妹', '花蛮楼', '麦小雯', '麦晓雯', '夏天丶Cat', '有事找学姐', '小张同学'] },
   { groupName: '内容五组', groupId: 5, accounts: ['游小妹', '游热娃子', '超玩教授', 'Lee小强', '木游话说', '麦冬冬'] },
@@ -212,9 +237,25 @@ function aliasesForAccountName(name) {
   return accountAliasesByName.get(String(name || '')) || [];
 }
 
+const publishVolumeExcludedDouyinProfiles = new Set([
+  'dvabrcmr',
+  'b3uk5kjf',
+  'h4g7ab4y',
+  'vpu8aysj',
+  'profile-9',
+  'wte4aew6',
+  'profile-10',
+  'sz5hkh6p',
+  // 星广账号保留在账号池和星广看板中，但不参与数据看板发文量统计。
+  'profile-12', // 皮皮说游戏
+  'profile-24', // 畅玩百晓生
+  'profile-26', // 夏洛
+  'profile-27'  // 游戏永动机
+]);
+
 function publishVolumeExcluded(profile, platform) {
   return String(platform || '').trim() === 'douyin'
-    && new Set(['dvabrcmr', 'b3uk5kjf', 'h4g7ab4y', 'vpu8aysj', 'profile-9', 'wte4aew6', 'profile-10', 'sz5hkh6p']).has(String(profile || '').trim());
+    && publishVolumeExcludedDouyinProfiles.has(String(profile || '').trim());
 }
 
 function inferredAccountGroup(name) {
@@ -395,11 +436,12 @@ function desktopLoginAccountRows() {
       styleHint: '按账号既有内容风格采集和展示。',
       dataProfileAlias: dataMaintenanceProfile.alias,
       profileAliases: [item.alias, item.id, item.name].concat(aliasesForAccountName(item.name)),
-      platforms: [
-        { id: 'douyin', handle: platformDefaults.douyin.name + ' · ' + item.name, profile_alias: item.alias, login_status: 'ready' },
-        { id: 'kuaishou', handle: platformDefaults.kuaishou.name + ' · ' + item.name, profile_alias: item.alias, login_status: 'ready' },
-        { id: 'bilibili', handle: platformDefaults.bilibili.name + ' · ' + item.name, profile_alias: item.alias, login_status: 'ready' }
-      ]
+      platforms: (item.platforms || ['douyin', 'kuaishou', 'bilibili']).map(platformId => ({
+        id: platformId,
+        handle: platformDefaults[platformId].name + ' · ' + item.name,
+        profile_alias: item.alias,
+        login_status: 'ready'
+      }))
     };
     });
 }
@@ -469,6 +511,14 @@ function publishAccountCatalog() {
     item.platforms = (item.platforms || []).map(enrichPlatform);
     return item;
   });
+}
+
+function creatorCollectionProfileForAccount(value) {
+  const wanted = normalizeAccountName(value);
+  const profile = creatorCollectionProfiles.find(function(item) {
+    return normalizeAccountName(item.name) === wanted || normalizeAccountName(item.alias) === wanted;
+  });
+  return profile ? clone(profile) : null;
 }
 
 function defaultVideoPublishBindings() {
@@ -581,6 +631,7 @@ module.exports = {
   platformDefaults,
   dataMaintenanceProfile,
   publishAccountCatalog,
+  creatorCollectionProfileForAccount,
   defaultVideoPublishBindings,
   openCliBrowserProfileAliases,
   chromeProfileDirectoryMap,

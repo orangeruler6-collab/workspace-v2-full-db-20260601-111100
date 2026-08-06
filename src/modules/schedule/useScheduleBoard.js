@@ -12,12 +12,12 @@ import {
   uploadScheduleDoc
 } from '../../api/schedule'
 import { ALL_ACCOUNTS, GROUPS, MEMBERS, STATUS_MAP, TYPE_TAG, WORKFLOW_STAGES } from './constants'
-import { getCurrentAuthUser } from '../../api/client'
+import { getAuthToken, getCurrentAuthUser } from '../../api/client'
 
 const DEPARTMENT_TODO_TAB = 'department-todos'
 const DEPARTMENT_TODO_ACCOUNT = '部门待办'
-const SCHEDULE_SYNC_INTERVAL_MS = 15000
-const SCHEDULE_IDLE_SYNC_DELAY_MS = 8000
+const SCHEDULE_SYNC_INTERVAL_MS = 5000
+const SCHEDULE_IDLE_SYNC_DELAY_MS = 1200
 const DEFAULT_TODO_DUE_TIME = '23:00'
 
 const PRODUCTION_WORKFLOW_STAGES = ['文案', '后期', '待发布', '已发布']
@@ -36,6 +36,11 @@ function createEmptyForm() {
     remark: '',
     date: '',
     type: '日常',
+    competition_mode: 'none',
+    competition_category: '',
+    competition_start_date: '',
+    competition_end_date: '',
+    cpm_guaranteed_volume: '',
     status: 'pending',
     workflow_stage: '文案',
     stack_count: 1,
@@ -156,6 +161,10 @@ export function useScheduleBoard(showToast, options = {}) {
   let scheduleLoading = false
   let scheduleSyncing = false
   let lastLocalScheduleChangeAt = 0
+  const persistedTaskIds = new Set()
+  const pendingDeletedTaskIds = new Set()
+  const persistedTaskSnapshots = new Map()
+  let scheduleEventSource = null
 
   watch(currentUser, () => {
     activeGroup.value = getDefaultGroupId()
@@ -230,6 +239,10 @@ export function useScheduleBoard(showToast, options = {}) {
     if (scheduleSyncTimer) {
       window.clearInterval(scheduleSyncTimer)
       scheduleSyncTimer = 0
+    }
+    if (scheduleEventSource) {
+      scheduleEventSource.close()
+      scheduleEventSource = null
     }
   })
 
@@ -360,16 +373,16 @@ export function useScheduleBoard(showToast, options = {}) {
   }
 
   function shouldShowTodoOnBoard(todo) {
+    // Open todos carry across week boundaries until somebody completes or
+    // deletes them. An old due date means overdue, not hidden.
+    if (todo?.status !== 'done') return true
+
     const weekStart = startOfCurrentWeek()
     const dueDate = parseTodoDueDate(todo)
-    if (dueDate && dueDate < weekStart) return false
-
-    if (todo?.status === 'done') {
-      const doneDate = unixSecondsToDate(todo.updated_at)
-        || unixSecondsToDate(todo.created_at)
-        || dueDate
-      if (doneDate && doneDate < weekStart) return false
-    }
+    const doneDate = unixSecondsToDate(todo.updated_at)
+      || unixSecondsToDate(todo.created_at)
+      || dueDate
+    if (doneDate && doneDate < weekStart) return false
 
     return true
   }
@@ -894,14 +907,6 @@ export function useScheduleBoard(showToast, options = {}) {
     return row.to ? `推进到${row.to}` : ''
   }
 
-  function latestActivityText(item) {
-    const log = normalizeActivityLog(item?.activity_json || item?.activity_log || [])
-    const latest = log[log.length - 1]
-    if (!latest) return ''
-    const time = formatActivityTime(latest.at)
-    return [time, activityText(latest)].filter(Boolean).join(' ')
-  }
-
   function appendStageActivity(item, fromStage, toStage) {
     if (!item || !toStage) return
     const log = normalizeActivityLog(item.activity_json || item.activity_log || [])
@@ -925,6 +930,9 @@ export function useScheduleBoard(showToast, options = {}) {
     const activityLog = normalizeActivityLog(item?.activity_json || item?.activity_log || [])
     const primaryPerson = participants[0]?.person || String(item?.person || '').trim()
     const stackCount = normalizeStackCount(item)
+    const competitionMode = ['hard', 'soft'].includes(item?.competition_mode) ? item.competition_mode : 'none'
+    const competitionStartDate = competitionMode === 'none' ? '' : String(item?.competition_start_date || item?.date || '')
+    const competitionEndDate = competitionMode === 'none' ? '' : String(item?.competition_end_date || competitionStartDate)
     const normalized = {
       ...item,
       group_name: inferItemGroupName(item, fallbackGroup),
@@ -939,6 +947,12 @@ export function useScheduleBoard(showToast, options = {}) {
       activity_json: activityLogToJson(activityLog),
       stack_count: stackCount,
       stack_label: stackCount > 1 ? `x${stackCount}` : '',
+      competition_mode: competitionMode,
+      competition_category: competitionMode === 'soft' ? String(item?.competition_category || '') : '',
+      competition_start_date: competitionStartDate,
+      competition_end_date: competitionEndDate,
+      cpm_guaranteed_volume: Number(item?.cpm_guaranteed_volume) || 0,
+      competition_label: competitionLabel({ ...item, competition_mode: competitionMode, competition_start_date: competitionStartDate, competition_end_date: competitionEndDate }),
       person: primaryPerson
     }
     return syncStatusFromWorkflowStage(normalized)
@@ -955,7 +969,6 @@ export function useScheduleBoard(showToast, options = {}) {
       participants_text: (task.participants || []).map(row => row.person).filter(Boolean).join(' / '),
       participant_count: Array.isArray(task.participants) ? task.participants.length : 0,
       stack_label: task.stack_label || '',
-      latest_activity_text: latestActivityText(task),
       is_shared: Array.isArray(task.participants) && task.participants.length > 1,
       is_primary_person: person === task.person,
       workflow_stage_label: normalizeWorkflowStage(task.workflow_stage, task),
@@ -1103,17 +1116,98 @@ export function useScheduleBoard(showToast, options = {}) {
       }))
   }
 
+  function taskSyncSnapshot(task) {
+    return JSON.stringify({
+      id: Number(task?.id) || null,
+      account: task?.account || '',
+      person: task?.person || '',
+      group_name: task?.group_name || '',
+      type: task?.type || '',
+      content: task?.content || '',
+      remark: task?.remark || '',
+      date: task?.date || '',
+      status: task?.status || '',
+      progress: task?.progress || '',
+      workflow_stage: task?.workflow_stage || '',
+      participants_json: task?.participants_json || '[]',
+      activity_json: task?.activity_json || '[]',
+      stack_count: Number(task?.stack_count) || 1,
+      sort_order: Number(task?.sort_order) || 0,
+      parallel_key: task?.parallel_key || '',
+      schedule_hidden: Number(task?.schedule_hidden) ? 1 : 0,
+      linked_parent_id: Number(task?.linked_parent_id) || null,
+      doc_title: task?.doc_title || '',
+      doc_url: task?.doc_url || '',
+      doc_kind: task?.doc_kind || '',
+      competition_mode: task?.competition_mode || 'none',
+      competition_category: task?.competition_category || '',
+      competition_start_date: task?.competition_start_date || '',
+      competition_end_date: task?.competition_end_date || '',
+      cpm_guaranteed_volume: Number(task?.cpm_guaranteed_volume) || 0
+    })
+  }
+
+  function resetPersistedTaskState(tasks) {
+    persistedTaskIds.clear()
+    persistedTaskSnapshots.clear()
+    ;(tasks || []).forEach(item => {
+      const id = Number(item?.id)
+      if (!Number.isFinite(id) || id <= 0) return
+      persistedTaskIds.add(id)
+      persistedTaskSnapshots.set(id, taskSyncSnapshot(item))
+    })
+  }
+
   function persistSchedule(refreshAfterSave = false) {
     const localSnapshot = currentTasks()
+    const changedSnapshot = localSnapshot.filter(item => {
+      const id = Number(item?.id)
+      return !persistedTaskSnapshots.has(id) || persistedTaskSnapshots.get(id) !== taskSyncSnapshot(item)
+    })
+    const deletedIds = Array.from(pendingDeletedTaskIds)
+    const baseIds = new Set(changedSnapshot.map(item => Number(item?.id)).concat(deletedIds))
+    const baseTasks = Array.from(baseIds).map(id => {
+      const snapshot = persistedTaskSnapshots.get(id)
+      if (!snapshot) return null
+      try { return JSON.parse(snapshot) } catch (err) { return null }
+    }).filter(Boolean)
+    if (!changedSnapshot.length && !deletedIds.length) return Promise.resolve({ ok: true, count: 0 })
     scheduleSaving = true
-    return saveSchedule(localSnapshot, MEMBERS, { revision: scheduleRevision.value })
+    return saveSchedule(changedSnapshot, MEMBERS, {
+      revision: scheduleRevision.value,
+      mode: 'patch',
+      deletedIds,
+      knownIds: Array.from(persistedTaskIds),
+      baseTasks,
+      confirmSoftCompetition: changedSnapshot.some(item => item?._softCompetitionConfirmed === true)
+    })
       .then(result => {
-        const nextRevision = Number(result?.revision || 0)
+        const nextRevision = Number(result?.revision || scheduleRevision.value || 0)
         scheduleRevision.value = nextRevision
+        const idMap = result?.idMap && typeof result.idMap === 'object' ? result.idMap : {}
+        let idsChanged = false
+        allItems.value.forEach(item => {
+          const mappedId = Number(idMap[String(item.id)])
+          if (!Number.isFinite(mappedId) || mappedId <= 0 || mappedId === Number(item.id)) return
+          item.id = mappedId
+          idsChanged = true
+        })
+        if (idsChanged) rebuildItemsByPerson(allItems.value)
+        deletedIds.forEach(id => pendingDeletedTaskIds.delete(id))
+        allItems.value.forEach(item => { delete item._softCompetitionConfirmed })
+        resetPersistedTaskState(currentTasks())
         markLocalScheduleChanged()
         return result
       })
       .catch(err => {
+        if (err?.data?.code === 'competition_hard_conflict') {
+          showToast('硬排竞时间内不允许新增商单，请调整排期后再保存', 'error')
+          return null
+        }
+        if (err?.data?.code === 'competition_soft_confirm') {
+          showToast('软排竞任务需要确认后才能保存，请重新提交', 'info')
+          return null
+        }
         if (err?.data?.code === 'schedule_conflict') {
           const nextRevision = Number(err.data.revision || 0)
           scheduleRevision.value = nextRevision
@@ -1428,6 +1522,10 @@ export function useScheduleBoard(showToast, options = {}) {
     primary.status = statuses.includes('delayed')
       ? 'delayed'
       : (statuses.every(value => value === 'done') ? 'done' : 'pending')
+    list.forEach(source => {
+      const id = Number(source?.id)
+      if (id !== Number(primary.id) && persistedTaskIds.has(id)) pendingDeletedTaskIds.add(id)
+    })
     allItems.value = allItems.value.filter(item => item.id === primary.id || !list.some(source => source.id === item.id))
     return primary
   }
@@ -1694,6 +1792,10 @@ export function useScheduleBoard(showToast, options = {}) {
       remark: task.remark || '',
       date: task.date || formatToday(),
       type: task.type || '日常',
+      competition_mode: ['hard', 'soft'].includes(task.competition_mode) ? task.competition_mode : 'none',
+      competition_category: task.competition_category || '',
+      competition_start_date: task.competition_start_date || task.date || '',
+      competition_end_date: task.competition_end_date || task.competition_start_date || task.date || '',
       stack_count: normalizeStackCount(task),
       status: task.status === 'done' ? 'pending' : (task.status || 'pending'),
       workflow_stage: stage,
@@ -1735,6 +1837,11 @@ export function useScheduleBoard(showToast, options = {}) {
     form.remark = source.remark || ''
     form.date = source.date || ''
     form.type = source.type || '日常'
+    form.competition_mode = ['hard', 'soft'].includes(source.competition_mode) ? source.competition_mode : 'none'
+    form.competition_category = source.competition_category || ''
+    form.competition_start_date = source.competition_start_date || source.date || ''
+    form.competition_end_date = source.competition_end_date || form.competition_start_date
+    form.cpm_guaranteed_volume = Number(source.cpm_guaranteed_volume) || ''
     form.stack_count = normalizeStackCount(source)
     form.status = source.status || 'pending'
     form.workflow_stage = normalizeWorkflowStage(source.workflow_stage, source)
@@ -1790,6 +1897,11 @@ export function useScheduleBoard(showToast, options = {}) {
       remark: template.remark || '',
       date: target.date || template.date || formatToday(),
       type: template.type || '日常',
+      competition_mode: ['hard', 'soft'].includes(template.competition_mode) ? template.competition_mode : 'none',
+      competition_category: template.competition_category || '',
+      competition_start_date: template.competition_start_date || target.date || template.date || formatToday(),
+      competition_end_date: template.competition_end_date || template.competition_start_date || target.date || template.date || formatToday(),
+      cpm_guaranteed_volume: Number(template.cpm_guaranteed_volume) || 0,
       stack_count: normalizeStackCount(template),
       status: template.status === 'done' ? 'pending' : (template.status || 'pending'),
       workflow_stage: stage,
@@ -1852,6 +1964,11 @@ export function useScheduleBoard(showToast, options = {}) {
     form.remark = source.remark || ''
     form.date = source.date || formatToday()
     form.type = source.type || '日常'
+    form.competition_mode = ['hard', 'soft'].includes(source.competition_mode) ? source.competition_mode : 'none'
+    form.competition_category = source.competition_category || ''
+    form.competition_start_date = source.competition_start_date || form.date
+    form.competition_end_date = source.competition_end_date || form.competition_start_date
+    form.cpm_guaranteed_volume = Number(source.cpm_guaranteed_volume) || ''
     form.stack_count = normalizeStackCount(source)
     form.status = source.status === 'done' ? 'pending' : (source.status || 'pending')
     form.workflow_stage = stage
@@ -1871,6 +1988,98 @@ export function useScheduleBoard(showToast, options = {}) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   }
 
+  function competitionLabel(task) {
+    const mode = task?.competition_mode
+    if (mode !== 'hard' && mode !== 'soft') return ''
+    const title = mode === 'hard' ? '硬排竞' : `软排竞${task?.competition_category ? `·${task.competition_category}` : ''}`
+    const start = String(task?.competition_start_date || task?.date || '')
+    const end = String(task?.competition_end_date || start)
+    return start && end ? `${title} ${start === end ? start : `${start}~${end}`}` : title
+  }
+
+  function competitionWindow(task) {
+    const start = String(task?.competition_start_date || task?.date || '').trim()
+    const end = String(task?.competition_end_date || start).trim()
+    if (!start || !end) return null
+    return start <= end ? { start, end } : { start: end, end: start }
+  }
+
+  function competitionConflictLabel(task) {
+    const window = competitionWindow(task)
+    if (!window) return String(task?.content || '排竞任务')
+    return `${task?.account || '该账号'} ${window.start}${window.start === window.end ? '' : ` 至 ${window.end}`}`
+  }
+
+  function findLocalCompetitionConflicts(candidate, editingId) {
+    const candidateDate = String(candidate?.date || '').trim()
+    const account = String(candidate?.account || '').trim()
+    if (!candidateDate || !account) return []
+    return allItems.value.filter(blocker => {
+      if (String(blocker?.id) === String(editingId || '')) return false
+      if (String(blocker?.account || '').trim() !== account) return false
+      const mode = blocker?.competition_mode
+      const window = competitionWindow(blocker)
+      if (!window || !['hard', 'soft'].includes(mode)) return false
+      if (candidateDate < window.start || candidateDate > window.end) return false
+      return mode === 'soft' || String(candidate?.type || '').trim() === '商单'
+    }).map(blocker => ({ ...blocker, mode: blocker.competition_mode }))
+  }
+
+  // 拖拽、快捷挪期不会经过编辑表单；在落位前同样执行排竞校验，
+  // 避免任务已经挪走、保存时才由后端拒绝的情况。
+  async function confirmCompetitionForMove(items, changes) {
+    const candidates = (items || []).map(item => ({ ...item, ...changes }))
+    let hardConflict = null
+    let softConflict = null
+    candidates.forEach(candidate => {
+      const conflicts = findLocalCompetitionConflicts(candidate, candidate.id)
+      if (!hardConflict) hardConflict = conflicts.find(item => item.mode === 'hard') || null
+      if (!softConflict) softConflict = conflicts.find(item => item.mode === 'soft') || null
+    })
+    if (hardConflict) {
+      showToast('硬排竞时间内不允许新增商单：' + competitionConflictLabel(hardConflict), 'error')
+      return false
+    }
+    if (!softConflict) return true
+    const confirm = options.confirm
+    const confirmed = typeof confirm === 'function'
+      ? await confirm({
+        title: '软排竞提醒',
+        message: '移动后将处于软排竞周期（' + competitionConflictLabel(softConflict) + '），仍要移动吗？',
+        confirmText: '仍要移动',
+        cancelText: '取消移动'
+      })
+      : window.confirm('移动后将处于软排竞周期，仍要移动吗？')
+    if (confirmed) candidates.forEach(candidate => { candidate._softCompetitionConfirmed = true })
+    return confirmed ? candidates : false
+  }
+
+  function setCompetitionMode(mode) {
+    form.competition_mode = ['hard', 'soft'].includes(mode) ? mode : 'none'
+    if (form.competition_mode === 'none') {
+      form.competition_category = ''
+      form.competition_start_date = ''
+      form.competition_end_date = ''
+      return
+    }
+    const start = form.competition_start_date || form.date || formatToday()
+    form.competition_start_date = start
+    form.competition_end_date = form.competition_end_date || start
+  }
+
+  function setCompetitionPeriod(beforeDays, afterDays) {
+    const before = Math.max(0, Number(beforeDays) || 0)
+    const after = Math.max(0, Number(afterDays) || 0)
+    const anchor = form.date || formatToday()
+    const start = new Date(`${anchor}T00:00:00`)
+    const end = new Date(`${anchor}T00:00:00`)
+    start.setDate(start.getDate() - before)
+    end.setDate(end.getDate() + after)
+    const format = value => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`
+    form.competition_start_date = format(start)
+    form.competition_end_date = format(end)
+  }
+
   function buildTaskFromForm(personOverride) {
     const participantRows = form.cooperation
       ? normalizeFormParticipants(form.participants, personOverride || form.person, form.workflow_stage)
@@ -1887,6 +2096,11 @@ export function useScheduleBoard(showToast, options = {}) {
       remark: form.remark,
       date: form.date,
       type: form.type,
+      competition_mode: ['hard', 'soft'].includes(form.competition_mode) ? form.competition_mode : 'none',
+      competition_category: form.competition_mode === 'soft' ? String(form.competition_category || '').trim() : '',
+      competition_start_date: form.competition_mode === 'none' ? '' : (form.competition_start_date || form.date),
+      competition_end_date: form.competition_mode === 'none' ? '' : (form.competition_end_date || form.competition_start_date || form.date),
+      cpm_guaranteed_volume: Math.max(0, Number(form.cpm_guaranteed_volume) || 0),
       stack_count: normalizeStackCount(form),
       status: form.status,
       workflow_stage: form.workflow_stage || '文案',
@@ -1913,7 +2127,7 @@ export function useScheduleBoard(showToast, options = {}) {
     }
   }
 
-  function saveItem() {
+  async function saveItem() {
     if (!form.content.trim()) {
       showToast('内容不能为空', 'error')
       return
@@ -1930,8 +2144,30 @@ export function useScheduleBoard(showToast, options = {}) {
       return
     }
 
-    pushHistory()
     const nextPrimary = participants[0]?.person || form.person
+    const candidate = buildTaskFromForm(nextPrimary)
+    const competitionConflicts = findLocalCompetitionConflicts(candidate, form.id)
+    const hardConflict = competitionConflicts.find(item => item.mode === 'hard')
+    if (hardConflict) {
+      showToast('硬排竞时间内不允许新增商单：' + competitionConflictLabel(hardConflict), 'error')
+      return
+    }
+    const softConflict = competitionConflicts.find(item => item.mode === 'soft')
+    if (softConflict) {
+      const confirm = options.confirm
+      const confirmed = typeof confirm === 'function'
+        ? await confirm({
+          title: '软排竞提醒',
+          message: '该任务处于软排竞周期（' + competitionConflictLabel(softConflict) + '），仍要创建吗？',
+          confirmText: '仍要创建',
+          cancelText: '返回修改'
+        })
+        : window.confirm('该任务处于软排竞周期，仍要创建吗？')
+      if (!confirmed) return
+      candidate._softCompetitionConfirmed = true
+    }
+
+    pushHistory()
 
     if (editing.value) {
       const item = allItems.value.find(x => x.id === form.id)
@@ -1941,7 +2177,7 @@ export function useScheduleBoard(showToast, options = {}) {
         return
       }
       const fromPerson = item.person
-      const next = buildTaskFromForm(nextPrimary)
+      const next = candidate
       Object.assign(item, next, { id: item.id })
       if (fromPerson !== item.person) {
         sendHandoffNotification(fromPerson, item.person, item)
@@ -1949,7 +2185,7 @@ export function useScheduleBoard(showToast, options = {}) {
       showToast('已更新', 'success')
     } else {
       const nextId = Math.max(0, ...allItems.value.map(item => Number(item.id) || 0)) + 1
-      const task = Object.assign({ id: nextId }, buildTaskFromForm(nextPrimary))
+      const task = Object.assign({ id: nextId }, candidate)
       task.sort_order = Math.max(0, ...allItems.value.map(item => Number(item.sort_order) || 0)) + 10
       allItems.value.push(task)
       showToast(task.participants.length > 1 ? '已新增联动任务' : '已新增任务', 'success')
@@ -1967,6 +2203,8 @@ export function useScheduleBoard(showToast, options = {}) {
       return
     }
     pushHistory()
+    const persistedId = Number(id)
+    if (persistedTaskIds.has(persistedId)) pendingDeletedTaskIds.add(persistedId)
     allItems.value = allItems.value.filter(item => item.id !== id)
     rebuildItemsByPerson(allItems.value)
     persistSchedule()
@@ -2084,17 +2322,23 @@ export function useScheduleBoard(showToast, options = {}) {
     isPanning.value = false
   }
 
-  function handleWeekDrop(event, acc, day) {
+  async function handleWeekDrop(event, acc, day) {
     event.preventDefault()
     if (!dragItem.value) return
-    pushHistory()
     const moving = dragItem.value.task || dragItem.value
     const targets = dragItem.value.parallelItems?.length ? dragItem.value.parallelItems : [moving]
     const nextDate = formatDate(day)
+    const checkedCandidates = await confirmCompetitionForMove(targets, { account: acc, date: nextDate })
+    if (!checkedCandidates) {
+      dragItem.value = null
+      return
+    }
+    pushHistory()
     targets.forEach(item => {
       item.account = acc
       item.group_name = currentGroup.value?.label || inferItemGroupName(item)
       item.date = nextDate
+      if (checkedCandidates.find(candidate => candidate.id === item.id)?._softCompetitionConfirmed) item._softCompetitionConfirmed = true
       if (item.status !== 'done') item.status = getAutoStatus(item)
     })
     renumberSortOrders()
@@ -2149,7 +2393,7 @@ export function useScheduleBoard(showToast, options = {}) {
     showToast('已分离为单人任务', 'success')
   }
 
-  function moveDraggedItemToAdjacentWeek(direction, event) {
+  async function moveDraggedItemToAdjacentWeek(direction, event) {
     event?.preventDefault?.()
     event?.stopPropagation?.()
     if (!dragItem.value) return
@@ -2158,10 +2402,16 @@ export function useScheduleBoard(showToast, options = {}) {
     const days = weekDays.value
     const nextDate = new Date(direction < 0 ? days[0] : days[6])
     nextDate.setDate(nextDate.getDate() + (direction < 0 ? -1 : 1))
-    pushHistory()
     const dateText = formatDate(nextDate)
+    const checkedCandidates = await confirmCompetitionForMove(targets, { date: dateText })
+    if (!checkedCandidates) {
+      dragItem.value = null
+      return
+    }
+    pushHistory()
     targets.forEach(item => {
       item.date = dateText
+      if (checkedCandidates.find(candidate => candidate.id === item.id)?._softCompetitionConfirmed) item._softCompetitionConfirmed = true
       if (item.status !== 'done') item.status = getAutoStatus(item)
     })
     renumberSortOrders()
@@ -2172,14 +2422,18 @@ export function useScheduleBoard(showToast, options = {}) {
     dragItem.value = null
   }
 
-  function moveItemByWeeks(item, weeks, event) {
+  async function moveItemByWeeks(item, weeks, event) {
     event?.stopPropagation?.()
     const master = item?.task || allItems.value.find(x => x.id === item.id)
     if (!master) return
     const current = parseLocalDate(master.date) || today
     current.setDate(current.getDate() + weeks * 7)
+    const nextDate = formatDate(current)
+    const checkedCandidates = await confirmCompetitionForMove([master], { date: nextDate })
+    if (!checkedCandidates) return
     pushHistory()
-    master.date = formatDate(current)
+    master.date = nextDate
+    if (checkedCandidates[0]?._softCompetitionConfirmed) master._softCompetitionConfirmed = true
     if (master.status !== 'done') master.status = getAutoStatus(master)
     renumberSortOrders()
     rebuildItemsByPerson(allItems.value)
@@ -2263,7 +2517,9 @@ export function useScheduleBoard(showToast, options = {}) {
       const nextRevision = Number(data.revision || 0)
       scheduleRevision.value = nextRevision
       const sourceTasks = Array.isArray(data.tasks) ? data.tasks : []
+      pendingDeletedTaskIds.clear()
       rebuildItemsByPerson(buildTaskOrderForLoad(sourceTasks))
+      resetPersistedTaskState(currentTasks())
       if (options.synced) showToast('排期已同步最新变更', 'info')
     } catch (err) {
       showToast('排期加载失败: ' + err.message, 'error')
@@ -2291,9 +2547,26 @@ export function useScheduleBoard(showToast, options = {}) {
     }
   }
 
+  function startScheduleRealtime() {
+    if (typeof window === 'undefined' || typeof window.EventSource !== 'function') return
+    if (scheduleEventSource) scheduleEventSource.close()
+    const token = getAuthToken()
+    const query = token ? `?token=${encodeURIComponent(token)}` : ''
+    scheduleEventSource = new window.EventSource(`/api/schedule/events${query}`)
+    scheduleEventSource.onmessage = event => {
+      try {
+        const payload = JSON.parse(event.data || '{}')
+        const nextRevision = Number(payload.revision || 0)
+        if (!nextRevision || nextRevision === scheduleRevision.value) return
+        syncScheduleIfChanged()
+      } catch (err) {}
+    }
+  }
+
   onMounted(() => {
     loadScheduleData()
     loadScheduleTodosData()
+    startScheduleRealtime()
     scheduleSyncTimer = window.setInterval(syncScheduleIfChanged, SCHEDULE_SYNC_INTERVAL_MS)
   })
 
@@ -2393,6 +2666,8 @@ export function useScheduleBoard(showToast, options = {}) {
     setActiveTask,
     setPasteTarget,
     setScheduleDocLink,
+    setCompetitionMode,
+    setCompetitionPeriod,
     setWeekPasteTarget,
     splitEditingItem,
     scheduleTodoHistory,

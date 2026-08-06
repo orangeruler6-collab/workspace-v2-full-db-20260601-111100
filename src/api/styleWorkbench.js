@@ -4,8 +4,10 @@ export function loadStyleLibrary() {
   return request('/api/library')
 }
 
-export function loadStyleLibraryOverview() {
-  return request('/api/library/overview')
+export function loadStyleLibraryOverview(includeAuxiliary = false) {
+  return request('/api/library/overview', {
+    query: { includeAuxiliary: includeAuxiliary ? '1' : undefined }
+  })
 }
 
 export function loadStyleWorkbenchHealth() {
@@ -23,7 +25,7 @@ export function createStyleAccount(input) {
 }
 
 export function deleteStyleAccounts(accountIds) {
-  return request('/api/accounts', { method: 'DELETE', body: { accountIds } })
+  return request('/api/accounts/delete', { method: 'POST', body: { accountIds } })
 }
 
 export function collectStyleAccount(input) {
@@ -43,6 +45,29 @@ export function transcribeAccountVideo({ platform, accountId, videoId, mediaUrl 
     method: 'POST',
     body: { platform, accountId, videoId, mediaUrl, allowRemoteDownload: true }
   })
+}
+
+export function loadAccountVideoTranscript({ platform, accountId, videoId }) {
+  return request('/api/transcripts', {
+    query: { platform, accountId, videoId }
+  })
+}
+
+export function startTranscribeAllAccountVideos({ platform, accountId, accountName }) {
+  return request('/api/jobs', {
+    method: 'POST',
+    body: {
+      kind: 'batch-transcribe',
+      title: `${accountName || accountId} · 全部视频转写`,
+      inputSummary: `${platform === 'bilibili' ? 'B站' : '抖音'} · 全部未转写视频`,
+      href: '/library',
+      input: { platform, accountId, limit: 'all', updateStyle: false }
+    }
+  })
+}
+
+export function loadStyleWorkbenchJob(jobId) {
+  return request(`/api/jobs/${encodeURIComponent(jobId)}`)
 }
 
 export function deleteStyleVideos({ platform, accountId, videoIds }) {
@@ -94,6 +119,17 @@ export function transcribeCopySource(input) {
   return request('/api/copy-sources', { method: 'POST', body: { action: 'transcribe', ...input } })
 }
 
+export function importBfCopySources(sourceIds) {
+  return importVectorCopySources('bf', sourceIds)
+}
+
+export function importVectorCopySources(collection, sourceIds) {
+  return request('/api/copy-sources', {
+    method: 'POST',
+    body: { action: 'import_vector', collection, sourceIds }
+  })
+}
+
 export function createProjectFromSources(input) {
   return request('/api/copy-sources', { method: 'POST', body: { action: 'create_project', ...input } })
 }
@@ -102,8 +138,32 @@ export function loadDrafts() {
   return request('/api/drafts')
 }
 
-export function writeStyleCopy(input) {
-  return request('/api/write', { method: 'POST', body: input })
+export function writeStyleCopy(input, options = {}) {
+  return request('/api/write', { method: 'POST', body: input, signal: options.signal })
+}
+
+export function startStyleWriteJob(input) {
+  return request('/api/jobs', {
+    method: 'POST',
+    body: {
+      kind: 'write-copy',
+      title: '对话写作 · 生成文案',
+      inputSummary: input.mode === 'topic' ? '自由写作' : '素材改写',
+      href: '/writer',
+      input
+    }
+  })
+}
+
+export function cancelStyleWorkbenchJob(jobId) {
+  return request(`/api/jobs/${encodeURIComponent(jobId)}`, {
+    method: 'PATCH',
+    body: { action: 'cancel' }
+  })
+}
+
+export function loadWriteSourceHealth() {
+  return request('/api/write/source-health')
 }
 
 export function saveStyleDraft(input) {
@@ -142,16 +202,44 @@ export function loadDouyinHotlist(input = {}) {
   return request('/api/douyin-hotlist', { query: input })
 }
 
-export function addDouyinHotlistAccount(query) {
-  return request('/api/douyin-hotlist', { method: 'POST', body: { action: 'addAccount', query } })
+export function loadDouyinHotlistHistory(limit = 30) {
+  return request('/api/douyin-hotlist', { query: { historyList: 1, limit } })
+}
+
+export function loadDouyinHotlistHistorySnapshot(historyId) {
+  return request('/api/douyin-hotlist', { query: { historyId } })
+}
+
+export function loadDouyinHotlistBreakouts(minLikes = 100000) {
+  return request('/api/douyin-hotlist', { query: { breakouts: 1, minLikes } })
+}
+
+export function addDouyinHotlistAccount(query, platform = 'douyin') {
+  return request('/api/douyin-hotlist', { method: 'POST', body: { action: 'addAccount', query, platform } })
 }
 
 export function removeDouyinHotlistAccount(accountId) {
   return request('/api/douyin-hotlist', { method: 'POST', body: { action: 'removeAccount', accountId } })
 }
 
-export function refreshDouyinHotlist(input = {}) {
-  return request('/api/douyin-hotlist', { method: 'POST', body: { action: 'refresh', ...input } })
+export async function refreshDouyinHotlist(input = {}) {
+  let response = await request('/api/douyin-hotlist', { method: 'POST', body: { action: 'startRefresh', ...input } })
+  let task = response.task
+  while (task?.status === 'running') {
+    await new Promise(resolve => window.setTimeout(resolve, 2000))
+    response = await request('/api/douyin-hotlist', { method: 'POST', body: { action: 'refreshStatus' } })
+    task = response.task
+  }
+  if (!task) throw new Error('未找到视频热榜采集任务。')
+  if (task.status === 'failed') throw new Error(task.error || '视频热榜采集失败。')
+  const snapshot = await loadDouyinHotlist({ window: input.window || '3d' })
+  snapshot.refresh = {
+    requested: task.requested,
+    completed: task.completed,
+    failed: task.failed,
+    accounts: []
+  }
+  return snapshot
 }
 
 export function transcribeSingleVideo(input) {

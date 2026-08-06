@@ -4,6 +4,7 @@ import {
   createFolder,
   deleteFolder,
   deleteMaterial,
+  getMaterialPreview,
   getMaterialStats,
   getMaterialStorage,
   listFolders,
@@ -1061,19 +1062,35 @@ export function useMaterialLibrary(props = {}) {
     }
   }
 
-  function openPreview(item) {
-    previewItem.value = item
+  async function openPreview(item) {
+    try {
+      const data = await getMaterialPreview(item.id)
+      previewItem.value = { ...item, url: data.preview_url || item.url }
+    } catch (e) {
+      showMsg('预览失败: ' + e.message, 'error')
+    }
   }
 
-  function downloadFile(item) {
+  async function downloadFile(item) {
+    let downloadUrl = item.download_url || item.url || ''
+    try {
+      const data = await recordMaterialDownload(item.id)
+      downloadUrl = data.download_url || downloadUrl
+    } catch (e) {
+      showMsg('下载失败: ' + e.message, 'error')
+      return
+    }
+    if (!downloadUrl) {
+      showMsg('下载失败: 未取得文件地址', 'error')
+      return
+    }
     const a = document.createElement('a')
-    a.href = item.download_url || item.url || `/uploads/${item.type}/${item.filename}`
+    a.href = downloadUrl
     a.download = item.original
     a.target = '_blank'
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
-    recordMaterialDownload(item.id).catch(() => {})
   }
 
   function formatDuration(s) {

@@ -197,7 +197,7 @@ function buildStatus() {
       }
     }
   }
-  return {
+  const status = {
     ok: true,
     version: 1,
     generatedAt: new Date().toISOString(),
@@ -208,6 +208,18 @@ function buildStatus() {
     blockedStatuses: ['needs_login', 'profile_not_connected'],
     profiles
   };
+  // Scoped batches intentionally skip targets already known to need login.
+  // Preserve those earlier observations instead of erasing the login list.
+  const previous = safeReadJson(outputFile);
+  for (const [profile, row] of Object.entries(previous && previous.profiles || {})) {
+    if (!status.profiles[profile]) status.profiles[profile] = { platforms: {} };
+    for (const [platform, platformStatus] of Object.entries(row && row.platforms || {})) {
+      if (!status.profiles[profile].platforms[platform]) {
+        status.profiles[profile].platforms[platform] = platformStatus;
+      }
+    }
+  }
+  return status;
 }
 
 const status = buildStatus();

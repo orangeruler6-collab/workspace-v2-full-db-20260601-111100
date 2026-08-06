@@ -111,6 +111,8 @@ def build_edit_request(base_url, prompt, images, size, headers, quality, backgro
         multipart_field(boundary, "prompt", prompt),
         multipart_field(boundary, "size", size),
         multipart_field(boundary, "quality", quality),
+        # 编辑接口部分中转的默认值是 4；每个申请必须显式锁定为 1 张。
+        multipart_field(boundary, "n", "1"),
         multipart_field(boundary, "response_format", "b64_json"),
     ]
     if background:
@@ -286,6 +288,7 @@ def request_with_curl(base_url, key, prompt, images, size, quality, background, 
                 "-F", "prompt=" + prompt,
                 "-F", "size=" + size,
                 "-F", "quality=" + quality,
+                "-F", "n=1",
                 "-F", "response_format=b64_json",
             ])
             if background:

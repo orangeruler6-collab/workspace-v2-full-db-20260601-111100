@@ -78,15 +78,7 @@
     </div>
 
     <div v-else-if="!isLoggedIn" class="login-overlay">
-      <div v-if="isErpEmbedFrame" class="login-box erp-embed-callback">
-        <div class="login-logo">
-          <img :src="loginUsagiImage" alt="" />
-        </div>
-        <div class="login-title">&#x6b63;&#x5728;&#x5b8c;&#x6210;&#x767b;&#x5f55;</div>
-        <div class="login-subtitle">&#x4f01;&#x5fae;&#x5df2;&#x786e;&#x8ba4;&#xff0c;&#x6b63;&#x5728;&#x628a;&#x767b;&#x5f55;&#x6001;&#x540c;&#x6b65;&#x56de;&#x5de5;&#x4f5c;&#x5e73;&#x53f0;...</div>
-        <div v-if="loginError" class="login-error">{{ loginError }}</div>
-      </div>
-      <div v-else class="login-box login-box-wide">
+      <div class="login-box login-box-wide">
         <button class="login-logo login-logo-button" type="button" title="&#x8d26;&#x53f7;&#x5bc6;&#x7801;&#x9690;&#x85cf;&#x5165;&#x53e3;" @click="togglePasswordLogin">
           <img :src="loginUsagiImage" alt="" />
         </button>
@@ -108,12 +100,12 @@
           </div>
           <div class="login-subtitle">{{ authMode === 'login' ? '\u8bf7\u8f93\u5165\u7528\u6237\u540d\u548c\u5bc6\u7801\u767b\u5f55' : '\u4f7f\u7528\u4e2d\u6587\u771f\u540d\u548c\u9080\u8bf7\u7801\u6ce8\u518c' }}</div>
           <div class="login-field">
-            <label>&#x771f;&#x5b9e;&#x59d3;&#x540d;</label>
-            <input class="inp" v-model="loginUser" placeholder="&#x4f8b;&#x5982;&#xff1a;&#x5f20;&#x4e09;" @keyup.enter="submitAuth" />
+            <label>&#x8d26;&#x53f7; / &#x771f;&#x5b9e;&#x59d3;&#x540d;</label>
+            <input class="inp" v-model="loginUser" autocomplete="username" placeholder="&#x8bf7;&#x8f93;&#x5165;&#x8d26;&#x53f7;&#x6216;&#x771f;&#x5b9e;&#x59d3;&#x540d;" @keyup.enter="submitAuth" />
           </div>
           <div class="login-field">
             <label>&#x5bc6;&#x7801;</label>
-            <input class="inp" type="password" v-model="loginPass" placeholder="&#x81f3;&#x5c11; 6 &#x4f4d;" @keyup.enter="submitAuth" />
+            <input class="inp" type="password" v-model="loginPass" autocomplete="current-password" placeholder="&#x81f3;&#x5c11; 6 &#x4f4d;" @keyup.enter="submitAuth" />
           </div>
           <div v-if="authMode === 'register'" class="login-field">
             <label>&#x6240;&#x5c5e;&#x7ec4;&#x522b;</label>
@@ -189,7 +181,7 @@
 
       <!-- Main Content -->
       <main class="main-content">
-        <div class="module">
+        <div class="module" :data-module="activeModule">
           <KeepAlive>
             <component
               :is="activeModuleComponent"
@@ -236,7 +228,7 @@
     </Transition>
 
     <!-- Chat Bubble -->
-    <ChatBubble :active-module="activeModule" />
+    <ChatBubble :active-module="activeModule" :current-user="authUser" />
     <BaseConfirmDialog
       :show="confirmState.show"
       :title="confirmState.title"
@@ -289,6 +281,8 @@ const DailyHotModule = defineAsyncComponent(() => import('./modules/DailyHotModu
 const ImagegenModule = defineAsyncComponent(() => import('./modules/ImagegenModule.vue'))
 const AccountMonitorModule = defineAsyncComponent(() => import('./modules/AccountMonitorModule.vue'))
 const AccountDataDashboardModule = defineAsyncComponent(() => import('./modules/AccountDataDashboardModule.vue'))
+const XgltDashboardModule = defineAsyncComponent(() => import('./modules/XgltDashboardModule.vue'))
+const DeliveryDashboardModule = defineAsyncComponent(() => import('./modules/DeliveryDashboardModule.vue'))
 const AccountDataAccountsModule = defineAsyncComponent(() => import('./modules/AccountDataAccountsModule.vue'))
 const IdeaBoardModule = defineAsyncComponent(() => import('./modules/IdeaBoardModule.vue'))
 const SmartCollectModule = defineAsyncComponent(() => import('./modules/SmartCollectModule.vue'))
@@ -325,7 +319,7 @@ const AUTH_DISABLED_USER = {
   active: true
 }
 
-const DEFAULT_MODULE = 'accountmonitor'
+const DEFAULT_MODULE = 'importedDouyinHotlist'
 const COPY_WORKBENCH_MAINTENANCE = false
 const COPY_MAINTENANCE_MODULES = new Set([
   'copyWorkbench',
@@ -404,6 +398,8 @@ const { getActiveModuleComponent, getActiveModuleKey, isValidModule } = useModul
   DailyHotModule,
   AccountMonitorModule,
   AccountDataDashboardModule,
+  XgltDashboardModule,
+  DeliveryDashboardModule,
   AccountDataAccountsModule,
   StyleLibraryModule,
   StyleProjectWorkbenchModule,
@@ -482,6 +478,7 @@ const ERP_WECOM_AGENT_ID = '1000050'
 
 let erpQrScriptPromise = null
 let erpQrMounted = false
+let erpQrLoginInstance = null
 
 let notificationPollTimer = null
 let notificationPolling = false
@@ -630,10 +627,21 @@ function getCleanAppRedirectUrl() {
   return redirect.toString()
 }
 
+function getErpEmbedRedirectUrl() {
+  const redirect = new URL(getCleanAppRedirectUrl())
+  redirect.searchParams.set('erp_embed', '1')
+  return redirect.toString()
+}
+
 function getErpQywxRedirectUri() {
   const authUrl = getErpLoginUrl(getCleanAppRedirectUrl())
   const erpCallbackUrl = `${ERP_LOGIN_ORIGIN}?m=login&backurl=${encodeErpBackUrl(authUrl)}`
   return encodeURIComponent(erpCallbackUrl)
+}
+
+function cleanupErpQrLogin() {
+  erpQrLoginInstance?.destroyed?.()
+  erpQrLoginInstance = null
 }
 
 function loadErpQrScript() {
@@ -657,27 +665,65 @@ function loadErpQrScript() {
 }
 
 async function mountErpQrLogin() {
-  if (AUTH_DISABLED || isLoggedIn.value || isErpEmbedFrame || erpQrMounted) return
+  if (AUTH_DISABLED || isLoggedIn.value || erpQrMounted) return
   await nextTick()
   const mount = document.getElementById('usagiErpQrMount')
   if (!mount || erpQrMounted) return
   try {
-    await loadErpQrScript()
     mount.innerHTML = ''
-    new window.WwLogin({
-      id: 'usagiErpQrMount',
-      appid: ERP_WECOM_APP_ID,
-      agentid: ERP_WECOM_AGENT_ID,
-      redirect_uri: getErpQywxRedirectUri(),
-      state: 'qwLoginBack',
-      href: ERP_QR_STYLE_URL,
-      lang: 'zh'
-    })
+    const qrUrl = new URL('https://open.work.weixin.qq.com/wwopen/sso/qrConnect')
+    qrUrl.searchParams.set('appid', ERP_WECOM_APP_ID)
+    qrUrl.searchParams.set('agentid', ERP_WECOM_AGENT_ID)
+    qrUrl.searchParams.set('redirect_uri', decodeURIComponent(getErpQywxRedirectUri()))
+    qrUrl.searchParams.set('state', 'qwLoginBack')
+    qrUrl.searchParams.set('href', ERP_QR_STYLE_URL)
+    qrUrl.searchParams.set('lang', 'zh')
+    qrUrl.searchParams.set('version', '1.2.7')
+    qrUrl.searchParams.set('login_type', 'jssdk')
+    qrUrl.searchParams.set('_t', String(Date.now()))
+
+    const frame = document.createElement('iframe')
+    frame.src = qrUrl.toString()
+    frame.frameBorder = '0'
+    frame.allowTransparency = 'true'
+    frame.scrolling = 'no'
+    frame.width = '300px'
+    frame.height = '400px'
+    let listenerAttached = false
+    frame.onload = () => {
+      if (!listenerAttached) {
+        window.addEventListener('message', handleEmbeddedErpQrMessage)
+        listenerAttached = true
+      }
+      frame.contentWindow?.postMessage('ask_usePostMessage', '*')
+    }
+    erpQrLoginInstance = {
+      destroyed() {
+        window.removeEventListener('message', handleEmbeddedErpQrMessage)
+        frame.onload = null
+        frame.remove()
+      }
+    }
+    mount.appendChild(frame)
     erpQrMounted = true
   } catch (e) {
     mount.innerHTML = '<div class="erp-qr-fallback">企微二维码加载失败，请打开完整登录页</div>'
     loginError.value = '企微二维码加载失败，请打开完整登录页'
   }
+}
+
+function handleEmbeddedErpQrMessage(event) {
+  let originHost = ''
+  try { originHost = new URL(event.origin).hostname } catch (e) { return }
+  if (!/(?:^|\.)work\.weixin\.qq\.com$|(?:^|\.)tencent\.com$/.test(originHost)) return
+  if (typeof event.data !== 'string' || !/^https?:/i.test(event.data)) return
+  const callbackUrl = new URL(event.data)
+  const code = callbackUrl.searchParams.get('code') || ''
+  if (!code || callbackUrl.searchParams.get('state') !== 'qwLoginBack' || loggingIn.value) return
+  loggingIn.value = true
+  loginError.value = ''
+  cleanupErpQrLogin()
+  window.location.assign(callbackUrl.toString())
 }
 
 function notifyParentErpLogin(type, payload = {}) {
@@ -689,15 +735,21 @@ function handleErpLoginMessage(event) {
   if (event.origin !== window.location.origin) return
   const data = event.data || {}
   if (data.type === 'usagi-erp-login-success' && data.token && data.user) {
+    cleanupErpQrLogin()
     setAuthSession(data.token, data.user)
     authUser.value = data.user
     loginError.value = ''
+    loggingIn.value = false
     authReady.value = true
     syncInitialModuleSelection()
     return
   }
   if (data.type === 'usagi-erp-login-error') {
+    cleanupErpQrLogin()
+    erpQrMounted = false
     loginError.value = data.message || 'ERP 登录失败，请重试'
+    loggingIn.value = false
+    nextTick(() => mountErpQrLogin())
   }
 }
 
@@ -803,6 +855,11 @@ async function restoreSession() {
     }
     return
   }
+  if (isErpEmbedFrame) {
+    const cleanUrl = new URL(window.location.href)
+    cleanUrl.searchParams.delete('erp_embed')
+    window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search)
+  }
   if (!getAuthToken()) {
     authReady.value = true
     mountErpQrLogin()
@@ -829,6 +886,7 @@ async function handleLogout() {
 }
 
 function handleAuthExpired() {
+  if (AUTH_DISABLED) return
   authUser.value = null
   loginError.value = '登录已过期，请重新登录'
   authReady.value = true
@@ -900,6 +958,7 @@ function stopScheduleNotificationPolling() {
 
 watch(isLoggedIn, (loggedIn) => {
   if (loggedIn) {
+    cleanupErpQrLogin()
     startScheduleNotificationPolling()
     maybeShowUpdateAnnouncement()
     nextTick(() => {
@@ -975,6 +1034,7 @@ onMounted(() => {
 onUnmounted(() => {
   stopScheduleNotificationPolling()
   cancelAccountDataPreload()
+  cleanupErpQrLogin()
   window.removeEventListener('message', handleErpLoginMessage)
   window.removeEventListener('usagi:navigate', handleModuleNavigate)
   window.removeEventListener('usagi:auth-expired', handleAuthExpired)

@@ -9,6 +9,7 @@ const {
   dataProfileAliasForAccountKey,
   openCliBrowserProfileAliases
 } = require('../server/lib/accountCatalog.cjs');
+const { requireProductionChrome } = require('../server/lib/productionChrome.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
 const OPENCLI_MAIN = process.env.OPENCLI_MAIN ||
@@ -16,7 +17,7 @@ const OPENCLI_MAIN = process.env.OPENCLI_MAIN ||
 const DOWNLOADS = process.env.DOWNLOADS_DIR || path.join(process.env.USERPROFILE || '', 'Downloads');
 const OPENCLI_EXTENSION_DIR = process.env.OPENCLI_EXTENSION_DIR
   || path.join(process.env.USERPROFILE || '', '.opencli', 'chrome-extension', 'opencli-webstore-unpacked');
-const OPENCLI_EXTENSION_ID = process.env.OPENCLI_EXTENSION_ID || 'gcinkafolidndmjililfhhdofdhmkbbn';
+const OPENCLI_EXTENSION_ID = process.env.OPENCLI_EXTENSION_ID || 'fofbjmbokammjbgigcgagafmjnckcnbn';
 const chromeProfileByOpenCli = chromeProfileDirectoryMap();
 
 const args = parseArgs(process.argv.slice(2));
@@ -43,7 +44,6 @@ const pageReadyTimeoutMs = Number(args.pageReadyTimeoutMs || process.env.ACCOUNT
 const loginProbeTimeoutMs = Number(args.loginProbeTimeoutMs || process.env.ACCOUNT_DATA_LOGIN_PROBE_TIMEOUT_MS || 8000);
 const postOpenWaitMs = Number(args.postOpenWaitMs || process.env.ACCOUNT_DATA_POST_OPEN_WAIT_MS || 2000);
 const downloadTimeoutMs = Number(args.downloadTimeoutMs || process.env.ACCOUNT_DATA_DOWNLOAD_TIMEOUT_MS || 180000);
-const skipDisconnected = args.skipDisconnected !== 'false' && process.env.ACCOUNT_DATA_SKIP_DISCONNECTED !== 'false';
 const profileMeta = dashboardProfileMeta();
 const accountName = String((profileMeta[requestedProfile] && profileMeta[requestedProfile].account) || '').trim();
 const shouldCloseProfile = args.closeProfile === 'true';
@@ -64,6 +64,56 @@ function defaultProfileDirectoryToClose() {
   return chromeProfileByOpenCli[requestedProfile] || chromeProfileByOpenCli[profile] || '';
 }
 
+async function listExistingChromeRoots() {
+  const script = [
+    "$rows=Get-CimInstance Win32_Process -Filter \"name = 'chrome.exe'\" | Where-Object { $_.CommandLine -and $_.CommandLine -notmatch '--type=' };",
+    "$rows | ForEach-Object { [pscustomobject]@{ pid=$_.ProcessId; commandLine=$_.CommandLine } } | ConvertTo-Json -Compress"
+  ].join(' ');
+  const result = await run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script], { timeoutMs: 10000 })
+    .catch(err => ({ code: 1, stdout: '', stderr: err.message || String(err) }));
+  const text = String(result.stdout || '').trim();
+  if (!text) return [];
+  try {
+    const parsed = JSON.parse(text);
+    return Array.isArray(parsed) ? parsed : [parsed];
+  } catch (_) {
+    return [];
+  }
+}
+
+function launchedChromePids(launched) {
+  const wake = launched && launched.extensionWake || {};
+  return [...new Set([wake.bootstrapPid, wake.foregroundPid, launched && launched.pid]
+    .map(value => Number(value) || 0)
+    .filter(Boolean))];
+}
+
+async function closeLaunchedChrome(launched, reason) {
+  const pids = launchedChromePids(launched);
+  if (!pids.length) return { ok: true, skipped: true, reason: reason || '', killedPids: [] };
+  const ids = pids.join(',');
+  const script = [
+    '$ids=@(' + ids + ');',
+    '$closed=@(); $killed=@();',
+    'foreach($id in $ids){ $p=Get-Process -Id $id -ErrorAction SilentlyContinue; if($p){ try { if($p.CloseMainWindow()){ $closed += $id } } catch {} } }',
+    'Start-Sleep -Milliseconds 1200;',
+    'foreach($id in $ids){ if(Get-Process -Id $id -ErrorAction SilentlyContinue){ & taskkill.exe /PID $id /T /F | Out-Null; $killed += $id } }',
+    '[pscustomobject]@{ closed=$closed; killed=$killed } | ConvertTo-Json -Compress'
+  ].join(' ');
+  const result = await run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script], { timeoutMs: 30000 })
+    .catch(err => ({ code: 1, stdout: '', stderr: err.message || String(err) }));
+  let details = {};
+  try { details = JSON.parse(String(result.stdout || '').trim() || '{}'); } catch (_) {}
+  return {
+    ok: result.code === 0,
+    reason: reason || '',
+    launchedPids: pids,
+    gracefulPids: Array.isArray(details.closed) ? details.closed : [],
+    killedPids: Array.isArray(details.killed) ? details.killed : [],
+    stderr: String(result.stderr || '').trim()
+  };
+}
+
 function parseArgs(argv) {
   const parsed = {};
   for (let i = 0; i < argv.length; i += 1) {
@@ -81,6 +131,18 @@ function splitArg(value) {
 
 function wait(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function focusChromeWindow(pid) {
+  if (!pid) return false;
+  const script = [
+    '$shell = New-Object -ComObject WScript.Shell;',
+    `$ok = $shell.AppActivate(${Number(pid)});`,
+    'if ($ok) { Start-Sleep -Milliseconds 250 };',
+    'Write-Output $ok'
+  ].join(' ');
+  const result = await run('powershell.exe', ['-NoProfile', '-Command', script], { timeoutMs: 5000 }).catch(() => null);
+  return Boolean(result && result.code === 0 && /true/i.test(String(result.stdout || '')));
 }
 
 function stamp() {
@@ -120,12 +182,11 @@ function run(command, argv, options = {}) {
 }
 
 function chromeBin() {
-  const candidates = [
-    process.env.CHROME_BIN,
-    path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Google', 'Chrome', 'Application', 'chrome.exe')
-  ].filter(Boolean);
-  return candidates.find(item => fs.existsSync(item)) || candidates[0] || 'chrome.exe';
+  return requireProductionChrome([process.env.ACCOUNT_DATA_CHROME_BIN, process.env.CHROME_BIN]);
+}
+
+function bridgeChromeBin() {
+  return requireProductionChrome([process.env.ACCOUNT_DATA_BRIDGE_CHROME_BIN, chromeBin()]);
 }
 
 function chromeUserDataDir() {
@@ -240,20 +301,73 @@ function resolveBrowserBridgeProfileAlias(alias) {
 async function launchChromeProfile(profileAlias, platformId) {
   const profileDirectory = chromeProfileByOpenCli[profileAlias];
   if (!profileDirectory) return { ok: false, skipped: true, error: `no chrome profile mapping for ${profileAlias}` };
-  const initialUrls = singleProfileBind
-    ? [`chrome-extension://${OPENCLI_EXTENSION_ID}/popup.html`, platformUrl(platformId)]
-    : [args.launchInitialUrl === 'true' ? platformUrl(platformId) : 'about:blank'];
-  const launchArgs = [
+  const extensionAvailable = fs.existsSync(path.join(OPENCLI_EXTENSION_DIR, 'manifest.json'));
+  const browserBinary = singleProfileBind ? bridgeChromeBin() : chromeBin();
+  const commonArgs = [
     '--new-window',
+    `--user-data-dir=${chromeUserDataDir()}`,
     '--no-first-run',
     '--no-default-browser-check',
     `--profile-directory=${profileDirectory}`,
-    ...initialUrls
+    '--disable-background-mode'
   ];
-  if (!singleProfileBind && fs.existsSync(path.join(OPENCLI_EXTENSION_DIR, 'manifest.json'))) {
-    launchArgs.push(`--load-extension=${OPENCLI_EXTENSION_DIR}`);
+  const spawnWindow = launchArgs => {
+    const child = spawn(browserBinary, launchArgs, {
+      windowsHide: true,
+      detached: true,
+      stdio: 'ignore'
+    });
+    child.unref();
+    return child.pid || 0;
+  };
+
+  // Standard two-stage startup:
+  // 1. wake the unpacked Browser Bridge on a tiny extension page;
+  // 2. open a clean blank foreground window for OpenCLI to bind.
+  // The platform page is only opened after the bridge is confirmed, avoiding
+  // a memory-heavy login page while the bridge is still starting.
+  if (singleProfileBind && extensionAvailable) {
+    const extensionUrl = `chrome-extension://${OPENCLI_EXTENSION_ID}/popup.html`;
+    const bootstrapArgs = commonArgs.concat([
+      `--load-extension=${OPENCLI_EXTENSION_DIR}`,
+      extensionUrl
+    ]);
+    const bootstrapPid = spawnWindow(bootstrapArgs);
+    await wait(Math.max(250, Number(
+      args.dualLaunchGapMs
+      || process.env.ACCOUNT_DATA_DUAL_LAUNCH_GAP_MS
+      || 1200
+    ) || 1200));
+    const foregroundArgs = commonArgs.concat(['about:blank']);
+    const foregroundPid = spawnWindow(foregroundArgs);
+    // Browser Bridge binds the last-focused window. Explicitly focus the blank
+    // second-stage window so the extension page cannot be selected instead.
+    await wait(350);
+    const foregroundFocused = await focusChromeWindow(foregroundPid);
+    return {
+      ok: true,
+      profileDirectory,
+      browserBinary,
+      initialUrls: [extensionUrl, 'about:blank'],
+      extensionDir: OPENCLI_EXTENSION_DIR,
+      profileManagedExtension: false,
+      extensionWake: {
+        ok: true,
+        mode: 'dual_launch_extension_then_blank',
+        extensionId: OPENCLI_EXTENSION_ID,
+        bootstrapPid,
+        foregroundPid,
+        foregroundFocused
+      }
+    };
   }
-  const child = spawn(chromeBin(), launchArgs, {
+
+  const initialUrls = [args.launchInitialUrl === 'true' ? platformUrl(platformId) : 'about:blank'];
+  const launchArgs = commonArgs.concat([
+    ...(extensionAvailable ? [`--load-extension=${OPENCLI_EXTENSION_DIR}`] : []),
+    ...initialUrls
+  ]);
+  const child = spawn(browserBinary, launchArgs, {
     windowsHide: true,
     detached: true,
     stdio: 'ignore'
@@ -262,10 +376,11 @@ async function launchChromeProfile(profileAlias, platformId) {
   return {
     ok: true,
     profileDirectory,
+    browserBinary,
     initialUrls,
-    extensionDir: !singleProfileBind && fs.existsSync(path.join(OPENCLI_EXTENSION_DIR, 'manifest.json')) ? OPENCLI_EXTENSION_DIR : '',
-    profileManagedExtension: singleProfileBind,
-    extensionWake: singleProfileBind ? { ok: true, mode: 'same_window_initial_tab', extensionId: OPENCLI_EXTENSION_ID } : null
+    extensionDir: extensionAvailable ? OPENCLI_EXTENSION_DIR : '',
+    profileManagedExtension: false,
+    extensionWake: extensionAvailable ? { ok: true, mode: 'unpacked_on_startup' } : null
   };
 }
 
@@ -325,14 +440,43 @@ async function ensureSingleProfileWindow(platformId) {
   const daemon = await daemonStatePromise;
   if (args.launchProfile !== 'false') {
     const beforeProfiles = await listOpenCliProfiles().catch(() => []);
-    const connected = findConnectedProfile(beforeProfiles, profile);
-    if (connected) {
+    const connected = args.reuseConnectedProfile === 'true'
+      ? findConnectedProfile(beforeProfiles, profile)
+      : null;
+    if (connected && args.reuseConnectedProfile === 'true') {
       profile = String(connected.context_id || connected.alias || profile).trim() || profile;
     } else {
+      const beforeIds = new Set(beforeProfiles
+        .map(item => String(item && item.context_id || '').trim())
+        .filter(Boolean));
       singleProfileLaunchResult = await launchChromeProfile(profile, platformId);
       if (!singleProfileLaunchResult.ok) {
         singleProfileState = singleProfileLaunchResult;
         return singleProfileState;
+      }
+      const connectDeadline = Date.now() + singleProfileReadyTimeoutMs;
+      while (Date.now() < connectDeadline) {
+        await wait(Math.max(250, singleProfileReadyPollMs));
+        const profiles = await listOpenCliProfiles().catch(() => []);
+        const connectedProfiles = profiles.filter(item => item && item.connected && item.context_id);
+        const detected = findConnectedProfile(connectedProfiles, profile)
+          || connectedProfiles.find(item => !beforeIds.has(String(item.context_id || '').trim()))
+          || (connectedProfiles.length === 1 ? connectedProfiles[0] : null);
+        if (!detected) continue;
+        const contextId = String(detected.context_id || '').trim();
+        if (contextId) {
+          profile = contextId;
+          if (requestedProfile && String(detected.alias || '').trim() !== requestedProfile) {
+            await run(process.execPath, [
+              OPENCLI_MAIN,
+              'profile',
+              'rename',
+              contextId,
+              requestedProfile
+            ], { timeoutMs: 10000 }).catch(() => null);
+          }
+        }
+        break;
       }
     }
   }
@@ -433,12 +577,19 @@ function platformFromSession(session) {
 
 function isBridgeDisconnectError(err) {
   const text = String(err && err.message || err || '');
-  return /not connected|connection dropped|Browser Bridge|profile not connected|Target tab .*not part of the current browser session|Target closed|Session closed|browser has been closed|WebSocket.*closed/i.test(text);
+  return /not connected|connection dropped|Browser Bridge|profile not connected|detached_mid_command|Detached while handling command|Target tab .*not part of the current browser session|Target closed|Session closed|browser has been closed|WebSocket.*closed/i.test(text)
+    || /timeout:.*opencli.*(?:\bbrowser\b|\btab\b|\beval\b|\bclick\b)/i.test(text);
+}
+
+function isLoginRequiredError(err) {
+  const text = String(err && err.message || err || '');
+  return /needs login|login required|not logged in|unauthorized|forbidden|passport\.bilibili\.com\/login|\u672a\u767b\u5f55|\u767b\u5f55\u5931\u6548|\u8bf7\u5148\u767b\u5f55|\u626b\u7801\u767b\u5f55|(?:^|\D)401(?:\D|$)|(?:^|\D)403(?:\D|$)/i.test(text);
 }
 
 function isRecoverableBrowserError(err) {
   const text = String(err && err.message || err || '');
-  return /Target tab .*not part of the current browser session|Browser Bridge session may have restarted|Browser connection dropped|connection dropped|profile not connected|Browser profile .*not connected|Target closed|Session closed|browser has been closed|WebSocket.*closed|Page crashed|RESULT_CODE_KILLED|chrome-error:\/\//i.test(text);
+  return /detached_mid_command|Detached while handling command|Target tab .*not part of the current browser session|Browser Bridge session may have restarted|Browser connection dropped|connection dropped|profile not connected|Browser profile .*not connected|Target closed|Session closed|browser has been closed|WebSocket.*closed|Page crashed|RESULT_CODE_KILLED|chrome-error:\/\//i.test(text)
+    || /timeout:.*opencli.*(?:\bbrowser\b|\btab\b|\beval\b|\bclick\b)/i.test(text);
 }
 
 function normalizePageId(value) {
@@ -705,7 +856,14 @@ async function cleanupBrowserLifecycle(summary, reason, profileDirectoryOverride
       }
     };
   }
-  const profileClose = await closeChromeProfileDirectory(profileDirectory, reason);
+  const launched = summary && summary.profileState && summary.profileState.launched;
+  const launchedClose = await closeLaunchedChrome(launched, reason);
+  // When the collection process owns its Chrome root, close by the exact
+  // launch PID. Profile-directory matching is only a legacy fallback: Chrome
+  // can merge later profile windows into an existing root process.
+  const profileClose = launchedClose.skipped
+    ? await closeChromeProfileDirectory(profileDirectory, reason)
+    : launchedClose;
   if (lifecycle) lifecycle.profileClose = profileClose;
   console.error(`[lifecycle] close profile ${profileDirectory} ${profileClose.ok ? 'ok' : 'failed'} (${reason})`);
   return { sessionCloses: closedSessions, profileClose };
@@ -736,7 +894,9 @@ async function browserEval(session, page, source, timeoutMs = browserEvalTimeout
 }
 
 async function collectWithBrowserRecovery(platform, key, collect) {
-  const maxAttempts = singleProfileBind ? 2 : Math.max(1, Number(args.browserRecoveryAttempts || 2));
+  // A single-profile run owns a fresh Chrome process. Retrying inside that
+  // process can stack a second heavy login/navigation attempt before cleanup.
+  const maxAttempts = singleProfileBind ? 1 : Math.max(1, Number(args.browserRecoveryAttempts || 2));
   let lastError = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
@@ -845,7 +1005,15 @@ async function clickTextByWalkingDom(session, page, text) {
 }
 
 async function dismissKnownPopups(session, page) {
-  const keywords = ['我知道了', '知道了', '知道啦', '跳过', '以后再说', '稍后再说', '暂不开启', '暂不认证', '我再想想', '关闭', '暂不', '取消', '同意', '确认', '确定', '完成'];
+  // Unicode escapes keep popup matching stable even when this script is
+  // launched through Windows shells with different console encodings.
+  const keywords = [
+    '\u6211\u77e5\u9053\u4e86', '\u77e5\u9053\u4e86', '\u77e5\u9053\u5566',
+    '\u8df3\u8fc7', '\u4ee5\u540e\u518d\u8bf4', '\u7a0d\u540e\u518d\u8bf4',
+    '\u6682\u4e0d\u5f00\u542f', '\u6682\u4e0d\u8ba4\u8bc1', '\u6211\u518d\u60f3\u60f3',
+    '\u5173\u95ed', '\u6682\u4e0d', '\u53d6\u6d88', '\u540c\u610f',
+    '\u786e\u8ba4', '\u786e\u5b9a', '\u5b8c\u6210'
+  ];
   for (let round = 0; round < 5; round += 1) {
     const domClicked = await browserEval(session, page, `(() => {
       const words = ${JSON.stringify(keywords)};
@@ -1368,7 +1536,21 @@ async function collectKuaishouWorks() {
   })()`).catch(() => null);
   const before = await browserEval(session, page, `(async()=>{const body={page:0,count:10};if(${JSON.stringify(Boolean(ph))})body['kuaishou.web.cp.api_ph']=${JSON.stringify(ph)};return fetch('/rest/cp/creator/analysis/export/task/list',{method:'POST',headers:{'content-type':'application/json'},credentials:'include',body:JSON.stringify(body)}).then(r=>r.json()).then(j=>(j.data&&j.data.list||[]).map(x=>x.taskId)).catch(()=>[]);})()`).catch(() => []);
   if (exportRef) {
-    await browserClick(session, page, exportRef).catch(() => null);
+    const exportTriggered = await browserEval(session, page, `(()=>{
+      const candidates=Array.from(document.querySelectorAll('.file_upload,[data-v-e6e1a42a]')).filter(el=>/\u5bfc\u51fa\u6570\u636e/.test((el.innerText||el.textContent||'').replace(/\s+/g,' ')));
+      for(const el of candidates){
+        const key=Object.keys(el).find(name=>name.startsWith('__vue__'));
+        const vm=key ? el[key] : el.__vue__;
+        if(vm && typeof vm.$emit==='function'){
+          vm.$emit('export');
+          return {ok:true,mode:'vue-export-event'};
+        }
+      }
+      return {ok:false,error:'kuaishou export component not found'};
+    })()`);
+    if (!exportTriggered || !exportTriggered.ok) {
+      throw new Error((exportTriggered && exportTriggered.error) || 'kuaishou export event was not triggered');
+    }
     await wait(1000);
   }
   let latest = null;
@@ -1568,6 +1750,15 @@ const collectors = {
 
 async function main() {
   fs.mkdirSync(outDir, { recursive: true });
+  // Never attach a scheduled collection to an already-open daily Chrome root.
+  // Chrome would merge windows from several profiles into that root, making
+  // safe per-collection cleanup impossible and risking the user's own window.
+  if (singleProfileBind && args.launchProfile !== 'false' && process.env.ACCOUNT_DATA_ALLOW_EXISTING_CHROME !== '1') {
+    const existingRoots = await listExistingChromeRoots();
+    if (existingRoots.length) {
+      throw new Error(`collector refused to reuse an existing Chrome session (${existingRoots.map(item => item.pid).join(',')}); close Chrome first or set ACCOUNT_DATA_ALLOW_EXISTING_CHROME=1`);
+    }
+  }
   if (shouldPreCloseProfile) {
     const profileDirectory = defaultProfileDirectoryToClose();
     if (profileDirectory) {
@@ -1579,7 +1770,6 @@ async function main() {
   }
   const profileState = await ensureOpenCliProfile(platforms[0]).catch(err => ({ ok: false, error: err.message || String(err) }));
   const disconnected = Boolean(profileState && profileState.ok === false && /not connected|profile not connected/i.test(String(profileState.error || '')));
-  const skipped = Boolean(skipDisconnected && disconnected);
   const summary = {
     ok: false,
     requestedProfile,
@@ -1596,20 +1786,34 @@ async function main() {
       sessionCloses: [],
       profileClose: null
     },
-    skipped,
-    skipReason: skipped ? 'profile_not_connected' : ''
+    skipped: false,
+    skipReason: ''
   };
-  if (skipped) {
+  if (disconnected) {
     const launchedProfileDirectory = profileState && profileState.launched && profileState.launched.profileDirectory;
     const profileDirectoryToClose = launchedProfileDirectory || chromeProfileByOpenCli[requestedProfile] || chromeProfileByOpenCli[profile];
-    await cleanupBrowserLifecycle(summary, 'data collection skipped before connection', profileDirectoryToClose);
+    summary.failure = {
+      kind: 'browser_bridge_disconnected',
+      retryable: true,
+      phase: 'profile_bind',
+      requestedProfile,
+      resolvedProfile: profileState && profileState.resolvedProfile || profile,
+      profileDirectory: profileDirectoryToClose,
+      detectedAt: new Date().toISOString(),
+      error: profileState && profileState.error || 'Browser profile is not connected',
+      daemonStatus: profileState && profileState.daemon && profileState.daemon.status || '',
+      launched: profileState && profileState.launched || null
+    };
+    await cleanupBrowserLifecycle(summary, 'browser bridge disconnected before collection', profileDirectoryToClose);
     summary.finishedAt = new Date().toISOString();
-    summary.ok = true;
+    summary.ok = false;
     summary.summaryFile = path.join(outDir, `platform-data-summary-${artifactPrefix}-${stamp()}.json`);
     fs.writeFileSync(summary.summaryFile, JSON.stringify(summary, null, 2), 'utf8');
     console.log(JSON.stringify(summary, null, 2));
+    process.exitCode = 1;
     return;
   }
+  platformLoop:
   for (const platform of platforms) {
     for (const dataset of datasets) {
       const key = `${platform}:${dataset}`;
@@ -1623,7 +1827,9 @@ async function main() {
         console.error(`[collect] ${key} ok ${result.durationMs}ms rows=${result.rows}`);
       } catch (err) {
         const message = err.message || String(err);
-        const needsLogin = /needs login|login required|请先登录|立即登录|扫码登录|passport\.bilibili\.com\/login|opened wrong page.+\/login/i.test(message);
+        const needsLogin = isLoginRequiredError(message)
+          || /opened wrong page.+\/login/i.test(message);
+        const bridgeDisconnected = isBridgeDisconnectError(message);
         summary.datasets.push({
           // A login-expired dataset has no fresh output and must fail the run.
           ok: false,
@@ -1635,6 +1841,44 @@ async function main() {
           error: message
         });
         console.error(`[collect] ${key} ${needsLogin ? 'skipped' : 'failed'}: ${message}`);
+        if (needsLogin) {
+          // Login pages are memory hungry. Stop this profile at the first
+          // positive login signal instead of opening another dataset and
+          // turning the terminal login failure into a retryable detach.
+          summary.failure = {
+            kind: 'login_required',
+            retryable: false,
+            phase: 'login_probe',
+            platform,
+            dataset,
+            requestedProfile,
+            resolvedProfile: profileState && profileState.resolvedProfile || profile,
+            detectedAt: new Date().toISOString(),
+            error: message,
+            daemonStatus: profileState && profileState.daemon && profileState.daemon.status || '',
+            launched: profileState && profileState.launched || null
+          };
+          break platformLoop;
+        }
+        if (bridgeDisconnected) {
+          // A detached bridge cannot safely service the next dataset. Stop the
+          // profile immediately so a second command cannot compound the fault
+          // or leave another heavy page running.
+          summary.failure = {
+            kind: 'browser_bridge_disconnected',
+            retryable: true,
+            phase: 'browser_command',
+            platform,
+            dataset,
+            requestedProfile,
+            resolvedProfile: profileState && profileState.resolvedProfile || profile,
+            detectedAt: new Date().toISOString(),
+            error: message,
+            daemonStatus: profileState && profileState.daemon && profileState.daemon.status || '',
+            launched: profileState && profileState.launched || null
+          };
+          break platformLoop;
+        }
       } finally {
         if (!singleProfileBind) {
           const closed = await closeActiveBrowserSessions();
@@ -1650,9 +1894,24 @@ async function main() {
   }
   const launchedProfileDirectory = profileState && profileState.launched && profileState.launched.profileDirectory;
   const profileDirectoryToClose = launchedProfileDirectory || chromeProfileByOpenCli[requestedProfile] || chromeProfileByOpenCli[profile];
+  const bridgeDatasetFailure = summary.datasets.find(item => item && item.ok === false && isBridgeDisconnectError(item.error));
+  if (bridgeDatasetFailure && !summary.failure) {
+    summary.failure = {
+      kind: 'browser_bridge_disconnected',
+      retryable: true,
+      phase: 'browser_command',
+      requestedProfile,
+      resolvedProfile: profileState && profileState.resolvedProfile || profile,
+      profileDirectory: profileDirectoryToClose,
+      detectedAt: new Date().toISOString(),
+      error: bridgeDatasetFailure.error || 'OpenCLI browser command timed out',
+      daemonStatus: profileState && profileState.daemon && profileState.daemon.status || '',
+      launched: profileState && profileState.launched || null
+    };
+  }
   await cleanupBrowserLifecycle(summary, 'data collection finished', profileDirectoryToClose);
   summary.finishedAt = new Date().toISOString();
-  summary.ok = skipped || summary.datasets.every(item => item.ok);
+  summary.ok = summary.datasets.every(item => item.ok);
   summary.summaryFile = path.join(outDir, `platform-data-summary-${artifactPrefix}-${stamp()}.json`);
   fs.writeFileSync(summary.summaryFile, JSON.stringify(summary, null, 2), 'utf8');
   console.log(JSON.stringify(summary, null, 2));

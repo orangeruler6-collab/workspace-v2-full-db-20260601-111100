@@ -1,6 +1,8 @@
 import { extractLinksFromInput } from "./platform-links";
 
 export const DEFAULT_REWRITE_PROMPT = "按当前选中的账号/项目风格改写，保留素材核心信息和话题角度。";
+export const DEFAULT_SCRIPT_PROMPT = "根据素材生成结构清晰、可直接拍摄的短视频脚本。";
+export const DEFAULT_COMMENTARY_PROMPT = "根据素材生成自然、有节奏、可直接口播的文案。";
 
 export type SourceMaterial = {
   index: number;
@@ -51,12 +53,19 @@ export function extractRewriteSourceMaterial(input: string): RewriteSourceExtrac
   };
 }
 
-export function normalizeRewritePrompt(mode: "topic" | "rewrite", prompt: string | undefined, sourceText: string | undefined) {
+export function normalizeRewritePrompt(
+  mode: "topic" | "rewrite" | "script" | "commentary",
+  prompt: string | undefined,
+  sourceText: string | undefined
+) {
   const trimmedPrompt = (prompt || "").trim();
   if (trimmedPrompt || mode === "topic") return trimmedPrompt;
 
   const extracted = extractRewriteSourceMaterial(sourceText || "");
-  return extracted.normalizedText.trim() ? DEFAULT_REWRITE_PROMPT : "";
+  if (!extracted.normalizedText.trim()) return "";
+  if (mode === "script") return DEFAULT_SCRIPT_PROMPT;
+  if (mode === "commentary") return DEFAULT_COMMENTARY_PROMPT;
+  return DEFAULT_REWRITE_PROMPT;
 }
 
 function splitSourceBlocks(input: string) {

@@ -22,11 +22,26 @@ from bilibili_api.exceptions import (
     ResponseCodeException,
     ResponseException,
 )
-from bilibili_api.utils.network import Credential
+from bilibili_api.utils.network import Credential, request_settings
 
 from .exceptions import AuthenticationError, BiliError, InvalidBvidError, NetworkError, NotFoundError, RateLimitError
 
 logger = logging.getLogger(__name__)
+
+_RUNTIME_PROXY = (
+    os.environ.get("HTTPS_PROXY")
+    or os.environ.get("HTTP_PROXY")
+    or os.environ.get("ALL_PROXY")
+    or os.environ.get("https_proxy")
+    or os.environ.get("http_proxy")
+    or os.environ.get("all_proxy")
+    or ""
+).strip()
+if _RUNTIME_PROXY:
+    # bilibili-api-python passes an explicit empty proxy to aiohttp by default,
+    # which overrides trust_env. Set the resolved system proxy explicitly.
+    request_settings.set_proxy(_RUNTIME_PROXY)
+request_settings.set("trust_env", True)
 
 _USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -194,7 +209,7 @@ async def get_video_subtitle(
     # Download subtitle JSON
     try:
         timeout = aiohttp.ClientTimeout(total=10)
-        async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
             async with session.get(subtitle_url) as resp:
                 resp.raise_for_status()
                 subtitle_data = await resp.json(content_type=None)
@@ -374,7 +389,7 @@ async def _get_video_comments_direct(
         headers["Cookie"] = "; ".join(cookies)
 
     timeout = aiohttp.ClientTimeout(total=30)
-    async with aiohttp.ClientSession(timeout=timeout) as session:
+    async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
         async with session.get(api_url, params=params, headers=headers) as resp:
             resp.raise_for_status()
             payload = await resp.json()
@@ -668,7 +683,7 @@ async def download_audio(audio_url: str, output_path: str) -> int:
 
     for attempt in range(max_retries):
         try:
-            async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
                 async with session.get(audio_url, headers=_DOWNLOAD_HEADERS) as resp:
                     if resp.status == 200:
                         os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)

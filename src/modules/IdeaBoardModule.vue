@@ -9,24 +9,72 @@
         </div>
       </div>
       <div class="module-page-actions">
+        <button
+          v-if="boardView === 'plaza'"
+          type="button"
+          class="edit-mode-toggle"
+          :class="{ active: editMode }"
+          @click="editMode = !editMode"
+        >
+          {{ editMode ? '完成编辑' : '编辑模式' }}
+        </button>
         <span class="module-page-pill">{{ ideas.length }} 条创意</span>
         <span class="module-page-pill">{{ uniqueUsers }} 位成员</span>
       </div>
     </div>
-    <div class="board-layout">
+    <div class="idea-board-toolbar">
+      <div v-if="currentTask" class="my-weekly-reminder" :class="{ done: currentTask.completed }">
+        <span class="weekly-reminder-icon">{{ currentTask.completed ? '✓' : '!' }}</span>
+        <div class="weekly-reminder-copy">
+          <strong>我的本周选题</strong>
+          <span>在创意广场正常提交，自动计入进度</span>
+        </div>
+        <div class="weekly-reminder-progress">
+          <div class="weekly-reminder-count">
+            <b>{{ currentTask.submitted_count }}</b><span>/{{ currentTask.quota }}</span>
+          </div>
+          <div class="task-progress-track">
+            <span :style="{ width: Math.min(100, currentTask.submitted_count / currentTask.quota * 100) + '%' }"></span>
+          </div>
+        </div>
+        <span class="weekly-reminder-state">
+          {{ currentTask.completed ? '本周已完成' : `还差 ${Math.max(0, currentTask.quota - currentTask.submitted_count)} 条` }}
+        </span>
+      </div>
+      <div class="view-switcher" aria-label="创意看板视图">
+        <button :class="{ active: boardView === 'plaza' }" @click="boardView = 'plaza'">创意广场</button>
+        <button :class="{ active: boardView === 'progress' }" @click="boardView = 'progress'">全员进度</button>
+        <button :class="{ active: boardView === 'ranking' }" @click="boardView = 'ranking'">周榜历史</button>
+      </div>
+      <div v-if="boardView === 'plaza'" class="board-tools">
+        <div class="idea-category-switch" :class="'is-' + activeCategory" aria-label="创意分类">
+          <button type="button" :class="{ active: activeCategory === 'game' }" @click="activeCategory = 'game'">游戏</button>
+          <button type="button" :class="{ active: activeCategory === 'digital' }" @click="activeCategory = 'digital'">数码</button>
+        </div>
+        <div class="filter-tabs">
+          <button
+            v-for="tab in tabs"
+            :key="tab.key"
+            :class="{ active: activeTab === tab.key }"
+            @click="activeTab = tab.key"
+          >{{ tab.label }}</button>
+        </div>
+      </div>
+    </div>
+    <div v-if="boardView === 'plaza'" class="board-layout">
       <!-- 左侧：上传面板 -->
       <div class="upload-panel">
-        <div class="panel-title">📋 添加创意</div>
+        <div class="panel-title">📋 添加素材</div>
 
         <div class="input-group">
-          <label>视频链接</label>
+          <label>素材链接</label>
           <textarea
             class="inp"
             v-model="inputUrl"
             rows="5"
-            placeholder="粘贴一条或多条抖音/B站链接，带说明文字也可以"
+            placeholder="粘贴抖音、B站视频或普通网页链接，带说明文字也可以"
           ></textarea>
-          <div class="input-hint">支持一次粘贴多条链接；备注会应用到本次保存的每一条。</div>
+          <div class="input-hint">支持一次粘贴多条视频/网页链接；只保存 AI 整理后的卡片，不展示原文。</div>
         </div>
 
         <div class="input-group">
@@ -35,7 +83,7 @@
             class="inp"
             v-model="inputNote"
             rows="3"
-            placeholder="简单描述这个视频给你的启发..."
+            placeholder="简单描述这个素材给你的启发..."
           ></textarea>
         </div>
 
@@ -47,7 +95,7 @@
 
         <button class="btn btn-primary" @click="doParse" :disabled="parsing || !inputUrl.trim()">
           <span v-if="parsing" class="spinner-sm"></span>
-          <span v-else>转写并保存</span>
+          <span v-else>解析并保存</span>
         </button>
 
         <div class="divider"></div>
@@ -58,51 +106,44 @@
         </div>
 
         <div class="panel-tip">
-          💡 粘贴链接 → 点击解析 → AI自动识别视频内容并生成便签
+          💡 视频先转写，网页先读正文，再由 AI 粗筛并生成精简便签
         </div>
       </div>
 
       <!-- 右侧：便签墙 -->
       <div class="board-area">
-        <div class="board-header">
-          <div class="board-title">💡 团队创意集</div>
-          <div class="filter-tabs">
-            <button
-              v-for="tab in tabs"
-              :key="tab.key"
-              :class="{ active: activeTab === tab.key }"
-              @click="activeTab = tab.key"
-            >{{ tab.label }}</button>
-          </div>
-        </div>
-
         <!-- 解析中状态 -->
         <div v-if="parsing" class="parsing-badge">
           <div class="spinner-sm"></div>
-          正在批量转写 {{ parseProgress.done }}/{{ parseProgress.total }}
+          正在批量整理素材 {{ parseProgress.done }}/{{ parseProgress.total }}
         </div>
 
         <!-- 空状态 -->
         <div v-if="filteredIdeas.length === 0 && !parsing" class="empty-state">
           <div class="empty-icon">💡</div>
           <h3>还没有创意</h3>
-          <p>粘贴一个抖音或B站视频链接，开始收集灵感</p>
+          <p>粘贴视频或网页链接，开始收集灵感</p>
         </div>
 
         <!-- 便签网格 -->
-        <div v-else class="card-grid">
+        <Transition v-else name="idea-category-fade" mode="out-in">
+          <div :key="activeCategory + ':' + activeTab" class="card-grid">
           <div
             v-for="idea in filteredIdeas"
             :key="idea.id"
             class="card"
+            :class="{ 'edit-mode-card': editMode && canEditIdea(idea), 'needs-review': needsManualReview(idea) }"
             @click="recordClick(idea)"
             @contextmenu="openCommentMenu(idea, $event)"
           >
             <div class="card-header">
               <div class="card-user">
-                <div class="card-avatar">{{ getAvatar(idea.user_name) }}</div>
+                <div class="card-avatar">{{ getAvatar(idea.display_user_name || idea.user_name) }}</div>
                 <div class="card-user-info">
-                  <div class="card-user-name">{{ idea.user_name }}</div>
+                  <div class="card-user-name">
+                    {{ idea.display_user_name || idea.user_name }}
+                    <span v-if="idea.is_mine && idea.entry_type === 'weekly'" class="mine-mark">我的</span>
+                  </div>
                   <div class="card-time">{{ formatTime(idea.created_at) }}</div>
                 </div>
               </div>
@@ -116,33 +157,42 @@
               type="button"
               class="favorite-button"
               :class="{ active: idea.is_favorited }"
-              :disabled="isSavingFavorite(idea.id)"
-              :title="idea.is_favorited ? '取消收藏' : '收藏这个创意'"
+              :disabled="isSavingFavorite(idea.id) || (idea.entry_type === 'weekly' && idea.is_mine)"
+              :title="idea.entry_type === 'weekly'
+                ? (idea.is_mine ? '不能给自己的周任务选题点赞' : idea.is_favorited ? '取消点赞' : '给这条选题点赞')
+                : (idea.is_favorited ? '取消收藏' : '收藏这个创意')"
               @click.stop="toggleFavorite(idea)"
             >
-              <span class="favorite-icon">{{ idea.is_favorited ? '♥' : '♡' }}</span>
+              <span class="favorite-icon">{{ idea.entry_type === 'weekly' ? '👍' : idea.is_favorited ? '♥' : '♡' }}</span>
               <span>{{ idea.favorite_count || 0 }}</span>
             </button>
 
             <div class="card-meta-row">
               <div class="card-platform">{{ platformLabel(idea.platform) }}</div>
+              <div v-if="idea.entry_type === 'weekly'" class="tier-badge" :class="'tier-' + idea.tier">{{ idea.tier }}</div>
+              <div v-if="idea.target_account" class="target-account">{{ idea.target_account }}</div>
               <div class="card-clicks" :title="'这个创意被点击了 ' + (idea.click_count || 0) + ' 次'">
                 点击 {{ idea.click_count || 0 }}
               </div>
             </div>
 
+            <div v-if="idea.entry_type === 'weekly' && idea.is_locked" class="locked-likes">
+              封榜 {{ idea.locked_like_count || 0 }} 赞 · 当前 {{ idea.current_like_count || 0 }} 赞
+            </div>
+
             <div v-if="idea.video_title" class="card-title">{{ idea.video_title }}</div>
 
-            <div v-if="idea.summary" class="card-summary">{{ idea.summary }}</div>
+            <div v-if="needsManualReview(idea)" class="manual-review-badge">待人工整理</div>
+            <div v-if="idea.summary" class="card-summary">{{ cardSummaryText(idea) }}</div>
 
             <div v-if="idea.note" class="card-note">📝 {{ idea.note }}</div>
 
             <div v-if="idea.tags && idea.tags.length" class="card-tags">
-              <span v-for="tag in idea.tags" :key="tag" class="card-tag">{{ tag }}</span>
+              <span v-for="tag in idea.tags" v-show="tag !== '待人工整理'" :key="tag" class="card-tag">{{ tag }}</span>
             </div>
 
             <a v-if="idea.video_url && idea.video_url.startsWith('http')" class="card-link" :href="idea.video_url" target="_blank" rel="noopener" @click.stop="recordClick(idea)">
-              🔗 查看原视频 →
+              🔗 打开原始素材 →
             </a>
 
             <div v-if="idea.comments && idea.comments.length" class="comment-cloud" aria-label="创意评价">
@@ -184,7 +234,73 @@
               </button>
             </div>
           </div>
+          </div>
+        </Transition>
+      </div>
+    </div>
+
+    <div v-else-if="boardView === 'progress'" class="weekly-page">
+      <div class="weekly-toolbar">
+        <div>
+          <h3>{{ selectedProgressWeek === weeklyOverview?.current_week ? '全员本周进度' : `${selectedProgressWeek} 历史进度` }}</h3>
+          <p>{{ selectedProgressWeek === weeklyOverview?.current_week ? '每位负责人共 5 条，名下多个账号合并为一个任务。' : '历史周已锁定，可直接查看当周未完成的负责人。' }}</p>
         </div>
+        <select v-model="selectedProgressWeek" class="week-select" @change="changeProgressWeek">
+          <option v-for="week in weeklyOverview?.weeks || []" :key="week" :value="week">
+            {{ week }}{{ week === weeklyOverview?.current_week ? '（本周实时）' : '（已封榜）' }}
+          </option>
+        </select>
+        <div class="roster-state" :class="'state-' + (weeklyOverview?.roster?.sync_status || 'never')">
+          <span>{{ weeklyOverview?.roster?.sync_status === 'synced' ? '名单已同步' : '名单未同步，沿用最近快照' }}</span>
+          <button v-if="isAdminUser" :disabled="syncingRoster" @click="syncRoster">{{ syncingRoster ? '同步中…' : '同步负责人名单' }}</button>
+        </div>
+      </div>
+      <div v-if="isAdminUser && weeklyProgress?.unmatched_owners?.length" class="binding-alert">
+        待绑定登录账号：{{ weeklyProgress.unmatched_owners.join('、') }}
+      </div>
+      <div class="progress-grid">
+        <article v-for="task in weeklyProgress?.tasks || []" :key="task.owner_name" class="progress-card" :class="{ done: task.completed }">
+          <div class="progress-card-head"><strong>{{ task.owner_name }}</strong><span>{{ task.submitted_count }}/{{ task.quota }}</span></div>
+          <div class="task-progress-track"><span :style="{ width: Math.min(100, task.submitted_count / task.quota * 100) + '%' }"></span></div>
+          <div class="progress-card-foot">
+            <span>{{ task.completed ? '已完成' : task.status === 'incomplete' ? '未完成（已锁定）' : '进行中' }}</span>
+            <span v-if="task.extra_count">超额 +{{ task.extra_count }}</span>
+          </div>
+        </article>
+      </div>
+    </div>
+
+    <div v-else class="weekly-page ranking-page">
+      <div class="weekly-toolbar">
+        <div><h3>{{ selectedWeek === weeklyOverview?.current_week ? '本周实时周榜' : `${selectedWeek} 历史周榜` }}</h3><p>{{ selectedWeek === weeklyOverview?.current_week ? '按全部周任务选题获赞总和排名，前三名为本周优秀。' : '历史周榜已在周结束时封榜，排名与获赞快照不再变化。' }}</p></div>
+        <select v-model="selectedWeek" class="week-select" @change="changeLeaderboardWeek">
+          <option v-for="week in weeklyOverview?.weeks || []" :key="week" :value="week">
+            {{ week }}{{ week === weeklyOverview?.current_week ? '（本周实时）' : '（已封榜）' }}
+          </option>
+        </select>
+      </div>
+      <div class="podium">
+        <article v-for="rank in [2, 1, 3]" :key="rank" class="podium-card" :class="'place-' + rank">
+          <template v-if="weeklyLeaderboard[rank - 1]">
+            <span class="podium-medal">{{ rank === 1 ? '🥇' : rank === 2 ? '🥈' : '🥉' }}</span>
+            <strong>{{ weeklyLeaderboard[rank - 1].owner_name }}</strong>
+            <b>{{ weeklyLeaderboard[rank - 1].total_likes }} 赞</b>
+            <small>{{ weeklyLeaderboard[rank - 1].submission_count }} 条选题</small>
+          </template>
+        </article>
+      </div>
+      <div class="ranking-table-wrap">
+        <table class="ranking-table">
+          <thead><tr><th>排名</th><th>负责人</th><th>总赞</th><th>夯</th><th>顶级</th><th>人上人</th><th>NPC</th><th>提交</th><th>状态</th></tr></thead>
+          <tbody>
+            <tr v-for="row in weeklyLeaderboard" :key="row.owner_name">
+              <td>#{{ row.rank }}</td>
+              <td><strong>{{ row.owner_name }}</strong><span v-if="row.excellent" class="excellent">本周优秀</span></td>
+              <td>{{ row.total_likes }}</td><td>{{ row.tier_hang }}</td><td>{{ row.tier_top }}</td><td>{{ row.tier_human }}</td><td>{{ row.tier_npc }}</td>
+              <td>{{ row.submission_count }}</td><td>{{ row.completed ? '已完成' : '未满 5 条' }}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
 
@@ -234,11 +350,19 @@
             <select v-model="editForm.platform" class="inp">
               <option value="douyin">抖音</option>
               <option value="bilibili">B站</option>
+              <option value="web">网页</option>
               <option value="hot">热点</option>
             </select>
           </label>
           <label>
-            <span>视频链接</span>
+            <span>分类</span>
+            <select v-model="editForm.category" class="inp">
+              <option value="game">游戏</option>
+              <option value="digital">数码</option>
+            </select>
+          </label>
+          <label>
+            <span>素材链接</span>
             <input v-model="editForm.video_url" class="inp" type="text" />
           </label>
           <label>
@@ -270,10 +394,15 @@
 </template>
 
 <script setup>
+import { ref } from 'vue'
 import { useIdeaBoard } from './ideas/useIdeaBoard'
+
+const editMode = ref(false)
 
 const {
   activeTab,
+  activeCategory,
+  boardView,
   canEditIdea,
   canDeleteComment,
   closeEditIdea,
@@ -282,6 +411,9 @@ const {
   commentDrafts,
   commentMenu,
   currentUser,
+  currentTask,
+  changeLeaderboardWeek,
+  changeProgressWeek,
   deleteIdea,
   doParse,
   editForm,
@@ -291,23 +423,33 @@ const {
   getAvatar,
   platformLabel,
   ideas,
+  isAdminUser,
   inputNote,
   inputUrl,
+  selectedWeek,
+  selectedProgressWeek,
   parseError,
   parseProgress,
   parsing,
   removeIdeaComment,
   saveIdeaEdit,
   savingEdit,
+  syncRoster,
+  syncingRoster,
   submitIdeaComment,
   isSavingComment,
   isSavingFavorite,
+  cardSummaryText,
+  needsManualReview,
   openEditIdea,
   openCommentMenu,
   recordClick,
   toggleFavorite,
   tabs,
-  uniqueUsers
+  uniqueUsers,
+  weeklyLeaderboard,
+  weeklyOverview,
+  weeklyProgress
 } = useIdeaBoard()
 </script>
 
@@ -318,6 +460,154 @@ const {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+
+.edit-mode-toggle {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--accent-purple, #7b2fff) 28%, var(--border-color, #dce3eb));
+  border-radius: 9px;
+  color: var(--text-secondary, #475467);
+  background: var(--bg-secondary, #fff);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color .18s, color .18s, background .18s, box-shadow .18s;
+}
+.edit-mode-toggle:hover {
+  color: var(--accent-purple, #7b2fff);
+  border-color: var(--accent-purple, #7b2fff);
+}
+.edit-mode-toggle.active {
+  color: #fff;
+  border-color: var(--accent-purple, #7b2fff);
+  background: linear-gradient(135deg, var(--accent-purple, #7b2fff), color-mix(in srgb, var(--accent-purple, #7b2fff) 72%, #4f8cff));
+  box-shadow: 0 7px 18px color-mix(in srgb, var(--accent-purple, #7b2fff) 22%, transparent);
+}
+
+.idea-board-toolbar {
+  display: grid;
+  grid-template-columns: minmax(340px, 1fr) auto minmax(410px, 1fr);
+  align-items: center;
+  gap: 16px;
+  margin: -8px 0 10px;
+}
+
+.view-switcher {
+  grid-column: 2;
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  transform: translateY(-18px);
+  padding: 5px;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-color, #dce3eb);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg-secondary, #fff) 88%, var(--accent-purple, #7b2fff) 4%);
+}
+.view-switcher button {
+  white-space: nowrap;
+  border: 0;
+  border-radius: 10px;
+  padding: 9px 15px;
+  color: var(--text-muted, #667085);
+  background: transparent;
+  cursor: pointer;
+  font-weight: 700;
+}
+.view-switcher button.active {
+  color: #fff;
+  background: linear-gradient(135deg, var(--accent-purple, #7b2fff), #5d5fef);
+  box-shadow: 0 8px 18px rgba(93, 95, 239, .2);
+}
+
+.my-weekly-reminder {
+  grid-column: 1;
+  justify-self: start;
+  width: min(100%, 430px);
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 12px;
+  border: 1px solid rgba(245, 158, 11, .42);
+  border-radius: 14px;
+  color: var(--text-primary, #1f2937);
+  background: linear-gradient(135deg, rgba(255, 247, 237, .98), rgba(254, 243, 199, .82));
+  box-shadow: 0 8px 22px rgba(245, 158, 11, .13);
+}
+.my-weekly-reminder.done {
+  border-color: rgba(16, 185, 129, .36);
+  background: linear-gradient(135deg, rgba(236, 253, 245, .98), rgba(209, 250, 229, .78));
+  box-shadow: 0 8px 22px rgba(16, 185, 129, .11);
+}
+.weekly-reminder-icon {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  color: #fff;
+  background: #f59e0b;
+  font-size: 16px;
+  font-weight: 900;
+}
+.my-weekly-reminder.done .weekly-reminder-icon { background: #10b981; }
+.weekly-reminder-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.weekly-reminder-copy strong { font-size: 13px; line-height: 1.2; }
+.weekly-reminder-copy span {
+  overflow: hidden;
+  color: var(--text-muted, #667085);
+  font-size: 10px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.weekly-reminder-progress {
+  width: 72px;
+  flex: 0 0 72px;
+}
+.weekly-reminder-count {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  color: #b45309;
+}
+.weekly-reminder-count b { font-size: 21px; line-height: 1; }
+.weekly-reminder-count span { font-size: 11px; font-weight: 700; }
+.my-weekly-reminder.done .weekly-reminder-count { color: #047857; }
+.weekly-reminder-progress .task-progress-track {
+  height: 5px;
+  margin: 4px 0 0;
+}
+.weekly-reminder-state {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border-radius: 999px;
+  color: #92400e;
+  background: rgba(245, 158, 11, .14);
+  font-size: 10px;
+  font-weight: 800;
+}
+.my-weekly-reminder.done .weekly-reminder-state {
+  color: #047857;
+  background: rgba(16, 185, 129, .13);
+}
+
+.board-tools {
+  grid-column: 3;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  min-width: 0;
 }
 
 .board-layout {
@@ -341,6 +631,25 @@ const {
   box-shadow: var(--shadow);
 }
 
+.progress-card-head,
+.progress-card-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.task-progress-track {
+  height: 7px;
+  margin: 9px 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border-color, #374151) 70%, transparent);
+}
+.task-progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent-purple, #7b2fff), var(--accent-cyan, #00f5d4));
+}
 .panel-title {
   font-size: 16px;
   font-weight: 600;
@@ -400,13 +709,64 @@ const {
   padding-right: 4px;
 }
 
-.board-header {
-  display: flex;
-  justify-content: space-between;
+.idea-category-switch {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: repeat(2, 1fr);
   align-items: center;
-  margin-bottom: 20px;
+  width: 126px;
+  height: 32px;
+  padding: 3px;
+  overflow: hidden;
+  border: 1px solid var(--border-color, #dce3eb);
+  border-radius: 10px;
+  background: var(--bg-secondary, #fff);
+  box-shadow: 0 2px 7px color-mix(in srgb, var(--text-primary, #1f2937) 6%, transparent);
 }
-.board-title { font-size: 18px; font-weight: 600; color: var(--text-primary, #e0e6ed); }
+.idea-category-switch::before {
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: calc(50% - 3px);
+  border-radius: 7px;
+  background: var(--accent-purple, #7b2fff);
+  box-shadow: 0 3px 8px color-mix(in srgb, var(--accent-purple, #7b2fff) 28%, transparent);
+  content: '';
+  transition: transform .24s cubic-bezier(.2, .85, .3, 1), background .2s ease;
+}
+.idea-category-switch.is-digital::before {
+  transform: translateX(100%);
+  background: #2563eb;
+}
+.idea-category-switch button {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  border: 0;
+  color: var(--text-muted, #667085);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: color .18s ease, transform .18s ease;
+}
+.idea-category-switch button:hover { transform: translateY(-1px); }
+.idea-category-switch button.active { color: #fff; }
+
+.idea-category-fade-enter-active,
+.idea-category-fade-leave-active {
+  transition: opacity .2s ease, transform .2s ease;
+}
+.idea-category-fade-enter-from { opacity: 0; transform: translateY(8px); }
+.idea-category-fade-leave-to { opacity: 0; transform: translateY(-5px); }
+.idea-category-fade-enter-to,
+.idea-category-fade-leave-from { opacity: 1; transform: translateY(0); }
+
+@media (prefers-reduced-motion: reduce) {
+  .idea-category-switch::before,
+  .idea-category-switch button,
+  .idea-category-fade-enter-active,
+  .idea-category-fade-leave-active { transition: none; }
+}
 
 .filter-tabs { display: flex; gap: 8px; }
 .filter-tabs button {
@@ -459,6 +819,17 @@ const {
   transform: translateY(-2px);
 }
 .card:hover .card-actions { opacity: 1; }
+.card.edit-mode-card {
+  border-color: color-mix(in srgb, var(--accent-purple, #7b2fff) 62%, var(--border-color, #1f2937));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-purple, #7b2fff) 12%, transparent), var(--shadow);
+}
+.card.edit-mode-card .card-actions {
+  opacity: 1;
+}
+.card.needs-review {
+  border-style: dashed;
+  border-color: color-mix(in srgb, #f59e0b 55%, var(--border-color, #1f2937));
+}
 
 .favorite-button {
   position: absolute;
@@ -565,7 +936,6 @@ const {
   padding: 3px 8px;
   border-radius: 4px;
 }
-
 .card-clicks {
   display: inline-flex;
   align-items: center;
@@ -590,6 +960,22 @@ const {
   color: var(--text-muted, #9ca3af);
   line-height: 1.6;
   margin-bottom: 8px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+.manual-review-badge {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0 8px;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, #f59e0b 38%, var(--border-color, #374151));
+  border-radius: 999px;
+  color: #b45309;
+  background: color-mix(in srgb, #f59e0b 10%, var(--bg-secondary, #fff));
+  font-size: 11px;
+  font-weight: 800;
 }
 .card-note {
   font-size: 12px;
@@ -879,5 +1265,163 @@ const {
   background: var(--bg-tertiary, #1f2937);
   color: var(--text-primary, #e0e6ed);
   border: 1px solid var(--border-color, #374151);
+}
+
+.mine-mark,
+.excellent {
+  display: inline-flex;
+  margin-left: 6px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--accent-purple, #7b2fff);
+  font-size: 10px;
+  vertical-align: middle;
+}
+.tier-badge,
+.target-account {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+.tier-夯 { color: #7c2d12; background: #fed7aa; }
+.tier-顶级 { color: #713f12; background: #fef08a; }
+.tier-人上人 { color: #075985; background: #bae6fd; }
+.tier-NPC { color: var(--text-muted, #667085); background: var(--bg-tertiary, #eef2f6); }
+.target-account { color: var(--accent-purple, #7b2fff); border: 1px solid color-mix(in srgb, var(--accent-purple, #7b2fff) 30%, transparent); }
+.locked-likes {
+  margin: 0 0 9px;
+  color: var(--text-muted, #667085);
+  font-size: 11px;
+}
+
+.weekly-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px;
+  border: 1px solid var(--border-color, #dce3eb);
+  border-radius: 16px;
+  color: var(--text-primary, #1f2937);
+  background: var(--bg-secondary, #fff);
+  box-shadow: var(--shadow);
+}
+.weekly-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+.weekly-toolbar h3 { margin: 0 0 5px; font-size: 20px; }
+.weekly-toolbar p { margin: 0; color: var(--text-muted, #667085); font-size: 13px; }
+.roster-state { display: flex; align-items: center; gap: 10px; color: var(--text-muted, #667085); font-size: 12px; }
+.roster-state button,
+.week-select {
+  border: 1px solid var(--border-color, #dce3eb);
+  border-radius: 9px;
+  padding: 8px 11px;
+  color: var(--text-primary, #1f2937);
+  background: var(--bg-tertiary, #f4f6f8);
+  cursor: pointer;
+}
+.state-synced span { color: #059669; }
+.binding-alert {
+  margin-bottom: 14px;
+  padding: 11px 13px;
+  border: 1px solid rgba(245,158,11,.35);
+  border-radius: 10px;
+  color: #b45309;
+  background: rgba(245,158,11,.1);
+  font-size: 13px;
+}
+.progress-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 13px;
+}
+.progress-card {
+  padding: 15px;
+  border: 1px solid var(--border-color, #dce3eb);
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--bg-tertiary, #f4f6f8) 72%, transparent);
+}
+.progress-card.done { border-color: rgba(16,185,129,.4); background: rgba(16,185,129,.07); }
+.progress-card-head span { color: var(--accent-purple, #7b2fff); font-size: 18px; font-weight: 800; }
+.progress-card-foot { color: var(--text-muted, #667085); font-size: 11px; }
+
+.podium {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px;
+  max-width: 760px;
+  margin: 28px auto 24px;
+}
+.podium-card {
+  min-height: 125px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid var(--border-color, #dce3eb);
+  border-radius: 15px 15px 7px 7px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent-purple, #7b2fff) 9%, var(--bg-secondary, #fff)), var(--bg-secondary, #fff));
+}
+.podium-card.place-1 { min-height: 165px; border-color: rgba(245,158,11,.45); }
+.podium-card.place-3 { min-height: 105px; }
+.podium-medal { font-size: 27px; }
+.podium-card b { color: var(--accent-purple, #7b2fff); }
+.podium-card small { color: var(--text-muted, #667085); }
+.ranking-table-wrap { overflow-x: auto; }
+.ranking-table { width: 100%; border-collapse: collapse; min-width: 760px; font-size: 13px; }
+.ranking-table th,
+.ranking-table td { padding: 11px 10px; border-bottom: 1px solid var(--border-color, #dce3eb); text-align: left; }
+.ranking-table th { color: var(--text-muted, #667085); font-size: 11px; }
+
+@media (max-width: 1180px) {
+  .idea-board-toolbar {
+    grid-template-columns: minmax(320px, 1fr) auto;
+  }
+  .view-switcher { grid-column: 2; }
+  .board-tools {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+}
+
+@media (max-width: 760px) {
+  .idea-board { overflow-y: auto; }
+  .idea-board-toolbar {
+    grid-template-columns: 1fr;
+    margin-top: 0;
+  }
+  .view-switcher {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: center;
+    transform: none;
+  }
+  .my-weekly-reminder {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: stretch;
+    width: 100%;
+  }
+  .board-tools {
+    grid-column: 1;
+    grid-row: 3;
+    width: 100%;
+    justify-content: space-between;
+    overflow-x: auto;
+  }
+  .board-layout { flex-direction: column; overflow: visible; }
+  .upload-panel { width: auto; }
+  .weekly-toolbar { flex-direction: column; }
+  .podium { gap: 6px; }
+  .podium-card { min-height: 105px; }
+  .podium-card.place-1 { min-height: 135px; }
 }
 </style>

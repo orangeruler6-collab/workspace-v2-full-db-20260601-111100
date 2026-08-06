@@ -1,7 +1,7 @@
 import { promises as fs } from "fs";
 import path from "path";
 import { createHotlistSurgeState, getHotlistSurgeDecision, isHotlistSurgeActive } from "../douyin-hotlist-surge";
-import type { Account, Video, VideoHotlistSurgeState, VideoHotlistTrend } from "../types";
+import type { Account, Platform, Video, VideoHotlistSurgeState, VideoHotlistTrend } from "../types";
 import { nowIso, safeSegment, shortHash } from "../utils";
 import { libraryRoot, normalizeStorageSegment } from "./core";
 import { readJsonFile, writeJsonFile } from "./fs";
@@ -154,6 +154,7 @@ export async function findDouyinHotlistAccountByUid(uid: string) {
 export async function upsertDouyinHotlistAccount(input: {
   name: string;
   uid: string;
+  platform?: Platform;
   sourceUrl?: string;
   avatarUrl?: string;
   lastCollectedAt?: string;
@@ -167,7 +168,7 @@ export async function upsertDouyinHotlistAccount(input: {
   const account: Account = {
     id: `douyin-hotlist:${slug}`,
     slug,
-    platform: "douyin",
+    platform: input.platform || existing?.platform || "douyin",
     name: input.name || existing?.name || input.uid,
     uid: input.uid,
     sourceUrl: input.sourceUrl || existing?.sourceUrl,
@@ -217,7 +218,7 @@ export async function saveDouyinHotlistVideos(account: Account, incoming: Video[
       ...video,
       id,
       accountId: account.id,
-      platform: "douyin",
+      platform: account.platform,
       stats: mergedStats,
       hotScore,
       relativeViewRate:

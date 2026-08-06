@@ -1,5 +1,6 @@
 import { buildOpenCliBrowserArgs, parseJsonish, runOpenCli } from "./opencli-runtime";
 import { browserUserAgent, normalizeRemoteImageUrl } from "./platform-links";
+import { runtimeFetch } from "./runtime-network";
 import type { Platform, Video } from "./types";
 import { shortHash } from "./utils";
 
@@ -55,7 +56,7 @@ export function inferAccountAvatarFromCollectedData(videos: Video[], raw: unknow
 }
 
 async function fetchBilibiliAccountProfile(input: ResolveAccountProfileInput) {
-  const response = await fetch(`https://api.bilibili.com/x/web-interface/card?mid=${encodeURIComponent(input.uid)}&photo=true`, {
+  const response = await runtimeFetch(`https://api.bilibili.com/x/web-interface/card?mid=${encodeURIComponent(input.uid)}&photo=true`, {
     headers: {
       "User-Agent": browserUserAgent()
     },

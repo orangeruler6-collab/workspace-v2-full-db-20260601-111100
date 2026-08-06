@@ -19,10 +19,13 @@ import { runBatchTranscribe } from "./batch-transcribe";
 import { buildWriterDraftHref } from "./draft-links";
 import { generateEngagement } from "./engagement";
 import { hasFeishuDocLink } from "./feishu";
+import { extractRewriteSourceMaterial } from "./source-extraction";
 import { engagementSourceKey, writeCopySourceKey } from "./job-scope";
 import { libraryRoot } from "./storage";
 import { readJsonFile, writeJsonFile } from "./storage/fs";
-import { transcribeVideo } from "./transcription";
+import { isSupportedVideoSourceLink, transcribeVideo } from "./transcription";
+import { hasWecomDocLink } from "./wecom";
+import { hasTencentDocLink } from "./tencent-docs";
 import {
   BatchTranscribeResult,
   EngagementRecord,
@@ -442,7 +445,9 @@ async function runWriteCopyJob(jobId: string, start: Extract<JobStartInput, { ki
     progress: 10
   });
 
-  if (start.input.mode === "rewrite" && /https?:\/\//i.test(start.input.sourceText || "")) {
+  if (extractRewriteSourceMaterial(start.input.sourceText || "").materials.some((material) =>
+    material.urls.some((url) => isSupportedVideoSourceLink(url))
+  )) {
     await patchJob(jobId, {
       stage: "transcribe-links",
       message: "正在转写链接里的视频文稿",
@@ -450,7 +455,8 @@ async function runWriteCopyJob(jobId: string, start: Extract<JobStartInput, { ki
     });
   }
 
-  if (hasFeishuDocLink(start.input.supportDocLinks)) {
+  const documentInput = [start.input.supportDocLinks, start.input.sourceText].filter(Boolean).join("\n");
+  if (hasFeishuDocLink(documentInput) || hasWecomDocLink(documentInput) || hasTencentDocLink(documentInput)) {
     await patchJob(jobId, {
       stage: "fetch-support-docs",
       message: "正在读取商单支持文档",
@@ -458,7 +464,12 @@ async function runWriteCopyJob(jobId: string, start: Extract<JobStartInput, { ki
     });
   }
 
-  const prepared = await prepareWriteCopyContext(start.input, { signal: getJobAbortSignal(jobId) });
+  const prepared = await prepareWriteCopyContext(start.input, {
+    signal: getJobAbortSignal(jobId),
+    onStage(payload) {
+      return patchJob(jobId, payload);
+    }
+  });
   throwIfCancelled(jobId);
 
   if (start.input.useWebResearch) {

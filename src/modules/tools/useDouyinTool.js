@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { runDouyinDownloader, transcribeVideo, writeFeishu } from '../../api/tools'
+import { correctTranscriptText, runDouyinDownloader, transcribeVideo, writeFeishu } from '../../api/tools'
 import { cleanTranscriptText } from './textCleanup'
 
 const PROGRESS_STEPS = [
@@ -64,7 +64,7 @@ function buildDouyinSummary(data, isBatch, urlCount) {
   return parts.join('\n')
 }
 
-export function useDouyinTool(showToast) {
+export function useDouyinTool(showToast, options = {}) {
   const douyinMode = ref('download')
   const douyinUrl = ref('')
   const douyinKeyword = ref('')
@@ -92,6 +92,23 @@ export function useDouyinTool(showToast) {
   const douyinFixing = ref(false)
   const douyinWritingFeishu = ref(false)
   const douyinFeishuUrl = ref('')
+  const aiCorrectionApplied = ref(false)
+
+  async function maybeCorrectTranscript(text) {
+    if (!options.aiCorrectionEnabled?.value || !text) return text
+    douyinProgressText.value = 'AI 正在纠正错别字'
+    try {
+      const result = await correctTranscriptText(text)
+      const corrected = String(result.reply || result.text || '').trim()
+      if (!corrected || /^error:/i.test(corrected)) throw new Error(result.error || corrected || '纠错结果为空')
+      if (text.length >= 80 && corrected.length < text.length * 0.55) throw new Error('纠错结果异常缩短')
+      aiCorrectionApplied.value = true
+      return corrected
+    } catch (error) {
+      showToast('AI 纠错失败，已保留原始转写', 'warning')
+      return text
+    }
+  }
 
   async function handleRunDouyin() {
     const urls = extractDouyinUrls(douyinUrl.value)
@@ -112,6 +129,7 @@ export function useDouyinTool(showToast) {
     douyinFiles.value = []
     douyinItems.value = []
     douyinError.value = ''
+    aiCorrectionApplied.value = false
     douyinTranscriptText.value = ''
     douyinTranscribeResult.value = ''
 
@@ -136,7 +154,8 @@ export function useDouyinTool(showToast) {
         if (timeout) window.clearTimeout(timeout)
         if (progressTimer) window.clearInterval(progressTimer)
 
-        const text = cleanTranscriptText(data.text || '')
+        const rawText = cleanTranscriptText(data.text || '')
+        const text = await maybeCorrectTranscript(rawText)
         douyinTranscriptText.value = text
         douyinTranscribeResult.value = text
         douyinSummary.value = text ? '快速转写完成' : (data.error || '处理完成，但没有拿到转写文本')
@@ -151,7 +170,7 @@ export function useDouyinTool(showToast) {
         }
 
         douyinProgress.value = 100
-        douyinProgressText.value = '转写完成'
+        douyinProgressText.value = aiCorrectionApplied.value ? '转写完成 · AI 已纠错' : '转写完成'
         showToast('抖音文案转写完成', 'success')
         return
       }
@@ -178,7 +197,7 @@ export function useDouyinTool(showToast) {
 
       douyinFiles.value = Array.isArray(data.files) ? data.files : []
       douyinItems.value = Array.isArray(data.items) ? data.items : []
-      douyinTranscriptText.value = data.transcript_text || data.text || ''
+      douyinTranscriptText.value = await maybeCorrectTranscript(data.transcript_text || data.text || '')
       douyinTranscribeResult.value = douyinTranscriptText.value
       douyinLog.value = [data.log, data.stderr].filter(Boolean).join('\n\n')
       douyinSummary.value = buildDouyinSummary(data, isBatch, urls.length)
@@ -192,7 +211,7 @@ export function useDouyinTool(showToast) {
       }
 
       douyinProgress.value = 100
-      douyinProgressText.value = douyinTranscriptText.value ? '转写完成' : '处理完成，但没有拿到转写文本'
+      douyinProgressText.value = douyinTranscriptText.value ? (aiCorrectionApplied.value ? '转写完成 · AI 已纠错' : '转写完成') : '处理完成，但没有拿到转写文本'
       showToast(douyinTranscriptText.value ? '抖音文案转写完成' : '处理完成，请查看返回信息', douyinTranscriptText.value ? 'success' : 'info')
     } catch (e) {
       if (timeout) window.clearTimeout(timeout)

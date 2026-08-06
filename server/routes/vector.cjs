@@ -3,6 +3,7 @@ const { spawn } = require('child_process');
 module.exports = function createVectorRoutes(deps) {
   const runPython = deps.runPython;
   const callMiniMaxChat = deps.callMiniMaxChat;
+  const knowledgeFiles = deps.knowledgeFiles;
 
   function clampLimit(value, fallback, max) {
     const n = Number(value);
@@ -301,6 +302,57 @@ module.exports = function createVectorRoutes(deps) {
       }, 30).then(cb);
     },
 
+    '/api/vector/knowledge-file/upload': function(body, cb) {
+      if (!knowledgeFiles) { cb({ error: '知识附件服务不可用' }); return; }
+      knowledgeFiles.saveFromTemp({
+        tempPath: body._tempPath,
+        filename: body._originalName || body.filename,
+        mime: body.mime || ''
+      }).then(function(file) {
+        cb({ ok: true, file: file });
+      }).catch(function(error) {
+        cb({ error: error.message || String(error) });
+      });
+    },
+
+    '/api/vector/knowledge-file/download': function(body, cb) {
+      const res = body._res;
+      const file = knowledgeFiles && knowledgeFiles.get(body.file_id || body.fileId);
+      if (!res || typeof res.writeHead !== 'function') { cb({ error: '当前服务网关不支持文件下载' }); return; }
+      if (!file) { cb({ error: '附件不存在或已失效' }); return; }
+      const encoded = encodeURIComponent(file.filename || 'knowledge-file');
+      res.writeHead(200, {
+        'Content-Type': file.mime || 'application/octet-stream',
+        'Content-Length': file.size,
+        'Content-Disposition': "attachment; filename*=UTF-8''" + encoded,
+        'Cache-Control': 'private, no-store'
+      });
+      const stream = require('fs').createReadStream(file.path);
+      stream.on('error', function(error) { res.destroy(error); });
+      stream.pipe(res);
+    },
+
+    '/api/vector/knowledge-link/parse': function(body, cb) {
+      const url = String(body.url || '').trim();
+      if (!/^https?:\/\//i.test(url)) { cb({ error: '请输入完整的云文档链接' }); return; }
+      let task;
+      if (/doc\.weixin\.qq\.com/i.test(url)) {
+        task = runPython('wecom_profit.py', 'read_document', { url: url }, 240);
+      } else if (/feishu\.cn|larksuite\.com/i.test(url)) {
+        task = runPython('feishu_reader.py', 'read', { url: url }, 120);
+      } else {
+        cb({ error: '目前支持企业微信文档和飞书云文档链接' });
+        return;
+      }
+      task.then(function(result) {
+        const text = String(result && (result.text || result.content) || '').trim();
+        if (!result || result.error || !text) throw new Error(result && (result.error || result.message) || '云文档没有解析出正文');
+        cb({ ok: true, title: result.title || '', text: text.slice(0, 120000), text_length: text.length });
+      }).catch(function(error) {
+        cb({ error: error.message || String(error) });
+      });
+    },
+
     '/api/vector/sync-style-transcripts': function(body, cb) {
       runPython('sync_style_transcripts.py', 'sync-all', {
         collection: body.collection || 'wenan',
@@ -464,6 +516,14 @@ module.exports = function createVectorRoutes(deps) {
         cases: {
           system: '你是一个案例分析师。从案例内容中提取JSON：\n{account,scene,content,case_tags,link}\n账号：天机妹、花蛮楼、麦小雯、夏天丶Cat、有事找学姐、小张同学、呼叫网管、王者代做、通用\n内容：对案例内容的简要总结（AI解析）\n案例标签：用于分类案例的标签（如：优秀案例、差评案例、数据复盘、爆款、低播放等）\n链接：如果内容中有链接则提取，没有则留空\n场景：优秀案例|差评案例|数据复盘\n只返回JSON不要其他内容。',
           fields: { account: '账号', scene: '场景', content: 'AI解析', case_tags: '案例标签', link: '链接' }
+        },
+        knowledge: {
+          system: '你是部门知识库整理助手。从资料中提取JSON：\n{account,scene,content,case_tags,link}\naccount：资料归属的部门或团队，不明确时填通用\nscene：只能选择 制度规范|业务流程|操作手册|培训资料|常见问题\ncontent：保留关键规则、步骤、口径和注意事项，表达清楚但不要虚构\ncase_tags：提炼一个简洁准确的知识标题\nlink：提取资料中的来源链接，没有则留空\n只返回JSON不要其他内容。',
+          fields: { account: '归属部门', scene: '知识分类', content: '知识正文', case_tags: '知识标题', link: '来源链接' }
+        },
+        projects: {
+          system: '你是项目资料沉淀助手。从资料中提取JSON：\n{account,scene,content,case_tags,link}\naccount：项目名称，不明确时填通用项目\nscene：只能选择 项目方案|执行记录|交付成果|项目复盘|客户反馈\ncontent：保留项目背景、目标、执行方法、关键结果和可复用经验，不要虚构\ncase_tags：提炼一个简洁准确的沉淀标题\nlink：提取资料中的来源链接，没有则留空\n只返回JSON不要其他内容。',
+          fields: { account: '项目名称', scene: '沉淀分类', content: '沉淀正文', case_tags: '沉淀标题', link: '来源链接' }
         }
       };
 

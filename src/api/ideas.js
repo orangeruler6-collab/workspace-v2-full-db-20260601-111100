@@ -1,7 +1,7 @@
 import { request } from './client'
 
-export function listIdeas() {
-  return request('/api/ideas/list')
+export function listIdeas(query = {}) {
+  return request('/api/ideas/list', { query })
 }
 
 export function addIdea(payload) {
@@ -52,5 +52,31 @@ export function recordIdeaClick(id) {
   return request('/api/ideas/click', {
     method: 'POST',
     body: { id }
+  })
+}
+
+export function getIdeaWeeklyOverview(weekKey = '') {
+  return request('/api/ideas/weekly/overview', {
+    query: weekKey ? { week_key: weekKey } : {}
+  })
+}
+
+export function getIdeaWeeklyLeaderboard(weekKey = '') {
+  return request('/api/ideas/weekly/leaderboard', {
+    query: weekKey ? { week_key: weekKey } : {}
+  })
+}
+
+export function syncIdeaOwnerRoster() {
+  return request('/api/ideas/weekly/roster/sync', {
+    method: 'POST',
+    body: {}
+  })
+}
+
+export function readIdeaWebSource(url) {
+  return request('/api/ideas/source/read', {
+    method: 'POST',
+    body: { url }
   })
 }

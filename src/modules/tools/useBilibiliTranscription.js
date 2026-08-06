@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { transcribeVideo } from '../../api/tools'
+import { correctTranscriptText, transcribeVideo } from '../../api/tools'
 import { cleanTranscriptText } from './textCleanup'
 
 const PROGRESS_STEPS = [
@@ -43,7 +43,7 @@ export function extractBilibiliUrl(text) {
   return normalizeBilibiliUrl(text)
 }
 
-export function useBilibiliTranscription(showToast) {
+export function useBilibiliTranscription(showToast, options = {}) {
   const bilibiliUrl = ref('')
   const transcribingBilibili = ref(false)
   const bilibiliProgress = ref(0)
@@ -54,6 +54,23 @@ export function useBilibiliTranscription(showToast) {
   const bilibiliBvid = ref('')
   const bilibiliSource = ref('')
   const bilibiliFixing = ref(false)
+  const aiCorrectionApplied = ref(false)
+
+  async function maybeCorrectTranscript(text) {
+    if (!options.aiCorrectionEnabled?.value || !text) return text
+    bilibiliProgressText.value = 'AI 正在纠正错别字'
+    try {
+      const result = await correctTranscriptText(text)
+      const corrected = String(result.reply || result.text || '').trim()
+      if (!corrected || /^error:/i.test(corrected)) throw new Error(result.error || corrected || '纠错结果为空')
+      if (text.length >= 80 && corrected.length < text.length * 0.55) throw new Error('纠错结果异常缩短')
+      aiCorrectionApplied.value = true
+      return corrected
+    } catch (error) {
+      showToast('AI 纠错失败，已保留原始转写', 'warning')
+      return text
+    }
+  }
 
   async function handleTranscribeBilibili() {
     const cleanedUrl = normalizeBilibiliUrl(bilibiliUrl.value)
@@ -71,6 +88,7 @@ export function useBilibiliTranscription(showToast) {
     bilibiliTitle.value = ''
     bilibiliBvid.value = ''
     bilibiliSource.value = ''
+    aiCorrectionApplied.value = false
 
     let timeout = null
     let progressTimer = null
@@ -103,7 +121,7 @@ export function useBilibiliTranscription(showToast) {
         return
       }
 
-      bilibiliResult.value = data.text || ''
+      bilibiliResult.value = await maybeCorrectTranscript(data.text || '')
       if (!bilibiliResult.value) {
         bilibiliProgress.value = 100
         bilibiliProgressText.value = '没有拿到转写文本'
@@ -113,7 +131,7 @@ export function useBilibiliTranscription(showToast) {
       }
 
       bilibiliProgress.value = 100
-      bilibiliProgressText.value = data.source === 'bilibili-cli:subtitle' ? '字幕提取完成' : '音频转写完成'
+      bilibiliProgressText.value = aiCorrectionApplied.value ? '转写完成 · AI 已纠错' : (data.source === 'bilibili-cli:subtitle' ? '字幕提取完成' : '音频转写完成')
       showToast('B站文案转写完成', 'success')
     } catch (e) {
       if (timeout) window.clearTimeout(timeout)

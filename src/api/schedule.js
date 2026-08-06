@@ -17,7 +17,16 @@ export function loadScheduleRevision() {
 export function saveSchedule(tasks, members, options = {}) {
   return request('/api/schedule/save', {
     method: 'POST',
-    body: { tasks, members, revision: options.revision }
+    body: {
+      tasks,
+      members,
+      revision: options.revision,
+      mode: options.mode || '',
+      deletedIds: Array.isArray(options.deletedIds) ? options.deletedIds : [],
+      knownIds: Array.isArray(options.knownIds) ? options.knownIds : [],
+      baseTasks: Array.isArray(options.baseTasks) ? options.baseTasks : [],
+      confirmSoftCompetition: options.confirmSoftCompetition === true
+    }
   })
 }
 
@@ -32,6 +41,13 @@ export function loadScheduleTodoHistory(limit = 200) {
   return request('/api/schedule/todos/history', {
     method: 'POST',
     body: { limit }
+  })
+}
+
+export function parseScheduleTodos(source, blocks = []) {
+  return request('/api/schedule/todos/parse', {
+    method: 'POST',
+    body: { source, blocks }
   })
 }
 

@@ -963,6 +963,7 @@ export function upsertProject(input: {
   projectId?: string;
   name: string;
   description?: string;
+  createdBy?: string;
   sourceAccountIds: string[];
   sourceMaterialIds?: string[];
 }) {

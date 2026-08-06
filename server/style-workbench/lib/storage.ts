@@ -486,6 +486,7 @@ export async function deleteAccounts(accountIds: string[]) {
 export async function upsertProject(input: {
   name: string;
   description?: string;
+  createdBy?: string;
   sourceAccountIds?: string[];
   sourceMaterialIds?: string[];
   projectId?: string;
@@ -512,6 +513,7 @@ export async function upsertProject(input: {
     slug,
     name: input.name || existing?.name || "未命名项目",
     description: input.description ?? existing?.description,
+    createdBy: existing?.createdBy || input.createdBy?.trim() || undefined,
     sourceAccountIds,
     sourceMaterialIds,
     createdAt: existing?.createdAt ?? now,
@@ -547,6 +549,7 @@ export async function deleteProjects(projectIds: string[]) {
 
 export async function saveCopySource(input: {
   title?: string;
+  preserveTitle?: boolean;
   platform: CopySource["platform"];
   url: string;
   resolvedUrl?: string;
@@ -562,10 +565,12 @@ export async function saveCopySource(input: {
   const now = nowIso();
   const id = `${now.replace(/[:.]/g, "-")}-${shortHash(`${input.url}-${input.transcript}`)}`;
   const transcript = input.transcript.trim();
-  const title = makeDraftTitleFromContent(
-    input.title || transcript || input.url,
-    input.platform === "unknown" ? "链接素材" : `${formatPlatformName(input.platform)}素材`
-  );
+  const title = input.preserveTitle && input.title?.trim()
+    ? input.title.trim().slice(0, 80)
+    : makeDraftTitleFromContent(
+        input.title || transcript || input.url,
+        input.platform === "unknown" ? "链接素材" : `${formatPlatformName(input.platform)}素材`
+      );
   const transcriptFile = copySourceTranscriptPath(id);
 
   await writeTextFileAtomic(transcriptFile, transcript);

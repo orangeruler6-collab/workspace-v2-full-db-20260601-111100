@@ -1,13 +1,15 @@
 export const MODULE_DEFINITIONS = [
-  { id: 'accountmonitor', label: '账号热榜', icon: '↗' },
+  { id: 'importedDouyinHotlist', label: '视频热榜', icon: '📈' },
+  { id: 'hotspotRadar', label: '热点雷达', icon: '📡' },
   { id: 'trafficPlan', label: '投流计划', icon: '◆' },
-  { id: 'dailyhot', label: '每日热点', icon: '🔥' },
   {
     id: 'accountDataWorkbench',
     label: '账号数据看板',
     icon: '📈',
     children: [
       { id: 'accountDataDashboard', label: '数据看板', icon: '📉' },
+      { id: 'xgltDashboard', label: '星广联投', icon: '✦' },
+      { id: 'deliveryDashboard', label: '带货看板', icon: '🛍️' },
       { id: 'accountDataAccounts', label: '账号池', icon: '👥' },
       { id: 'ops', label: '流水看板', icon: '📊' }
     ]
@@ -40,6 +42,8 @@ export const MODULE_DEFINITIONS = [
 ]
 
 export const HIDDEN_MODULE_DEFINITIONS = [
+  { id: 'accountmonitor', label: '账号热榜', icon: '↗', hidden: true },
+  { id: 'dailyhot', label: '每日热点', icon: '🔥', hidden: true },
   { id: 'trafficApply', label: '投流申请', icon: '◆', hidden: true },
   { id: 'copygen', label: '文案生成器', icon: '✍️', hidden: true },
   { id: 'accountStyle', label: '账号风格', icon: '📚', hidden: true },
@@ -60,13 +64,11 @@ export const ALL_MODULE_DEFINITIONS = LEAF_MODULE_DEFINITIONS.concat(
   HIDDEN_MODULE_DEFINITIONS.filter(item => item.id !== 'workflow')
 )
 export const MEMBER_MODULES = LEAF_MODULE_DEFINITIONS.filter(item => !item.adminOnly)
-export const RESTRICTED_MEMBER_MODULES = ['ops', 'commentReply', 'adminUsers', 'operationLogs', 'systemHealth']
+// 投流计划 / 投流申请属于普通模块；流水看板与评论回复属于敏感业务模块。
+export const SENSITIVE_MEMBER_MODULES = ['ops', 'commentReply']
 
 export function isAdminLike(user) {
-  if (!user) return false
-  if (user.role === 'admin') return true
-  const title = user.title || ''
-  return title === '组长' || title === '部长'
+  return Boolean(user && user.role === 'admin')
 }
 
 export function canAccessModule(user, moduleId) {
@@ -80,10 +82,10 @@ export function canAccessModule(user, moduleId) {
   }
 
   if (user.role === 'member') {
-    if (RESTRICTED_MEMBER_MODULES.includes(moduleId)) {
+    if (SENSITIVE_MEMBER_MODULES.includes(moduleId)) {
       const title = user.title || ''
       if (title === '组长' || title === '部长') return true
-      return moduleId === 'ops' && Array.isArray(user.permissions) && user.permissions.includes(moduleId)
+      return Array.isArray(user.permissions) && user.permissions.includes(moduleId)
     }
   }
 

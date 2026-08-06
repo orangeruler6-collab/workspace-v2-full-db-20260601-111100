@@ -147,6 +147,20 @@ export function saveTrafficPlanV2Application(application) {
   })
 }
 
+export function refreshTrafficPlanV2CreatorProject(payload = {}) {
+  return request('/api/traffic-plan/v2/creator-refresh', {
+    method: 'POST',
+    body: payload
+  })
+}
+
+export function fetchTrafficPlanV2CreatorRefreshStatus(payload = {}) {
+  return request('/api/traffic-plan/v2/creator-refresh-status', {
+    method: 'POST',
+    body: payload
+  })
+}
+
 export function saveTrafficPlanV2Settings(settings) {
   return request('/api/traffic-plan/v2/settings', {
     method: 'POST',

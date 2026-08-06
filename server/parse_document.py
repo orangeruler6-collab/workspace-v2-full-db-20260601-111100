@@ -9,6 +9,16 @@ import tempfile
 import zipfile
 import zlib
 
+try:
+    import fitz
+except Exception:
+    fitz = None
+
+try:
+    from pypdf import PdfReader
+except Exception:
+    PdfReader = None
+
 
 def write_json(data):
     print(json.dumps(data, ensure_ascii=False))
@@ -16,6 +26,23 @@ def write_json(data):
 
 def clean_text(value):
     return re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]+", " ", value or "")).strip()
+
+
+def is_readable_text(value):
+    text = clean_text(value)
+    if len(text) < 8:
+        return False
+    compact = re.sub(r"\s+", "", text)
+    if not compact:
+        return False
+    if text.count("\ufffd") + text.count("\x00") > max(1, len(compact) // 100):
+        return False
+    valid = re.findall(
+        r"[A-Za-z0-9\u3400-\u4dbf\u4e00-\u9fff"
+        r"，。！？；：、“”‘’（）《》【】—…·,.!?;:'\"()\[\]{}<>@#%&*+=/_\-]",
+        compact,
+    )
+    return len(valid) / len(compact) >= 0.72
 
 
 def parse_docx(path):
@@ -37,6 +64,27 @@ def parse_docx(path):
     return clean_text("\n".join(parts))
 
 
+def parse_pdf_with_library(path):
+    if fitz is not None:
+        try:
+            document = fitz.open(path)
+            text = clean_text("\n\n".join(page.get_text("text") for page in document))
+            document.close()
+            if is_readable_text(text):
+                return text
+        except Exception:
+            pass
+    if PdfReader is not None:
+        try:
+            reader = PdfReader(path)
+            text = clean_text("\n\n".join((page.extract_text() or "") for page in reader.pages))
+            if is_readable_text(text):
+                return text
+        except Exception:
+            pass
+    return ""
+
+
 def run_pdftotext(path):
     for cmd in ("pdftotext", "xpdf-pdftotext"):
         try:
@@ -48,7 +96,7 @@ def run_pdftotext(path):
                 errors="ignore",
                 timeout=30,
             )
-            if proc.returncode == 0 and proc.stdout.strip():
+            if proc.returncode == 0 and is_readable_text(proc.stdout):
                 return clean_text(proc.stdout)
         except Exception:
             pass
@@ -85,44 +133,57 @@ def parse_pdf_stream_text(data):
                     pass
         if chunks:
             chunks.append("\n")
-    return clean_text("".join(chunks))
+    text = clean_text("".join(chunks))
+    return text if is_readable_text(text) else ""
 
 
-def parse_pdf(path):
-    text = run_pdftotext(path)
-    if text:
-        return text, []
-    with open(path, "rb") as f:
-        data = f.read()
-    text = parse_pdf_stream_text(data)
-    return text, extract_pdf_images(data)
+def render_pdf_pages(path, limit=6):
+    if fitz is None:
+        return []
+    images = []
+    try:
+        document = fitz.open(path)
+        for page_index in range(min(limit, document.page_count)):
+            page = document.load_page(page_index)
+            pixmap = page.get_pixmap(matrix=fitz.Matrix(1.7, 1.7), alpha=False)
+            images.append({
+                "mime": "image/png",
+                "base64": base64.b64encode(pixmap.tobytes("png")).decode("ascii")
+            })
+        document.close()
+    except Exception:
+        return []
+    return images
 
 
-def normalize_pdf_stream(stream):
-    return stream.strip(b"\r\n")
-
-
-def extract_pdf_images(data, limit=4):
+def extract_pdf_images(data, limit=6):
     images = []
     for match in re.finditer(rb"(<<[\s\S]{0,2200}?/Subtype\s*/Image[\s\S]{0,2200}?>>)\s*stream\r?\n([\s\S]*?)\r?\nendstream", data):
-        dictionary, stream = match.group(1), normalize_pdf_stream(match.group(2))
+        dictionary, stream = match.group(1), match.group(2).strip(b"\r\n")
         if b"/DCTDecode" in dictionary:
             mime = "image/jpeg"
-            image_data = stream
         elif b"/JPXDecode" in dictionary:
             mime = "image/jp2"
-            image_data = stream
         else:
             continue
-        if len(image_data) < 2048:
+        if len(stream) < 2048:
             continue
-        images.append({
-            "mime": mime,
-            "base64": base64.b64encode(image_data).decode("ascii")
-        })
+        images.append({"mime": mime, "base64": base64.b64encode(stream).decode("ascii")})
         if len(images) >= limit:
             break
     return images
+
+
+def parse_pdf(path):
+    text = parse_pdf_with_library(path) or run_pdftotext(path)
+    if text:
+        return text, []
+    with open(path, "rb") as source:
+        data = source.read()
+    text = parse_pdf_stream_text(data)
+    if text:
+        return text, []
+    return "", render_pdf_pages(path) or extract_pdf_images(data)
 
 
 def main():
@@ -138,24 +199,25 @@ def main():
         write_json({"error": "仅支持 PDF、DOCX / Word 文档"})
         return
     if ext == ".doc":
-        write_json({"error": "暂不支持老版 .doc，请另存为 .docx 后导入"})
+        write_json({"error": "暂不支持旧版 .doc，请另存为 .docx 后导入"})
         return
     if not file_data:
         write_json({"error": "missing file data"})
         return
     try:
         raw = base64.b64decode(file_data.split(",", 1)[-1])
-    except Exception as e:
-        write_json({"error": "文件数据解析失败：" + str(e)})
+    except Exception as error:
+        write_json({"error": "文件数据解析失败：" + str(error)})
         return
     if len(raw) > 25 * 1024 * 1024:
         write_json({"error": "文件超过 25MB，请先压缩或拆分"})
         return
+
     fd, temp_path = tempfile.mkstemp(suffix=ext, prefix="usagi_doc_")
     os.close(fd)
     try:
-        with open(temp_path, "wb") as f:
-            f.write(raw)
+        with open(temp_path, "wb") as target:
+            target.write(raw)
         images = []
         if ext == ".docx":
             text = parse_docx(temp_path)
@@ -168,14 +230,18 @@ def main():
                     "needs_ocr": True,
                     "title": os.path.splitext(os.path.basename(filename))[0],
                     "images": images,
-                    "message": "PDF 没有文字层，已提取页面图片，等待视觉模型 OCR。"
+                    "message": "PDF 没有可靠文字层，已转成页面图片，等待视觉模型 OCR。"
                 })
                 return
-            write_json({"error": "没有提取到文字。若是扫描版 PDF，需要先 OCR 后再导入。"})
+            write_json({"error": "没有提取到可靠文字。若是扫描版 PDF，请配置视觉 OCR 后再导入。"})
             return
-        write_json({"ok": True, "title": os.path.splitext(os.path.basename(filename))[0], "text": text[:60000]})
-    except Exception as e:
-        write_json({"error": "文档解析失败：" + str(e)})
+        write_json({
+            "ok": True,
+            "title": os.path.splitext(os.path.basename(filename))[0],
+            "text": text[:60000]
+        })
+    except Exception as error:
+        write_json({"error": "文档解析失败：" + str(error)})
     finally:
         try:
             os.unlink(temp_path)

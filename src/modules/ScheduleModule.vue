@@ -12,6 +12,12 @@
         <button :class="{ active: viewMode === 'person' }" @click="viewMode = 'person'">👤 按人</button>
         <button :class="{ active: viewMode === 'week' }" @click="viewMode = 'week'">📆 按周</button>
       </div>
+      <div v-if="activeGroup !== DEPARTMENT_TODO_TAB && viewMode === 'person'" class="person-layout-options">
+        <label :class="{ active: personLayout === 'horizontal' }">
+          <input type="checkbox" :checked="personLayout === 'horizontal'" @change="setPersonHorizontalLayout" />
+          <span>横向紧凑</span>
+        </label>
+      </div>
       <button v-if="activeGroup !== DEPARTMENT_TODO_TAB" class="undo-btn" @click="undo" title="撤销 (Ctrl+Z)">↩️ 撤销</button>
       <button v-if="activeGroup !== DEPARTMENT_TODO_TAB" class="history-btn" @click="showScheduleHistory = true" title="查看推进记录">🕘 历史记录</button>
       <button v-if="activeGroup !== DEPARTMENT_TODO_TAB" class="ai-import-btn" @click="openBatchImport" title="批量创建">➕ 批量创建</button>
@@ -41,6 +47,7 @@
           <span><strong>{{ departmentTodoStats.today + departmentTodoStats.soon }}</strong> 斩杀线</span>
           <span><strong>{{ departmentTodoStats.overdue }}</strong> 逾期</span>
           <span><strong>{{ departmentTodoStats.progress }}%</strong> 清场</span>
+          <button type="button" class="todo-auto-parse-btn" @click="openTodoAutoImport">自动识别解析</button>
           <button type="button" class="todo-history-btn" @click="openTodoHistory">已完成历史</button>
         </div>
       </div>
@@ -123,6 +130,42 @@
         </article>
       </div>
     </section>
+
+    <div v-if="showTodoAutoImport" class="modal-overlay" @click.self="closeTodoAutoImport">
+      <div class="modal todo-auto-import-modal">
+        <div class="modal-hdr">
+          <span>自动识别讨伐令</span>
+          <button class="tbtn close-btn" @click="closeTodoAutoImport">x</button>
+        </div>
+        <div class="modal-body">
+          <div class="todo-auto-intro">
+            <img :src="todoSignImage" alt="">
+            <div><strong>整段粘贴，乌萨奇来拆单</strong><span>自动识别编号、任务、负责人和“明日 / 本周五 / 下周一”等时限；确认预览后才写入。</span></div>
+          </div>
+          <textarea v-model="todoAutoImportText" class="inp todo-auto-textarea" rows="11" placeholder="1、任务内容&#10;负责人：姓名｜完成时限：本周五前"></textarea>
+          <div class="todo-auto-toolbar">
+            <span v-if="todoAutoPreview.length">识别 {{ todoAutoPreview.length }} 条派发记录，{{ todoAutoUnresolvedCount }} 条待补负责人/小组</span>
+            <span v-else>支持多人负责人；“全体组长”会拆到每个小组。</span>
+            <button type="button" class="btn btn-primary" :disabled="todoAutoParsing || !todoAutoImportText.trim()" @click="parseTodoAutoImport">{{ todoAutoParsing ? 'AI 识别中...' : 'AI 识别并生成预览' }}</button>
+          </div>
+          <div v-if="todoAutoPreview.length" class="todo-auto-preview">
+            <div v-for="(item, index) in todoAutoPreview" :key="item.key" :class="['todo-auto-row', { unresolved: !item.groupName || !item.assignee }]">
+              <b>{{ index + 1 }}</b>
+              <div class="todo-auto-task"><strong>{{ item.title }}</strong><small v-if="item.sourceDeadline">原时限：{{ item.sourceDeadline }}</small></div>
+              <input v-model.trim="item.assignee" class="inp" placeholder="负责人">
+              <select v-model="item.groupName" class="inp"><option value="">选择小组</option><option v-for="group in GROUPS.filter(group => group.leader)" :key="group.id" :value="group.label">{{ group.label }}</option></select>
+              <input v-model="item.dueDate" class="inp" type="date">
+              <input v-model="item.dueTime" class="inp" type="time">
+              <button type="button" class="todo-auto-remove" title="移除" @click="todoAutoPreview.splice(index, 1)">×</button>
+            </div>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-ghost" @click="closeTodoAutoImport">取消</button>
+          <button class="btn btn-primary" :disabled="todoAutoSaving || !todoAutoPreview.length || todoAutoUnresolvedCount > 0" @click="confirmTodoAutoImport">{{ todoAutoSaving ? '导入中...' : `确认导入 ${todoAutoPreview.length} 条` }}</button>
+        </div>
+      </div>
+    </div>
 
     <div v-if="todoAssignGroup" class="modal-overlay" @click.self="closeTodoAssignment">
       <div class="modal todo-assign-modal">
@@ -304,16 +347,17 @@
     </div>
 
     <!-- ===== 按人视图 ===== -->
-    <div v-if="activeGroup !== DEPARTMENT_TODO_TAB && viewMode === 'person'" class="board" ref="boardRef"
+    <div v-if="activeGroup !== DEPARTMENT_TODO_TAB && viewMode === 'person'" class="board" :class="{ 'board-horizontal': personLayout === 'horizontal' }" ref="boardRef"
       @mousedown="startPan"
       @mousemove="doPan"
       @mouseup="endPan"
       @mouseleave="endPan"
       @click="closeTransferMenu"
       :style="{ cursor: isPanning ? 'grabbing' : 'grab' }">
-      <div v-for="person in currentGroupMembers" :key="person" class="board-col">
+      <div v-for="person in displayGroupMembers" :key="person" class="board-col" :class="{ 'shooting-member': isShootingMember(person) }">
         <div class="col-hdr">
           <span class="col-name">{{ person }}</span>
+          <span v-if="isShootingMember(person)" class="col-role">拍摄</span>
           <span class="col-count">{{ personScheduleItems(person).length }}</span>
         </div>
         <div class="card-stack"
@@ -337,18 +381,19 @@
               <span class="task-account">{{ item.account || '账号待定' }}</span>
               <span class="task-type" :class="typeBadgeClass(item.type)">{{ TYPE_TAG[item.type] || item.type }}</span>
               <span v-if="item.stack_label" class="task-stack-badge">{{ item.stack_label }}</span>
+              <span v-if="item.competition_mode !== 'none'" class="competition-badge" :class="item.competition_mode">{{ item.competition_mode === 'hard' ? '硬排竞' : '软排竞' }}</span>
+              <span v-if="Number(item.cpm_guaranteed_volume) > 0" class="cpm-guarantee-badge">CPM 保量 {{ Number(item.cpm_guaranteed_volume).toLocaleString() }}</span>
             </div>
             <div class="task-content">{{ item.content || '待定' }}</div>
-            <div v-if="item.latest_activity_text" class="task-activity-latest">{{ item.latest_activity_text }}</div>
+            <div v-if="String(item.remark || '').trim()" class="task-remark">
+              <span class="task-remark-icon" aria-hidden="true">✦</span>
+              <span class="task-remark-text">{{ item.remark }}</span>
+            </div>
             <div class="task-meta">
               <span class="task-status" :class="item.workflow_stage_tone">{{ item.workflow_stage_label }}</span>
               <span class="task-date">{{ item.date_label || formatPersonTaskDate(item.date) }}</span>
-              <button
-                v-if="hasScheduleDoc(item)"
-                class="doc-entry"
-                :title="item.doc_title || '打开文案'"
-                @click.stop="openScheduleDoc(item, $event)">文</button>
             </div>
+            <div v-if="item.competition_label" class="competition-period">{{ item.competition_label }}</div>
             <div class="task-actions">
               <span class="task-inline-tools">
                 <button class="tbtn" @click.stop="editScheduleItem(item)">改</button>
@@ -379,7 +424,7 @@
       @click.stop>
       <div class="transfer-menu-title">转交给</div>
       <button
-        v-for="m in currentGroupMembers"
+        v-for="m in displayGroupMembers"
         :key="m"
         type="button"
         :disabled="m === (transferMenu.item?.view_person || transferMenu.item?.person)"
@@ -427,11 +472,6 @@
               <span class="week-card-type" :class="typeBadgeClass(item.type)">{{ TYPE_TAG[item.type] || item.type }}</span>
               <span v-if="item.stack_label" class="week-card-stack">{{ item.stack_label }}</span>
               <span class="week-card-stage" :class="workflowStageTone(item.workflow_stage)">{{ workflowStageStepLabel(item.workflow_stage, item) }}</span>
-              <button
-                v-if="hasScheduleDoc(item)"
-                class="week-doc-entry"
-                :title="item.doc_title || '打开文案'"
-                @click.stop="openScheduleDoc(item, $event)">文</button>
               <span class="week-card-acc">{{ item.account }}</span>
               <span class="week-card-remark">{{ item.content || '待定' }}</span>
             </div>
@@ -454,8 +494,8 @@
     </div>
 
     <!-- Modal -->
-    <div v-if="formShow" class="modal-overlay" @click.self="formShow = false">
-      <div class="modal" @keydown.enter.exact="handleScheduleFormEnter">
+    <div v-if="formShow" class="modal-overlay schedule-task-modal-overlay">
+      <div class="modal schedule-task-modal" @keydown.enter.exact="handleScheduleFormEnter">
         <div class="modal-hdr">
           <span>{{ editing ? '✏️ 编辑任务' : '➕ 新增任务' }}</span>
           <button class="tbtn close-btn" @click="formShow = false">x</button>
@@ -512,26 +552,6 @@
             <input class="inp" v-model="form.remark" placeholder="备注信息">
           </div>
           <div class="form-row">
-            <label>文案入口</label>
-            <div
-              class="doc-dropzone"
-              :class="{ dragging: form.doc_dragging, filled: form.doc_url }"
-              @dragover.prevent="form.doc_dragging = true"
-              @dragleave.prevent="form.doc_dragging = false"
-              @drop="handleScheduleDocDrop"
-              @paste="handleScheduleDocPaste">
-              <input class="doc-link-input" v-model="form.doc_url" placeholder="拖入文案文件 / 飞书链接，或粘贴链接" @blur="setScheduleDocLink" @paste="handleScheduleDocPaste">
-              <label class="doc-file-btn" title="选择文案文件">
-                选
-                <input type="file" accept=".txt,.doc,.docx,.pdf,text/plain,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf" @change="handleScheduleDocFile">
-              </label>
-            </div>
-            <div v-if="form.doc_url" class="doc-current">
-              <span>{{ form.doc_title || form.doc_url }}</span>
-              <button type="button" @click="clearScheduleDoc">移除</button>
-            </div>
-          </div>
-          <div class="form-row">
             <label>日期</label>
             <input type="date" class="inp" v-model="form.date">
           </div>
@@ -544,6 +564,38 @@
               <option value="CPM">CPM</option>
               <option value="素材代做">素材代做</option>
             </select>
+          </div>
+          <div class="form-row">
+            <label>是否排竞</label>
+            <div class="btn-group competition-mode-group">
+              <button type="button" class="btn-option" :class="{ active: form.competition_mode === 'none' }" @click="setCompetitionMode('none')">不排竞</button>
+              <button type="button" class="btn-option hard" :class="{ active: form.competition_mode === 'hard' }" @click="setCompetitionMode('hard')">硬排竞 · 商单</button>
+              <button type="button" class="btn-option soft" :class="{ active: form.competition_mode === 'soft' }" @click="setCompetitionMode('soft')">软排竞 · 品类</button>
+            </div>
+          </div>
+          <div v-if="form.competition_mode !== 'none'" class="form-row competition-period-row">
+            <label>排竞周期</label>
+            <div class="competition-period-control">
+              <div class="competition-dates">
+                <input type="date" class="inp" v-model="form.competition_start_date">
+                <span>至</span>
+                <input type="date" class="inp" v-model="form.competition_end_date">
+              </div>
+              <div class="competition-presets">
+                <button type="button" @click="setCompetitionPeriod(1, 1)">前1后1</button>
+                <button type="button" @click="setCompetitionPeriod(3, 3)">前3后3</button>
+                <button type="button" @click="setCompetitionPeriod(7, 7)">前7后7</button>
+                <button type="button" @click="setCompetitionPeriod(0, 1)">后1</button>
+              </div>
+            </div>
+          </div>
+          <div v-if="form.competition_mode === 'soft'" class="form-row">
+            <label>指定品类</label>
+            <input class="inp" v-model.trim="form.competition_category" placeholder="例如：美妆、3C、手游、食品">
+          </div>
+          <div v-if="form.type === 'CPM'" class="form-row">
+            <label>CPM 保量</label>
+            <input class="inp" v-model.number="form.cpm_guaranteed_volume" type="number" min="0" step="1" placeholder="可选，例如 100000">
           </div>
           <div v-if="isStackableScheduleType(form.type)" class="form-row">
             <label>{{ form.type === '素材代做' ? '素材条数' : '星广条数' }}</label>
@@ -775,12 +827,14 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { TYPE_TAG } from './schedule/constants'
 import { useScheduleBoard } from './schedule/useScheduleBoard'
-import { saveScheduleTodo } from '../api/schedule'
+import { parseScheduleTodos, saveScheduleTodo } from '../api/schedule'
 import { useToast } from '../composables/useToast'
+import { useConfirm } from '../composables/useConfirm'
 import todoPanicImage from '../assets/usagi-pet-states/panic.png'
 import todoSignImage from '../assets/usagi-pet-states/sign.png'
 
 const { showToast: showGlobalToast } = useToast()
+const askConfirm = useConfirm()
 
 function showToast(msg, type = 'info', options = false) {
   const toastOptions = typeof options === 'object' && options !== null
@@ -806,6 +860,208 @@ function openTodoAssignment(group) {
 
 function closeTodoAssignment() {
   todoAssignGroup.value = null
+}
+
+function openTodoAutoImport() {
+  showTodoAutoImport.value = true
+}
+
+function closeTodoAutoImport() {
+  if (todoAutoSaving.value) return
+  showTodoAutoImport.value = false
+}
+
+function todoAutoDateText(date) {
+  const pad = value => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+function parseTodoDeadline(value) {
+  const text = String(value || '').trim()
+  if (!text) return { dueDate: '', dueTime: '23:00' }
+  const now = new Date()
+  const result = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const weekdayMap = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 }
+  const currentWeekday = now.getDay() || 7
+  const absolute = text.match(/(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})/)
+  const monthDay = text.match(/(?<!\d)(\d{1,2})月(\d{1,2})日?/)
+  const nextWeek = text.match(/下周([一二三四五六日天])/)
+  const thisWeek = text.match(/本周([一二三四五六日天])/)
+  if (absolute) result.setFullYear(Number(absolute[1]), Number(absolute[2]) - 1, Number(absolute[3]))
+  else if (monthDay) result.setMonth(Number(monthDay[1]) - 1, Number(monthDay[2]))
+  else if (/明日|明天/.test(text)) result.setDate(result.getDate() + 1)
+  else if (nextWeek) result.setDate(result.getDate() - currentWeekday + 7 + weekdayMap[nextWeek[1]])
+  else if (thisWeek) result.setDate(result.getDate() - currentWeekday + weekdayMap[thisWeek[1]])
+  const time = text.match(/(?:^|\s)([01]?\d|2[0-3])[:：]([0-5]\d)/)
+  return { dueDate: todoAutoDateText(result), dueTime: time ? `${String(Number(time[1])).padStart(2, '0')}:${time[2]}` : '23:00' }
+}
+
+const todoOwnerAliases = {
+  薛哥: '薛荐轩',
+  鸿霆: '杨鸿霆',
+  泓睿: '陈泓睿',
+  思敏: '傅思敏',
+  登魁: '刘登魁',
+  健伊: '陈健伊'
+}
+
+function resolveTodoOwner(value) {
+  const token = String(value || '').trim()
+  if (!token || /^\d+$/.test(token)) return null
+  const alias = todoOwnerAliases[token]
+  const name = alias || token
+  for (const group of GROUPS) {
+    const member = group.members.find(item => item === name || item.endsWith(name) || (name.length >= 2 && item.includes(name)))
+    if (member) return { assignee: member, groupName: group.label }
+  }
+  return null
+}
+
+function splitTodoAutoImportBlocks(source) {
+  const text = String(source || '').replace(/\r/g, '').trim()
+  if (!text) return []
+  const hasChineseHeadings = /^\s*[一二三四五六七八九十百]+\s*[、.．]\s*/m.test(text)
+  const headingPattern = hasChineseHeadings
+    ? /(?=^\s*[一二三四五六七八九十百]+\s*[、.．]\s*)/m
+    : /(?=^\s*\d+\s*[、.．]\s*)/m
+  return text.split(headingPattern).map(item => item.trim()).filter(Boolean)
+}
+
+function resolveTodoGroupFromText(value) {
+  const text = String(value || '')
+  return GROUPS.find(group => [group.label, ...(group.aliases || [])].some(label => label && text.includes(label))) || null
+}
+
+function resolveTodoOwnerFromText(value, preferredGroup = null) {
+  const text = String(value || '')
+  const groups = preferredGroup
+    ? [preferredGroup, ...GROUPS.filter(group => group.id !== preferredGroup.id)]
+    : GROUPS
+  for (const group of groups) {
+    const member = group.members.find(name => name && text.includes(name))
+    if (member) return { assignee: member, groupName: group.label }
+  }
+  for (const [alias, name] of Object.entries(todoOwnerAliases)) {
+    if (text.includes(alias) || text.includes(name)) return resolveTodoOwner(alias)
+  }
+  return null
+}
+
+function extractTodoDeadline(value) {
+  const text = String(value || '')
+  const explicit = (text.match(/完成时限\s*[：:]\s*([^｜|\n]+)/) || [])[1]?.trim()
+  if (explicit) return explicit
+  const inline = text.match(
+    /(20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?|(?<!\d)\d{1,2}月\d{1,2}日?|明日|明天|本周[一二三四五六日天]|下周[一二三四五六日天])(?:\s*(?:前完成|前|之前))?(?:\s*[，,]?\s*(?:[01]?\d|2[0-3])[:：][0-5]\d)?/
+  )
+  return inline?.[0]?.trim() || ''
+}
+
+function parseTodoAutoImportLocally(source) {
+  const blocks = splitTodoAutoImportBlocks(source)
+  const preview = []
+  blocks.forEach((block, blockIndex) => {
+    const title = block
+      .replace(/^\s*(?:[一二三四五六七八九十百]+|\d+)\s*[、.．]\s*/, '')
+      .split(/\n\s*负责人\s*[：:]/)[0]
+      .trim()
+      .replace(/[；;。\s]+$/, '')
+    if (!title) return
+    const headerText = block.split('\n')[0] || block
+    const inlineGroup = resolveTodoGroupFromText(headerText)
+    const inlineOwner = resolveTodoOwnerFromText(headerText, inlineGroup)
+    const ownerText = (block.match(/负责人\s*[：:]\s*([^｜|\n]+)/) || [])[1]?.trim() || inlineOwner?.assignee || ''
+    const deadlineText = extractTodoDeadline(block)
+    const due = parseTodoDeadline(deadlineText)
+    const ownerTokens = ownerText.split(/[、,，/&和及]+/).map(item => item.trim()).filter(Boolean)
+    if (/全体组长/.test(ownerText)) {
+      GROUPS.filter(group => group.leader).forEach((group) => preview.push({ key: `${blockIndex}-${group.id}`, title, assignee: group.leader, groupName: group.label, sourceDeadline: deadlineText, ...due }))
+      return
+    }
+    const tokens = ownerTokens.length ? ownerTokens : ['']
+    tokens.forEach((token, ownerIndex) => {
+      const resolved = resolveTodoOwner(token)
+      preview.push({
+        key: `${blockIndex}-${ownerIndex}`,
+        title,
+        assignee: resolved?.assignee || inlineOwner?.assignee || token,
+        groupName: resolved?.groupName || inlineOwner?.groupName || inlineGroup?.label || '',
+        sourceDeadline: deadlineText,
+        ...due
+      })
+    })
+  })
+  return preview
+}
+
+function normalizeTodoAutoAiPreview(items, blocks) {
+  return (Array.isArray(items) ? items : []).map((item, index) => {
+    const blockIndex = Number(item?.blockIndex)
+    const block = Number.isInteger(blockIndex) && blocks[blockIndex] ? blocks[blockIndex] : ''
+    const fallback = parseTodoAutoImportLocally(block)[0]
+    return {
+      key: `ai-${Number.isInteger(blockIndex) ? blockIndex : index}-${index}`,
+      title: String(item?.title || fallback?.title || block).trim(),
+      assignee: String(item?.assignee || fallback?.assignee || '').trim(),
+      groupName: String(item?.groupName || fallback?.groupName || '').trim(),
+      sourceDeadline: String(item?.sourceDeadline || fallback?.sourceDeadline || '').trim(),
+      dueDate: String(item?.dueDate || fallback?.dueDate || '').slice(0, 10),
+      dueTime: String(item?.dueTime || fallback?.dueTime || '23:00').slice(0, 5)
+    }
+  }).filter(item => item.title)
+}
+
+async function parseTodoAutoImport() {
+  const source = String(todoAutoImportText.value || '').replace(/\r/g, '').trim()
+  if (!source || todoAutoParsing.value) return
+  const blocks = splitTodoAutoImportBlocks(source)
+  if (!blocks.length) {
+    showToast('没有识别到编号任务，请检查是否使用“一、任务内容”或“1、任务内容”格式', 'error')
+    return
+  }
+  todoAutoParsing.value = true
+  try {
+    const result = await parseScheduleTodos(source, blocks)
+    const preview = normalizeTodoAutoAiPreview(result?.items, blocks)
+    if (!preview.length) throw new Error('AI 没有返回有效待办')
+    todoAutoPreview.value = preview
+    showToast(`AI 已按 ${blocks.length} 个大项完成解析${result?.attempts > 1 ? `（校验重试 ${result.attempts - 1} 次）` : ''}`, 'success')
+  } catch (error) {
+    todoAutoPreview.value = []
+    showToast(`AI 解析未通过校验，请重试：${error?.message || error}`, 'error')
+  } finally {
+    todoAutoParsing.value = false
+  }
+}
+
+async function confirmTodoAutoImport() {
+  if (!todoAutoPreview.value.length || todoAutoUnresolvedCount.value || todoAutoSaving.value) return
+  todoAutoSaving.value = true
+  let imported = 0
+  try {
+    for (const item of todoAutoPreview.value) {
+      await saveScheduleTodo({
+        group_name: item.groupName,
+        title: item.title,
+        detail: '',
+        due_at: item.dueDate ? `${item.dueDate}T${item.dueTime || '23:00'}` : '',
+        important: 0,
+        status: 'open',
+        progress: 0,
+        assignee: item.assignee
+      })
+      imported += 1
+    }
+    await loadScheduleTodosData()
+    todoAutoPreview.value = []
+    todoAutoImportText.value = ''
+    showTodoAutoImport.value = false
+    showToast(`已导入 ${imported} 条讨伐令`, 'success', { big: true })
+  } catch (err) {
+    showToast(`已导入 ${imported} 条，第 ${imported + 1} 条失败：${err?.message || err}`, 'error', { big: true })
+  } finally {
+    todoAutoSaving.value = false
+  }
 }
 
 async function submitTodoAssignment() {
@@ -950,10 +1206,20 @@ function removeScheduleItem(item) {
   delItem(item.id)
 }
 
-function advanceScheduleItem(item, event) {
+async function advanceScheduleItem(item, event) {
   if (isMappedTodoItem(item)) {
     handleTodoCheck(item.todo)
     return
+  }
+  const task = item?.task || item
+  if (task?.workflow_stage === '待发布') {
+    const confirmed = await askConfirm({
+      title: '确认完成任务',
+      message: '推进到“已发布”后，卡片会从当前未完成看板移出。确认继续吗？',
+      confirmText: '确认已发布',
+      cancelText: '先保留'
+    })
+    if (!confirmed) return
   }
   toggleDone(item, event)
 }
@@ -1096,6 +1362,12 @@ const aiFinalPreview = ref([])    // 拆分后的最终任务
 const aiSelectedSplit = ref(null) // 用户选择的拆分方式
 const aiCustomSplitNum = ref(5)   // 用户自定义拆分数量
 const todoAssignGroup = ref(null)
+const showTodoAutoImport = ref(false)
+const todoAutoImportText = ref('')
+const todoAutoPreview = ref([])
+const todoAutoParsing = ref(false)
+const todoAutoSaving = ref(false)
+const todoAutoUnresolvedCount = computed(() => todoAutoPreview.value.filter(item => !String(item.groupName || '').trim() || !String(item.assignee || '').trim()).length)
 const todoEditForm = reactive({
   open: false,
   id: null,
@@ -1704,7 +1976,6 @@ const {
   boardRef,
   canViewAllGroups,
   canDeleteTasks,
-  clearScheduleDoc,
   currentGroupAccounts,
   currentGroupMembers,
   currentGroupWeekAccounts,
@@ -1733,12 +2004,8 @@ const {
   handleDragEnd,
   handleDrop,
   handleTaskDrop,
-  handleScheduleDocDrop,
-  handleScheduleDocFile,
-  handleScheduleDocPaste,
   handleWeekCardDrop,
   handleWeekDrop,
-  hasScheduleDoc,
   moveDraggedItemToAdjacentWeek,
   isPanning,
   isSameDay,
@@ -1747,16 +2014,16 @@ const {
   loadScheduleTodoHistoryData,
   loadScheduleTodosData,
   openAdd,
-  openScheduleDoc,
   personScheduleItems,
   pleadDelayTodo,
   saveItem,
+  setCompetitionMode,
+  setCompetitionPeriod,
   scheduleTodoHistory,
   scheduleTodoHistoryLoading,
   scheduleTodos,
   setActiveTask,
   setPasteTarget,
-  setScheduleDocLink,
   setWeekPasteTarget,
   splitEditingItem,
   formatPersonTaskDate,
@@ -1783,7 +2050,59 @@ const {
   weekRangeLabel,
   workflowStageStepLabel,
   workflowStageTone
-} = useScheduleBoard(showToast)
+} = useScheduleBoard(showToast, { confirm: askConfirm })
+
+const personLayout = ref('columns')
+let loadingPersonLayoutPreference = false
+const SHOOTING_MEMBERS = new Set(['高明镇', '李杨林', '李扬林'])
+const displayGroupMembers = computed(() => {
+  return currentGroupMembers.value
+    .map((person, index) => ({ person, index, shooting: SHOOTING_MEMBERS.has(String(person || '').trim()) }))
+    .sort((a, b) => Number(a.shooting) - Number(b.shooting) || a.index - b.index)
+    .map(item => item.person)
+})
+
+function isShootingMember(person) {
+  return SHOOTING_MEMBERS.has(String(person || '').trim())
+}
+
+function personLayoutPreferenceKey() {
+  const user = currentUser.value || {}
+  const identity = user.id || user.username || user.real_name || user.display_name || 'current-user'
+  return `usagi_schedule_person_layout:${identity}`
+}
+
+function loadPersonLayoutPreference() {
+  loadingPersonLayoutPreference = true
+  try {
+    const saved = localStorage.getItem(personLayoutPreferenceKey())
+    let savedLayout = saved
+    if (saved && saved.startsWith('{')) savedLayout = JSON.parse(saved)?.layout
+    personLayout.value = savedLayout === 'horizontal' ? 'horizontal' : 'columns'
+  } catch (_) {
+    personLayout.value = 'columns'
+  } finally {
+    loadingPersonLayoutPreference = false
+  }
+}
+
+function savePersonLayoutPreference() {
+  if (loadingPersonLayoutPreference) return
+  try {
+    localStorage.setItem(personLayoutPreferenceKey(), personLayout.value)
+  } catch (_) {}
+}
+
+function setPersonHorizontalLayout(event) {
+  personLayout.value = event?.target?.checked ? 'horizontal' : 'columns'
+}
+
+watch(
+  () => [currentUser.value?.id, currentUser.value?.username, currentUser.value?.real_name, currentUser.value?.display_name].join('|'),
+  loadPersonLayoutPreference,
+  { immediate: true }
+)
+watch(personLayout, savePersonLayoutPreference)
 
 const scheduleHistoryRows = computed(() => {
   return (allItems.value || [])
@@ -2061,6 +2380,41 @@ function handleScheduleFormEnter(event) {
 .view-toggle button.active {
   background: var(--primary, #7b2fff);
   color: #fff;
+}
+
+.person-layout-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--border, #2a2a4a);
+  border-radius: 10px;
+  background: var(--surface2, #1e1e3a);
+}
+
+.person-layout-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  color: var(--text-muted, #a9a2bd);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+}
+
+.person-layout-options label.active {
+  background: var(--accent-soft);
+  color: var(--primary-light, #b47fff);
+}
+
+.person-layout-options input {
+  width: 13px;
+  height: 13px;
+  accent-color: var(--primary, #7b2fff);
 }
 
 .undo-btn,
@@ -3323,6 +3677,99 @@ function handleScheduleFormEnter(event) {
   border-color: color-mix(in srgb, var(--primary, #7b2fff) 58%, var(--border, #2a2a4a));
   box-shadow: inset 0 0 0 1px rgba(123,47,255,0.18);
 }
+.board-col.shooting-member {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--surface, #1a1a2e) 90%, var(--text-muted, #a9a2bd));
+}
+
+.board.board-horizontal {
+  flex-direction: column;
+  gap: 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+
+.board-horizontal .board-col {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  min-height: 164px;
+  flex: 0 0 auto;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+.board-horizontal .col-hdr {
+  width: 132px;
+  min-width: 132px;
+  justify-content: flex-start;
+  align-items: flex-start;
+  align-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 16px 14px;
+  border-right: 1px solid var(--border, #2a2a4a);
+  border-bottom: 0;
+}
+
+.board-horizontal .col-name {
+  flex: 1 0 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-horizontal .col-count {
+  padding: 2px 7px;
+}
+
+.board-horizontal .card-stack {
+  min-width: 0;
+  min-height: 162px;
+  flex: 1;
+  flex-direction: row;
+  align-items: stretch;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 10px;
+}
+
+.board-horizontal .task-card {
+  width: clamp(250px, 27vw, 310px);
+  min-width: 250px;
+  flex: 0 0 auto;
+  padding: 12px 14px;
+}
+
+.board-horizontal .task-card:hover {
+  transform: translateY(-2px);
+}
+
+.board-horizontal .task-content {
+  display: -webkit-box;
+  min-height: 2.8em;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.board-horizontal .task-remark-text {
+  -webkit-line-clamp: 2;
+}
+
+.board-horizontal .column-actions {
+  width: 86px;
+  min-width: 86px;
+  justify-content: center;
+  padding: 10px;
+  border-left: 1px solid var(--border, #2a2a4a);
+}
+
+.board-horizontal .add-btn {
+  min-height: 48px;
+}
 
 .col-hdr {
   display: flex;
@@ -3333,6 +3780,16 @@ function handleScheduleFormEnter(event) {
 }
 
 .col-name { font-size: 15px; font-weight: 700; color: var(--primary-light, #b47fff); letter-spacing: 0; }
+.col-role {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-muted, #a9a2bd) 14%, transparent);
+  color: var(--text-muted, #a9a2bd);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.2;
+}
 .col-count {
   background: var(--accent-soft);
   color: var(--primary, #7b2fff);
@@ -3449,19 +3906,43 @@ function handleScheduleFormEnter(event) {
   word-break: break-word;
   min-height: 2.8em;
 }
-.task-activity-latest {
-  margin: -2px 38px 9px 0;
-  padding: 4px 7px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--surface2, #1e1e3a) 82%, var(--primary, #7b2fff) 18%);
-  color: var(--text-muted, #8f88a8);
+.task-remark {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: -1px 0 10px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--primary, #7b2fff) 18%, transparent);
+  border-radius: 8px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--primary, #7b2fff) 10%, var(--surface2, #1e1e3a)),
+    color-mix(in srgb, var(--surface2, #1e1e3a) 94%, transparent)
+  );
+  color: var(--text-muted, #a9a2bd);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.task-remark-icon {
+  flex: 0 0 auto;
+  color: var(--primary-light, #b47fff);
   font-size: 10px;
-  line-height: 1.35;
+  line-height: 1.65;
+}
+.task-remark-text {
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: break-word;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 .task-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.competition-badge { flex-shrink: 0; padding: 2px 6px; border-radius: 5px; font-size: 10px; font-weight: 800; }
+.competition-badge.hard { color: #fecaca; border: 1px solid rgba(248,113,113,.52); background: rgba(239,68,68,.2); }
+.competition-badge.soft { color: #ddd6fe; border: 1px solid rgba(167,139,250,.52); background: rgba(139,92,246,.2); }
+.cpm-guarantee-badge { flex-shrink: 0; padding: 2px 6px; border: 1px solid rgba(56,189,248,.5); border-radius: 5px; background: rgba(14,165,233,.16); color: #bae6fd; font-size: 10px; font-weight: 800; }
+.competition-period { margin-top: 6px; color: var(--text-muted, #a9a2bd); font-size: 10px; line-height: 1.4; }
 .task-type-tag { font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 4px; background: var(--accent-soft); color: var(--primary-light, #b47fff); }
 .task-type.daily {
   background: rgba(16, 185, 129, 0.34);
@@ -3980,6 +4461,7 @@ function handleScheduleFormEnter(event) {
   position: fixed; inset: 0;
   background: rgba(11, 8, 23, 0.58);
   display: flex; align-items: center; justify-content: center;
+  padding: 16px;
   z-index: 999;
 }
 .modal {
@@ -4239,6 +4721,14 @@ select.inp { cursor: pointer; }
 .btn-option { padding: 6px 14px; border-radius: 8px; border: 1px solid var(--border, #2a2a4a); background: transparent; color: var(--text, #e0d8ff); font-size: 12px; font-family: inherit; cursor: pointer; transition: all 0.15s; }
 .btn-option.active { background: var(--primary, #7b2fff); border-color: var(--primary, #7b2fff); color: #fff; }
 .btn-option:not(.active):hover { border-color: var(--primary, #7b2fff); }
+.competition-mode-group { flex-wrap: wrap; }
+.competition-mode-group .btn-option.hard.active { background: #dc2626; border-color: #dc2626; }
+.competition-mode-group .btn-option.soft.active { background: #7c3aed; border-color: #7c3aed; }
+.competition-period-control { display: grid; gap: 8px; }
+.competition-dates { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 7px; color: var(--text-muted, #a9a2bd); font-size: 12px; }
+.competition-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.competition-presets button { border: 1px solid var(--border, #2a2a4a); border-radius: 999px; padding: 4px 9px; background: var(--surface2, #1e1e3a); color: var(--text-muted, #a9a2bd); font-size: 11px; cursor: pointer; }
+.competition-presets button:hover { border-color: var(--primary, #7b2fff); color: var(--primary-light, #b47fff); }
 .workflow-group {
   flex-wrap: wrap;
 }
@@ -4360,6 +4850,20 @@ select.inp { cursor: pointer; }
   font-size: 11px;
 }
 .modal-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 24px 20px; }
+.schedule-task-modal {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+}
+.schedule-task-modal .modal-hdr,
+.schedule-task-modal .modal-foot { flex: 0 0 auto; }
+.schedule-task-modal .modal-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 18px;
+}
 .modal-delete-btn { margin-right: auto; }
 .btn { padding: 8px 18px; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 500; transition: all 0.15s; }
 .btn-primary { background: var(--primary, #7b2fff); color: #fff; border: none; }
@@ -4374,4 +4878,9 @@ select.inp { cursor: pointer; }
 .toast.error { background: rgba(239,68,68,0.15); color: #f87171; border: 1px solid rgba(239,68,68,0.3); }
 .toast.info { background: var(--surface2, #1e1e3a); color: var(--text, #e0d8ff); border: 1px solid var(--border, #2a2a4a); }
 .toast.big { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 24px 48px; border-radius: 16px; font-size: 20px; font-weight: 700; text-align: center; min-width: 320px; z-index: 9999; box-shadow: 0 0 40px rgba(0,245,212,0.3), 0 0 80px rgba(123,47,255,0.2); }
+</style>
+
+<style scoped>
+.todo-auto-parse-btn{padding:6px 11px;border:1px solid color-mix(in srgb,var(--primary,#7b2fff) 55%,var(--border));border-radius:999px;background:color-mix(in srgb,var(--primary,#7b2fff) 12%,var(--surface));color:var(--primary-light,#8b5cf6);font-size:11px;font-weight:900;cursor:pointer}.todo-auto-parse-btn:hover{transform:translateY(-1px);border-color:var(--primary,#7b2fff)}.todo-auto-import-modal{width:min(1120px,calc(100vw - 36px));max-height:min(860px,calc(100vh - 36px));display:flex;flex-direction:column;overflow:hidden}.todo-auto-import-modal .modal-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}.todo-auto-import-modal .modal-foot{flex:0 0 auto;border-top:1px solid var(--border);background:var(--surface)}.todo-auto-intro{display:flex;align-items:center;gap:13px;margin-bottom:12px;padding:12px;border:1px dashed color-mix(in srgb,var(--primary,#7b2fff) 40%,var(--border));border-radius:13px;background:color-mix(in srgb,var(--primary,#7b2fff) 7%,var(--surface))}.todo-auto-intro img{width:54px;height:54px;object-fit:contain}.todo-auto-intro strong,.todo-auto-intro span{display:block}.todo-auto-intro span{margin-top:4px;color:var(--text-muted);font-size:12px}.todo-auto-textarea{width:100%;min-height:210px;resize:vertical;line-height:1.7}.todo-auto-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0;color:var(--text-muted);font-size:12px}.todo-auto-preview{display:grid;gap:6px;margin-top:8px}.todo-auto-row{display:grid;grid-template-columns:28px minmax(280px,1fr) 100px 118px 132px 92px 30px;gap:7px;align-items:center;padding:8px;border:1px solid var(--border);border-radius:10px;background:var(--surface2)}.todo-auto-row.unresolved{border-color:rgba(239,68,68,.52);background:rgba(239,68,68,.06)}.todo-auto-row>b{color:var(--primary-light,#8b5cf6);text-align:center}.todo-auto-task{min-width:0}.todo-auto-task strong,.todo-auto-task small{display:block}.todo-auto-task strong{max-height:7.2em;overflow:auto;white-space:pre-wrap;line-height:1.45;font-size:12px}.todo-auto-task small{margin-top:3px;color:var(--text-muted);font-size:10px}.todo-auto-row .inp{min-width:0;padding:7px 8px}.todo-auto-remove{width:28px;height:28px;padding:0;border:1px solid rgba(239,68,68,.32);border-radius:8px;background:rgba(239,68,68,.08);color:#ef4444;cursor:pointer}
+@media(max-width:850px){.todo-auto-row{grid-template-columns:26px minmax(190px,1fr) 90px 110px;overflow-x:auto}.todo-auto-row input[type=date],.todo-auto-row input[type=time],.todo-auto-remove{grid-row:2}.todo-auto-toolbar{align-items:flex-start;flex-direction:column}}
 </style>

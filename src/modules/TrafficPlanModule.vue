@@ -16,15 +16,18 @@
       <button type="button" :class="{ active: activeTab === 'apply' }" @click="activeTab = 'apply'">投流申请</button>
       <div class="traffic-tab-actions">
         <span class="traffic-current-group">{{ currentGroup }}</span>
-        <button class="btn btn-ghost btn-sm" type="button" :disabled="loading" @click="refresh">刷新</button>
-        <button class="btn btn-ghost btn-sm" type="button" :disabled="crmRefreshing" @click="refreshCrmData">
+        <button class="btn btn-ghost btn-sm traffic-secondary-action" type="button" :disabled="loading" @click="refresh">刷新页面数据</button>
+        <button class="btn btn-ghost btn-sm traffic-secondary-action" type="button" :disabled="crmRefreshing" @click="refreshCrmData">
           {{ crmRefreshing ? '同步中...' : '同步CRM数据' }}
         </button>
-        <button class="btn btn-ghost btn-sm" type="button" :disabled="crmLoginLoading" @click="openCrmLoginShot">
+        <button class="btn btn-ghost btn-sm traffic-secondary-action" type="button" :disabled="crmLoginLoading" @click="openCrmLoginShot">
           {{ crmLoginLoading ? '取码中...' : '登录CRM' }}
         </button>
         <small v-if="crmRefreshSummary" class="traffic-crm-refresh-meta" :title="crmRefreshTitle">{{ crmRefreshSummary }}</small>
-        <button class="btn btn-primary btn-sm" type="button" @click="showCreate = true">新建项目</button>
+        <button class="btn btn-primary btn-sm traffic-create-project" type="button" @click="showCreate = true">
+          <span aria-hidden="true">＋</span>
+          <strong>新建项目</strong>
+        </button>
       </div>
     </div>
 
@@ -112,9 +115,15 @@
       <section class="traffic-monitor-main traffic-cockpit-main">
         <div class="traffic-command-deck">
           <div class="traffic-command-scope">
-            <span>{{ monitorViewMode === 'group' ? '当前内容组' : '项目全局' }}</span>
-            <strong>{{ monitorViewMode === 'group' ? currentGroup || '当前组' : '全部项目' }}</strong>
-            <em>{{ overviewScheduleText }} · {{ monitorOverview.projectCount }} 项目 · {{ monitorOverview.accountCount }} 账号</em>
+            <div class="traffic-command-title">
+              <span>{{ monitorViewMode === 'group' ? '当前内容组' : '项目全局' }}</span>
+              <strong>{{ monitorViewMode === 'group' ? currentGroup || '当前组' : '全部项目' }}</strong>
+            </div>
+            <div class="traffic-command-summary">
+              <span>{{ overviewScheduleText }}</span>
+              <span>{{ monitorOverview.projectCount }} 项目</span>
+              <span>{{ monitorOverview.accountCount }} 账号</span>
+            </div>
             <div class="traffic-heatline" :title="`${monitorOverview.riskProjectCount} 个风险项目，${monitorOverview.warnCount} 个账号需关注`">
               <i
                 v-for="dot in overviewDots"
@@ -132,11 +141,27 @@
               <span>待申请</span>
               <strong>{{ monitorOverview.pendingCount }}</strong>
             </button>
-            <button class="traffic-command-button" type="button" :disabled="crmRefreshing" @click="refreshCrmData">
-              <span>后台数据</span>
-              <strong>{{ crmRefreshing ? '更新中' : '刷新' }}</strong>
-              <em v-if="crmRefreshShort">{{ crmRefreshShort }}</em>
-            </button>
+            <div v-if="selectedProject && monitorViewMode !== 'group'" class="traffic-creator-compact" :class="{ active: selectedProject.dataSourceMode === 'creator_dom' }">
+              <label class="traffic-creator-mode-toggle compact">
+                <input
+                  type="checkbox"
+                  :checked="selectedProject.dataSourceMode === 'creator_dom'"
+                  :disabled="sourceModeUpdating"
+                  @change="setProjectDataSourceMode(selectedProject, $event.target.checked)" />
+                <span aria-hidden="true"></span>
+                <strong>创作者后台模式</strong>
+              </label>
+              <div v-if="selectedProject.dataSourceMode === 'creator_dom'" class="traffic-creator-refresh-action">
+                <button
+                  class="btn btn-primary btn-sm"
+                  type="button"
+                  :disabled="creatorRefreshing"
+                  @click="refreshCreatorData(selectedProject)">
+                  {{ creatorRefreshing ? '刷新中...' : '刷新后台作品数据' }}
+                </button>
+                <small v-if="creatorRefreshTimeLabel">{{ creatorRefreshTimeLabel }}</small>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -173,16 +198,11 @@
               <b :title="projectScheduleText(selectedProject)"><em>档期</em>{{ projectScheduleSummary(selectedProject) }}</b>
               <b><em>账号</em>{{ selectedProject.executions.length }} 个</b>
               <b><em>金额</em>{{ formatMoney(projectBudget(selectedProject)) }}</b>
+              <b><em>申请播放</em>{{ formatWan(selectedProject.appliedMetrics.play) }}</b>
+              <button class="btn btn-ghost btn-sm traffic-strip-edit" type="button" @click="openEditProject(selectedProject)">修改项目信息</button>
             </div>
 
             <div class="traffic-strip-rings" aria-label="项目核心指标">
-              <span
-                class="traffic-strip-ring play"
-                :style="ringStyle(projectPlayGapPercent(selectedProject))"
-                :title="`播放差额 ${formatWan(projectPlayGap(selectedProject))} · 目标 ${formatWan(selectedProject.targetMetrics.play)} · 实际 ${formatWan(selectedProject.currentMetrics.play)}`">
-                <strong>{{ formatWan(projectPlayGap(selectedProject)) }}</strong>
-                <em>播放差额</em>
-              </span>
               <span
                 class="traffic-strip-ring cpm"
                 :style="ringStyle(projectCpmHealthPercent(selectedProject))"
@@ -193,16 +213,16 @@
               <span
                 class="traffic-strip-ring margin"
                 :style="ringStyle(projectGrossMargin(selectedProject))"
-                :title="`毛利率 ${formatPercent(projectGrossMargin(selectedProject))} · 维护成本 ${formatMoney(selectedProject.maintenanceCost)}`">
+                :title="`项目毛利率 ${formatPercent(projectGrossMargin(selectedProject))} · 维护成本 ${formatMoney(selectedProject.maintenanceCost)}`">
                 <strong>{{ formatPercent(projectGrossMargin(selectedProject)) }}</strong>
-                <em>毛利率</em>
+                <em>项目毛利率</em>
               </span>
             </div>
 
             <div class="traffic-strip-phase" :style="ringStyle(projectPhaseOneProgress(selectedProject))">
               <span
                 :title="`一期 ${formatWan(projectPhaseOneApplied(selectedProject))} / ${formatWan(selectedProject.targetMetrics.play)}`">
-                <em>一期</em>
+                <em>一期申请进度</em>
                 <strong>{{ formatPercent(projectPhaseOneProgress(selectedProject)) }}</strong>
                 <small>{{ formatWan(projectPhaseOneApplied(selectedProject)) }}</small>
               </span>
@@ -223,15 +243,26 @@
               />
             </div>
 
-            <div class="traffic-strip-actions">
-              <button class="btn btn-ghost btn-sm traffic-strip-edit" type="button" @click="openEditProject(selectedProject)">修改项目信息</button>
-              <button
-                class="btn btn-ghost btn-sm"
-                type="button"
-                @click="archiveSelectedProject">
-                {{ isArchivedProject(selectedProject) ? '取消归档' : '归档项目' }}
-              </button>
+            <div v-if="creatorRefreshTask && creatorRefreshTask.projectId === selectedProject.projectId" class="traffic-creator-progress-card">
+              <div class="traffic-creator-progress-head">
+                <strong>{{ creatorRefreshTask.status === 'running' ? '后台采集中' : creatorRefreshTask.status === 'done' ? '后台采集完成' : '后台采集异常' }}</strong>
+                <span>{{ creatorRefreshTask.message || '等待采集进度' }}</span>
+              </div>
+              <div class="traffic-creator-progress-track">
+                <b :style="{ width: creatorProgressPercent + '%' }"></b>
+              </div>
+              <div class="traffic-creator-progress-meta">
+                <span>批次 {{ creatorRefreshTask.currentBatch || 0 }}/{{ creatorRefreshTask.totalBatches || 0 }}</span>
+                <span>账号 {{ creatorRefreshTask.processedAccounts || 0 }}/{{ creatorRefreshTask.totalAccounts || 0 }}</span>
+                <span>匹配 {{ creatorRefreshTask.matched || 0 }}</span>
+                <span>未匹配 {{ creatorRefreshTask.unmatched || 0 }}</span>
+                <span>失败 {{ creatorRefreshTask.failed || 0 }}</span>
+              </div>
+              <div v-if="creatorRefreshTask.currentAccount" class="traffic-creator-progress-current">
+                当前：{{ creatorRefreshTask.currentAccount }}
+              </div>
             </div>
+
           </div>
 
           <div class="traffic-execution-panel">
@@ -251,7 +282,73 @@
                 <button class="btn btn-danger btn-sm" type="button" @click="deleteSelectedProject">删除项目</button>
               </div>
             </div>
-            <div class="traffic-execution-table">
+            <div class="traffic-matrix-toolbar" aria-label="账号矩阵视图设置">
+              <div class="traffic-matrix-view-switch" role="group" aria-label="视图模式">
+                <span>视图</span>
+                <button type="button" :class="{ active: matrixViewMode === 'full' }" @click="setMatrixView('full')">完整视图</button>
+                <button type="button" :class="{ active: matrixViewMode === 'gap' }" @click="setMatrixView('gap')">差额速览</button>
+              </div>
+              <label class="traffic-matrix-sort">
+                <span>排序</span>
+                <select v-model="matrixSortMode">
+                  <option value="default">默认顺序</option>
+                  <option value="gap">差额优先</option>
+                  <option value="risk">风险优先</option>
+                </select>
+              </label>
+              <span class="traffic-matrix-count">
+                当前显示 <b>{{ matrixExecutions.length }}</b> / {{ matrixBaseExecutions.length }} 个账号
+                <em v-if="matrixViewMode === 'gap'">仅显示存在播放差额的账号</em>
+              </span>
+            </div>
+            <div class="traffic-execution-table" :class="{ 'gap-view': matrixViewMode === 'gap' }">
+              <div v-if="matrixViewMode === 'gap'" class="traffic-gap-card-grid">
+                <article
+                  v-for="execution in matrixExecutions"
+                  :key="`gap-${execution.executionId}`"
+                  class="traffic-gap-card"
+                  :class="[executionState(execution).key, focusState(execution).level]"
+                  :style="projectAccentStyle(projectForExecution(execution) || selectedProject)"
+                  tabindex="0">
+                  <header>
+                    <span>
+                      <i></i>
+                      <strong :title="execution.accountName">{{ execution.accountName }}</strong>
+                    </span>
+                    <b :class="focusState(execution).level">{{ focusState(execution).label || executionState(execution).label }}</b>
+                  </header>
+                  <p :title="`${executionProjectName(execution)} · ${execution.accountGroup || '未分组'}`">
+                    {{ executionProjectName(execution) }} · {{ execution.accountGroup || '未分组' }}
+                  </p>
+                  <div class="traffic-gap-card-value">
+                    <span><em>播放差额</em><strong>{{ formatWan(executionPlayGap(execution)) }}</strong></span>
+                    <b>{{ formatPercent(progress(execution.currentMetrics.play, execution.targetMetrics.play)) }}</b>
+                  </div>
+                  <div class="traffic-gap-card-track" :title="`实际 ${formatWan(execution.currentMetrics.play)} / 目标 ${formatWan(execution.targetMetrics.play)}`">
+                    <i class="planned" :style="{ width: progress(execution.appliedMetrics.play, execution.targetMetrics.play) + '%' }"></i>
+                    <i class="actual" :style="{ width: progress(execution.currentMetrics.play, execution.targetMetrics.play) + '%' }"></i>
+                  </div>
+                  <footer>
+                    <span>{{ formatWan(execution.currentMetrics.play) }} / {{ formatWan(execution.targetMetrics.play) }}</span>
+                    <button type="button" @click="startGapApply(execution)">补差额</button>
+                    <button type="button" class="primary" @click="startApply(execution)">申请</button>
+                  </footer>
+                  <aside class="traffic-gap-card-detail" aria-label="互动数据详情">
+                    <div>
+                      <strong>互动数据</strong>
+                      <span>悬停速览</span>
+                    </div>
+                    <dl>
+                      <div v-for="metric in metricList(execution).slice(0, 6)" :key="`hover-${execution.executionId}-${metric.key}`">
+                        <dt>{{ metric.label }}</dt>
+                        <dd>{{ formatCompact(metric.actual) }}</dd>
+                        <small>目标 {{ formatCompact(metric.target) }} · 申请 {{ formatCompact(metric.planned) }}</small>
+                      </div>
+                    </dl>
+                  </aside>
+                </article>
+              </div>
+              <template v-else>
               <div class="traffic-exec-header" aria-hidden="true">
                 <span>账号</span>
                 <span>核心指标</span>
@@ -293,10 +390,30 @@
                     </div>
                     <small class="traffic-exec-account-status">
                       <span>{{ executionApplicationCount(execution) ? `已申请 ${executionApplicationCount(execution)} 期` : '待申请' }}</span>
-                      <span v-if="executionApplicationCount(execution) || execution.videoUrl" :class="{ warn: !execution.videoUrl }">
-                        {{ execution.videoUrl ? '链接已填' : '待补链接' }}
+                      <span v-if="executionApplicationCount(execution) || execution.videoTitle" :class="{ warn: !execution.videoTitle }">
+                        {{ execution.videoTitle ? '文案已填' : '待补文案' }}
                       </span>
                     </small>
+                    <div v-if="canEditExecutionLink(execution)" class="traffic-exec-link-editor">
+                      <textarea
+                        class="inp"
+                        rows="2"
+                        :value="executionLinkValue(execution)"
+                        placeholder="填写发布文案"
+                        @input="setExecutionLinkDraft(execution, $event.target.value)"></textarea>
+                      <button
+                        class="btn btn-ghost btn-sm"
+                        type="button"
+                        :disabled="executionLinkSaving === execution.executionId || !executionLinkDirty[execution.executionId]"
+                        @click="saveExecutionLink(execution)">
+                        {{ executionLinkSaving === execution.executionId ? '保存中' : '保存' }}
+                      </button>
+                    </div>
+                    <div v-if="executionMaintenancePhases(execution).length" class="traffic-exec-phase-plan" aria-label="分期维护目标">
+                      <span v-for="phase in executionMaintenancePhases(execution)" :key="phase.phaseName">
+                        {{ phase.phaseName }} {{ formatWan(phase.play) }}
+                      </span>
+                    </div>
                   </div>
                 </div>
                 <div class="traffic-exec-core-metrics">
@@ -337,11 +454,12 @@
                 </div>
                 <div class="traffic-exec-side">
                   <b :class="focusState(execution).level">{{ focusState(execution).label || executionState(execution).label }}</b>
-                  <button class="btn btn-primary btn-sm" type="button" @click="startGapApply(execution)">补差额</button>
-                  <button class="btn btn-primary btn-sm" type="button" @click="startApply(execution)">申请投流</button>
+                  <button class="btn btn-ghost btn-sm traffic-gap-action" type="button" @click="startGapApply(execution)">补差额</button>
+                  <button class="btn btn-primary btn-sm traffic-apply-action" type="button" @click="startApply(execution)">申请投流</button>
                   <button class="btn btn-ghost btn-sm" type="button" :disabled="crmRefreshing" @click="refreshCrmData">刷新数据</button>
                 </div>
               </article>
+              </template>
             </div>
           </div>
         </template>
@@ -441,7 +559,7 @@
             <button class="btn btn-ghost btn-sm" type="button" @click="activeTab = 'monitor'">回到监控</button>
           </div>
 
-          <div v-if="canExportApplication" class="traffic-phase-strip">
+          <div v-if="canExportApplication && form.applicationMode !== 'daily'" class="traffic-phase-strip">
             <button
               v-for="tab in phaseTabs"
               :key="tab.name"
@@ -484,8 +602,8 @@
           <div class="traffic-apply-workspace">
             <section class="traffic-form-panel">
               <div class="traffic-panel-title">
-                <strong>基础信息</strong>
-                <span>项目、账号和报价会优先从监控项目带入。</span>
+                <strong>{{ form.applicationMode === 'daily' ? '日常维护信息' : '基础信息' }}</strong>
+                <span>{{ form.applicationMode === 'daily' ? '只需确认账号、视频链接和维护量。' : '项目、账号和报价会优先从监控项目带入。' }}</span>
               </div>
               <div class="traffic-form-grid">
             <div class="traffic-form-field traffic-account-picker-label">
@@ -504,19 +622,19 @@
                 <div v-if="accountPickerOpen" class="traffic-account-suggestions">
                   <button
                     v-for="item in accountSuggestionRows"
-                    :key="item.execution.executionId"
+                    :key="item.key"
                     type="button"
-                    :class="{ linked: form.executionId === item.execution.executionId }"
-                    @click.prevent="selectAccountSuggestion(item.execution)"
-                    @mousedown.prevent="selectAccountSuggestion(item.execution)">
+                    :class="{ linked: item.sourceType === 'execution' && form.executionId === item.execution.executionId }"
+                    @mousedown.prevent="selectAccountSuggestion(item)">
                     <strong>{{ item.execution.accountName }}</strong>
-                    <span>{{ item.projectName }} · {{ item.execution.accountGroup || '未分组' }} · {{ displayScheduleDate(item.execution.scheduleDate) }}</span>
+                    <span v-if="item.sourceType === 'standard'">账号维护表 · {{ platformLabel(item.execution.platform) }} · {{ formatWan(item.execution.targetMetrics?.play) }}基准</span>
+                    <span v-else>{{ item.projectName }} · {{ item.execution.accountGroup || '未分组' }} · {{ displayScheduleDate(item.execution.scheduleDate) }}</span>
                     <em>
-                      折扣 {{ item.discountText }} · 折后 {{ formatMoney(item.execution.discountedPrice) }} · 目标 {{ formatWan(item.execution.targetMetrics?.play) }}
+                      {{ item.sourceType === 'standard' ? '可直接用于日常维护' : `折扣 ${item.discountText} · 折后 ${formatMoney(item.execution.discountedPrice)} · 目标 ${formatWan(item.execution.targetMetrics?.play)}` }}
                     </em>
                   </button>
                   <div v-if="!accountSuggestionRows.length" class="traffic-account-suggestion-empty">
-                    没有匹配账号；需要临时填写时，先点左侧“新建未关联申请”。
+                    没有匹配账号或维护预设。
                   </div>
                 </div>
               </div>
@@ -532,7 +650,7 @@
                 </button>
               </div>
             </div>
-            <div class="traffic-form-field traffic-platform-mode-field">
+            <div v-if="form.applicationMode !== 'daily'" class="traffic-form-field traffic-platform-mode-field">
               <span>订单类型</span>
               <div class="traffic-platform-mode">
                 <button
@@ -548,8 +666,9 @@
             <label class="span-2">
               <span>视频链接</span>
               <input v-model.trim="form.videoUrl" class="inp" placeholder="粘贴视频链接或整段分享文案" @paste="handleVideoUrlPaste" @blur="normalizeFormUrl" />
+              <small v-if="form.videoTitle" class="traffic-video-title">已识别发布文案：{{ form.videoTitle }}</small>
             </label>
-            <label>
+            <label v-if="form.applicationMode !== 'daily'">
               <span>期数</span>
               <div class="traffic-phase-control">
                 <select v-model="form.phaseName" class="inp" @change="handlePhaseChange">
@@ -569,7 +688,7 @@
                 </button>
               </div>
             </label>
-            <label>
+            <label v-if="form.applicationMode !== 'daily'">
               <span>本期比例</span>
               <input v-model="form.phaseRatio" class="inp" inputmode="decimal" placeholder="自定义比例 %" @input="applyPhaseRatio" />
             </label>
@@ -577,43 +696,62 @@
               <span>目标播放量</span>
               <input v-model="form.targetPlayWan" class="inp" inputmode="decimal" @input="handleTargetPlayInput" />
             </label>
-            <label>
+            <label v-if="form.applicationMode !== 'daily'">
               <span>目标 CPM</span>
               <input v-model="form.targetCpm" class="inp" inputmode="decimal" placeholder="自定义 CPM" @input="handleTargetCpmInput" />
             </label>
-            <label>
-              <span>折前价格（价格表）</span>
-              <input v-model="form.originalPrice" class="inp" inputmode="decimal" readonly title="折前价格来自账号价格表；如需调整，请先更新价格表" />
+            <label v-if="form.applicationMode !== 'daily'">
+              <span>报价档位</span>
+              <div class="traffic-price-tier">
+                <button
+                  v-for="option in priceTierOptions"
+                  :key="option.value"
+                  type="button"
+                  :class="{ active: form.priceTier === option.value }"
+                  @click="setPriceTier(option.value)">
+                  {{ option.label }}
+                </button>
+              </div>
             </label>
-            <label>
-              <span>折扣率 %</span>
-              <input v-model="form.discountRate" class="inp" inputmode="decimal" @input="syncDiscountPrice" />
-            </label>
-            <label>
-              <span>折后价格</span>
-              <input v-model="form.discountedPrice" class="inp" inputmode="decimal" @input="syncTargetPlay" />
-            </label>
+            <div v-if="form.applicationMode !== 'daily'" class="traffic-price-row span-3">
+              <label>
+                <span>折前价格 <em>可修改</em></span>
+                <input v-model="form.originalPrice" class="inp" inputmode="decimal" title="按账号和报价档位自动带入，也可以在本单直接修改" @input="handleOriginalPriceInput" />
+              </label>
+              <label>
+                <span>折扣率 <em>%</em></span>
+                <input v-model="form.discountRate" class="inp" inputmode="decimal" @input="syncDiscountPrice" />
+              </label>
+              <label>
+                <span>折后价格</span>
+                <input v-model="form.discountedPrice" class="inp" inputmode="decimal" @input="syncTargetPlay" />
+              </label>
+            </div>
             <div class="traffic-standard-card span-2" :class="{ missing: !currentAccountStandard }">
               <div>
-                <strong>{{ currentAccountStandard ? '已匹配账号维护预设' : '通用维护预设' }}</strong>
+                <strong>{{ form.applicationMode === 'daily' ? '日常维护账号预设' : currentAccountStandard ? '已匹配账号维护预设' : '通用维护预设' }}</strong>
                 <span v-if="currentAccountStandard">
-                  CPM {{ formatNumber(currentAccountStandardPreview?.targetCpm) }} · 当前播放 {{ formatWan(currentAccountStandardPreview?.play) }} · 点赞 {{ formatCompact(currentAccountStandardPreview?.like) }}
+                  互动基准 {{ formatWan(currentAccountStandardPreview?.play) }}播放 · {{ formatCompact(currentAccountStandardPreview?.like) }}点赞；不会覆盖目标 CPM
                 </span>
               <span v-else>按目标播放自动计算：点赞 1000 阶梯，评论/收藏/转发 10 阶梯。</span>
               </div>
               <div class="traffic-standard-actions">
-                <label class="traffic-standard-toggle">
-                  <input v-model="form.useAccountStandard" type="checkbox" @change="handleAccountStandardToggle" />
-                  <span>使用账号预设</span>
+                <label class="traffic-standard-toggle traffic-daily-toggle">
+                  <input :checked="form.applicationMode === 'daily'" type="checkbox" @change="toggleDailyMaintenanceMode" />
+                  <span>日常维护模式</span>
                 </label>
-                <label class="traffic-standard-toggle">
+                <label v-if="form.applicationMode !== 'daily'" class="traffic-standard-toggle">
+                  <input v-model="form.useAccountStandard" type="checkbox" @change="handleAccountStandardToggle" />
+                  <span>互动使用账号预设</span>
+                </label>
+                <label v-if="form.applicationMode !== 'daily'" class="traffic-standard-toggle">
                   <input v-model="form.totalBudgetMode" type="checkbox" @change="handleTotalBudgetModeToggle" />
                   <span>总预算申请</span>
                 </label>
-                <button type="button" class="ghost" @click="applyFirstBlackTechPreset">首期黑科技维护</button>
+                <button v-if="form.applicationMode !== 'daily'" type="button" class="ghost" @click="applyFirstBlackTechPreset">首期黑科技维护</button>
               </div>
             </div>
-            <div v-if="form.totalBudgetMode" class="traffic-total-budget-box span-2">
+            <div v-if="form.applicationMode !== 'daily' && form.totalBudgetMode" class="traffic-total-budget-box span-2">
               <div class="traffic-total-budget-head">
                 <strong>执行比例</strong>
                 <span>左侧数量按本次总申请量填写，文案按比例自动拆分。</span>
@@ -638,11 +776,11 @@
             <section class="traffic-maintenance-wrap">
             <div class="traffic-maintenance-head">
               <div>
-                <strong>{{ form.totalBudgetMode ? '总预算投流维护' : '本期投流维护' }}</strong>
-                <span>{{ form.totalBudgetMode ? '填本次总申请量，右侧自动拆分执行计划。' : '填申请量，右侧实时生成最终审核文案。' }}</span>
+                <strong>{{ form.applicationMode === 'daily' ? '日常维护' : form.totalBudgetMode ? '总预算投流维护' : '本期投流维护' }}</strong>
+                <span>{{ form.applicationMode === 'daily' ? '维护量可继续调整，右侧直接生成日常维护文案。' : form.totalBudgetMode ? '填本次总申请量，右侧自动拆分执行计划。' : '填申请量，右侧实时生成最终审核文案。' }}</span>
               </div>
               <div class="traffic-maintenance-actions">
-                <em>{{ form.totalBudgetMode ? '总预算' : form.phaseName }} · {{ platformLabel(form.platform) }}</em>
+                <em>{{ form.applicationMode === 'daily' ? form.accountName : form.totalBudgetMode ? '总预算' : form.phaseName }} · {{ platformLabel(form.platform) }}</em>
                 <button type="button" @click="clearMaintenanceQuantities">清空数量</button>
               </div>
             </div>
@@ -686,11 +824,11 @@
 
           <aside class="traffic-result-panel">
             <div class="traffic-result-card">
-              <span>{{ form.totalBudgetMode ? '总维护成本' : '累计维护成本' }}</span>
+              <span>{{ form.applicationMode === 'daily' ? '本次维护成本' : form.totalBudgetMode ? '总维护成本' : '累计维护成本' }}</span>
               <strong>{{ formatMoney(reviewCost) }}</strong>
-              <em>{{ form.totalBudgetMode ? `按 ${phaseSplitSummary} 执行` : `本期 ${formatMoney(currentCost)} · 已保存 ${phaseHistoryRecords.length} 期` }}</em>
+              <em>{{ form.applicationMode === 'daily' ? '日常维护不计入项目进度' : form.totalBudgetMode ? `按 ${phaseSplitSummary} 执行` : `本期 ${formatMoney(currentCost)} · 已保存 ${phaseHistoryRecords.length} 期` }}</em>
             </div>
-            <div class="traffic-result-card" :class="grossTone">
+            <div v-if="form.applicationMode !== 'daily'" class="traffic-result-card" :class="grossTone">
               <span>毛利率</span>
               <strong>{{ formatPercent(grossMargin) }}</strong>
               <em>累计口径毛利额 {{ formatMoney(grossProfit) }}</em>
@@ -701,7 +839,7 @@
             </div>
             <textarea v-model="reviewText" class="inp traffic-review" rows="13" readonly></textarea>
             <button class="btn btn-primary btn-sm" type="button" :disabled="saving || !canExportApplication" @click="exportCurrentPhase">
-              {{ saving ? '保存中...' : canExportApplication ? (form.totalBudgetMode ? '导出总预算' : '导出' + form.phaseName) : '请选择来源后导出' }}
+              {{ saving ? '保存中...' : canExportApplication ? (form.applicationMode === 'daily' ? '复制并保存日常维护' : form.totalBudgetMode ? '导出总预算' : '导出' + form.phaseName) : '请选择来源后导出' }}
             </button>
             <section class="traffic-comment-entry" :class="{ open: commentPanelOpen }">
               <button class="traffic-comment-toggle" type="button" @click="commentPanelOpen = !commentPanelOpen">
@@ -740,6 +878,13 @@
           <label>
             <span>统一目标播放量（万）</span>
             <input v-model="createTargetPlayWan" class="inp" inputmode="decimal" placeholder="留空按账号预设" @input="syncParsedProjectPlay" />
+          </label>
+          <label class="traffic-create-mode">
+            <span>数据来源</span>
+            <select v-model="createDataSourceMode" class="inp">
+              <option value="crm">CRM 自动同步</option>
+              <option value="creator_dom">创作者后台首批作品</option>
+            </select>
           </label>
           <button class="btn btn-ghost btn-sm" type="button" @click="parseProject">解析</button>
           <button class="btn btn-primary btn-sm" type="button" :disabled="!parsedProject.accounts?.length" @click="createProject">创建项目</button>
@@ -784,9 +929,20 @@
             <span>目标播放量（万）</span>
             <input v-model="editProjectForm.targetPlayWan" class="inp" inputmode="decimal" @input="handleEditProjectPlayInput" />
           </label>
+          <div class="span-2 traffic-source-mode">
+            <span>数据刷新方式</span>
+            <label>
+              <input v-model="editProjectForm.dataSourceMode" type="radio" value="crm" />
+              CRM 自动同步
+            </label>
+            <label>
+              <input v-model="editProjectForm.dataSourceMode" type="radio" value="creator_dom" />
+              创作者后台首批作品匹配
+            </label>
+          </div>
         </div>
         <p class="traffic-edit-project-hint">
-          保存后会把项目目标播放同步分配到当前账号；只改 CPM 时，会按项目报价自动换算目标播放。
+          创作者后台模式会按申请时识别的发布文案匹配首批作品，并完全跳过 CRM 数据覆盖。
         </p>
         <div class="traffic-modal-actions">
           <button class="btn btn-ghost btn-sm" type="button" @click="showEditProject = false">取消</button>
@@ -819,17 +975,20 @@
 </template>
 
 <script setup>
-import { computed, defineComponent, h, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   createTrafficPlanV2Project,
   deleteTrafficPlanV2Project,
   fetchTrafficPlanV2,
   fetchTrafficPlanV2CrmLoginScreenshot,
   fetchTrafficPlanV2CrmStatus,
+  fetchTrafficPlanV2CreatorRefreshStatus,
   parseTrafficPlanV2Text,
+  refreshTrafficPlanV2CreatorProject,
   refreshTrafficPlanV2CrmCsv,
   saveTrafficPlanV2Application,
   saveTrafficPlanV2Settings,
+  updateTrafficPlanV2Execution,
   updateTrafficPlanV2Project
 } from '../api/trafficPlan'
 import CommentGeneratorPanel from './tools/CommentGeneratorPanel.vue'
@@ -885,17 +1044,21 @@ const MetricBar = defineComponent({
   setup(localProps) {
     const valueText = () => {
       const parts = []
+      const target = Number(localProps.metric.target || 0)
       const planned = Number(localProps.metric.planned || 0)
       const actual = Number(localProps.metric.actual || 0)
+      if (target) parts.push(`目标 ${formatCompact(target)}`)
       if (planned) parts.push(`申请 ${formatCompact(planned)}`)
-      if (actual || !planned) parts.push(`实际 ${formatCompact(actual)}`)
+      parts.push(`实际 ${formatCompact(actual)}`)
       return parts.join(' / ')
     }
     const compactValueText = () => {
+      const target = Number(localProps.metric.target || 0)
       const planned = Number(localProps.metric.planned || 0)
       const actual = Number(localProps.metric.actual || 0)
-      if (planned) return `${formatCompact(actual)} / ${formatCompact(planned)}`
-      return formatCompact(actual)
+      if (target) return `目标 ${formatCompact(target)} / 实际 ${formatCompact(actual)}`
+      if (planned) return `申请 ${formatCompact(planned)} / 实际 ${formatCompact(actual)}`
+      return `实际 ${formatCompact(actual)}`
     }
     return () => h('span', {
       class: ['metric-bar', localProps.metric.tone, localProps.metric.natural ? 'natural' : '', localProps.compact ? 'compact' : '', localProps.showValues ? 'with-values' : ''],
@@ -916,6 +1079,12 @@ const MetricBar = defineComponent({
 const activeTab = ref(props.moduleId === 'trafficApply' ? 'apply' : 'monitor')
 const loading = ref(false)
 const crmRefreshing = ref(false)
+const creatorRefreshing = ref(false)
+const sourceModeUpdating = ref(false)
+const creatorRefreshTask = ref(null)
+let creatorRefreshPollTimer = null
+let creatorRefreshPollInFlight = false
+let creatorRefreshPollFailures = 0
 const crmLoginLoading = ref(false)
 const saving = ref(false)
 const showCreate = ref(false)
@@ -925,6 +1094,7 @@ const crmLoginShot = ref({})
 const createText = ref('')
 const createCpm = ref('30')
 const createTargetPlayWan = ref('')
+const createDataSourceMode = ref('crm')
 const parsedProject = ref({})
 const SETTINGS_SERVICE_OPTIONS = {
   douyin: [
@@ -948,10 +1118,15 @@ const SETTINGS_SERVICE_OPTIONS = {
 }
 const BUILTIN_PRICE_OPTIONS = {
   douyin: [
-    { id: 'douyin-play-qianchuan-new', service: 'play', name: '千川（新）', unitPrice: 25, quantityUnit: '万', minimumQuantity: 1, priceTiers: [{ min: 1, max: 9, unitPrice: 25 }, { min: 10, unitPrice: 23 }] },
-    { id: 'douyin-play-qianchuan-25', service: 'play', name: '普通千川25档', unitPrice: 25, quantityUnit: '万', minimumQuantity: 1 }
+    { id: 'douyin-play-qianchuan-25', service: 'play', name: '普通千川25档', unitPrice: 25, quantityUnit: '万', minimumQuantity: 1 },
+    { id: 'douyin-play-qianchuan-45', service: 'play', name: '千川45档（星图不排）', unitPrice: 45, quantityUnit: '万', minimumQuantity: 1 }
   ]
 }
+const RETIRED_TRAFFIC_OPTION_IDS = new Set([
+  'douyin-play-qianchuan-new',
+  'douyin-play-qianchuan-10w',
+  'douyin-play-qianchuan-high-10w'
+])
 const ACCOUNT_NAME_ALIASES = [
   { canonical: '葵仔不想肝', aliases: ['魁仔不想肝', '尼大木家族'] },
   { canonical: '木游话说', aliases: ['尼大木'] },
@@ -968,7 +1143,8 @@ const editProjectForm = reactive({
   platform: 'douyin',
   scheduleDate: '',
   targetCpm: '30',
-  targetPlayWan: ''
+  targetPlayWan: '',
+  dataSourceMode: 'crm'
 })
 const settingsOpen = ref(false)
 const settingsSaving = ref(false)
@@ -983,7 +1159,12 @@ const projectKeyword = ref('')
 const applyKeyword = ref('')
 const selectedProjectId = ref('')
 const selectedExecutionId = ref('')
+const executionLinkDrafts = reactive({})
+const executionLinkDirty = reactive({})
+const executionLinkSaving = ref('')
 const monitorViewMode = ref('project')
+const matrixViewMode = ref('full')
+const matrixSortMode = ref('default')
 const collapsedApplyProjects = ref({})
 const showArchivedProjects = ref(false)
 const accountPickerOpen = ref(false)
@@ -1012,9 +1193,11 @@ const form = reactive({
   accountName: '',
   accountGroup: '',
   platform: 'douyin',
+  priceTier: 'short',
   douyinId: '',
   accountId: '',
   cooperationCode: '',
+  applicationMode: 'phase',
   orderType: 'xingtu',
   phaseName: '一期',
   phaseRatio: '100',
@@ -1025,6 +1208,7 @@ const form = reactive({
     { name: '三期', ratio: '30' }
   ],
   videoUrl: '',
+  videoTitle: '',
   useAccountStandard: false,
   targetPlayWan: '',
   targetCpm: '30',
@@ -1054,11 +1238,28 @@ const monitorExecutions = computed(() => {
   return state.executions.filter(execution => normalizeGroupAlias(execution.accountGroup || execution.groupName) === groupKey)
 })
 const selectedProject = computed(() => visibleProjects.value.find(project => project.projectId === selectedProjectId.value) || archivedProjects.value.find(project => project.projectId === selectedProjectId.value) || visibleProjects.value[0] || null)
+const creatorProgressPercent = computed(() => {
+  const task = creatorRefreshTask.value || {}
+  if (task.status === 'done') return 100
+  const total = Number(task.totalAccounts || 0)
+  if (!total) return task.status === 'running' ? 6 : 0
+  return Math.max(6, Math.min(100, Math.round(Number(task.processedAccounts || 0) / total * 100)))
+})
+const creatorRefreshTimeLabel = computed(() => {
+  const task = creatorRefreshTask.value
+  if (!task || task.projectId !== selectedProject.value?.projectId) return ''
+  if (task.status === 'running') {
+    const started = formatRefreshTime(task.startedAt, true)
+    return started ? `本次开始 ${started}` : '本次正在刷新'
+  }
+  const finished = formatRefreshTime(task.finishedAt || task.updatedAt)
+  return finished ? `最近刷新 ${finished}` : ''
+})
 const monitorProjects = computed(() => {
   if (selectedProjectId.value && selectedProject.value) return [selectedProject.value]
   return visibleProjects.value
 })
-const matrixExecutions = computed(() => {
+const matrixBaseExecutions = computed(() => {
   if (monitorViewMode.value === 'group') {
     const rows = selectedProjectId.value && selectedProject.value
       ? selectedProject.value.executions || []
@@ -1069,8 +1270,33 @@ const matrixExecutions = computed(() => {
       return normalize(executionProjectName(a)).localeCompare(normalize(executionProjectName(b)), 'zh-CN')
     })
   }
-  return selectedProject.value?.executions || []
+  return [...(selectedProject.value?.executions || [])]
 })
+const matrixExecutions = computed(() => {
+  let rows = [...matrixBaseExecutions.value]
+  if (matrixViewMode.value === 'gap') {
+    rows = rows.filter(execution => executionPlayGap(execution) > 0)
+  }
+  if (matrixSortMode.value === 'gap') {
+    return rows.sort((a, b) => executionPlayGap(b) - executionPlayGap(a) || normalize(a.accountName).localeCompare(normalize(b.accountName), 'zh-CN'))
+  }
+  if (matrixSortMode.value === 'risk') {
+    const riskRank = execution => {
+      const focus = focusState(execution).level
+      if (focus === 'danger') return 0
+      if (focus === 'warn') return 1
+      const stateKey = executionState(execution).key
+      return { warn: 2, pending: 3, running: 4, done: 5 }[stateKey] ?? 6
+    }
+    return rows.sort((a, b) => riskRank(a) - riskRank(b) || executionPlayGap(b) - executionPlayGap(a))
+  }
+  return rows
+})
+
+function setMatrixView(mode) {
+  matrixViewMode.value = mode === 'gap' ? 'gap' : 'full'
+  if (matrixViewMode.value === 'gap' && matrixSortMode.value === 'default') matrixSortMode.value = 'gap'
+}
 const selectedProjectStatus = computed(() => {
   const rows = selectedProject.value?.executions || []
   return rows.reduce((out, execution) => {
@@ -1234,8 +1460,10 @@ const accountSuggestionRows = computed(() => {
   const keyword = normalize(form.accountName)
   const groupKey = normalize(currentGroup.value)
   const selectedId = form.executionId
-  const rows = state.executions
+  const executionRows = state.executions
     .map(execution => ({
+      key: `execution-${execution.executionId}`,
+      sourceType: 'execution',
       execution,
       projectName: execution.projectName || state.projects.find(project => project.projectId === execution.projectId)?.projectName || '未命名项目',
       groupRank: groupKey && normalizeGroupAlias(execution.accountGroup) === normalizeGroupAlias(groupKey) ? 0 : 1,
@@ -1244,12 +1472,51 @@ const accountSuggestionRows = computed(() => {
       discountText: toNumber(execution.discountRate) ? `${formatNumber(execution.discountRate)}%` : '未填'
     }))
     .filter(item => {
-      if (normalizePlatform(item.execution.platform) !== normalizePlatform(form.platform)) return false
+      if (!keyword && normalizePlatform(item.execution.platform) !== normalizePlatform(form.platform)) return false
       if (groupKey && item.groupRank !== 0 && item.execution.accountGroup) return false
       if (!keyword) return true
       return normalize(`${item.execution.accountName} ${item.projectName} ${item.execution.accountGroup || ''}`).includes(keyword)
     })
-    .sort((a, b) => a.selectedRank - b.selectedRank || a.groupRank - b.groupRank || b.pending - a.pending || normalize(a.execution.accountName).localeCompare(normalize(b.execution.accountName)))
+  const standardRows = state.accountStandards
+    .filter(hasMaintenanceStandard)
+    .map(standard => ({
+      key: `standard-${normalizePlatform(standard.platform)}-${normalize(standard.accountName)}`,
+      sourceType: 'standard',
+      standard,
+      execution: {
+        executionId: '',
+        accountName: standard.accountName,
+        accountGroup: standard.accountGroup || standard.groupName || '',
+        platform: normalizePlatform(standard.platform),
+        targetCpm: toNumber(standard.targetCpm),
+        targetMetrics: { ...(standard.metrics || {}) },
+        originalPrice: toNumber(standard.originalPrice || standard.quotePrice),
+        discountedPrice: toNumber(standard.discountedPrice),
+        discountRate: toNumber(standard.discountRate)
+      },
+      projectName: '账号维护表',
+      groupRank: 0,
+      selectedRank: 1,
+      pending: toNumber(standard.metrics?.play),
+      discountText: '预设'
+    }))
+    .filter(item => {
+      if (!keyword && normalizePlatform(item.execution.platform) !== normalizePlatform(form.platform)) return false
+      if (!keyword) return true
+      return normalize(`${item.execution.accountName} ${platformLabel(item.execution.platform)}`).includes(keyword)
+    })
+  const seenStandards = new Set()
+  const rows = executionRows.concat(standardRows).filter(item => {
+    if (item.sourceType !== 'standard') return true
+    const key = `${normalizePlatform(item.execution.platform)}-${normalize(item.execution.accountName)}`
+    if (seenStandards.has(key)) return false
+    seenStandards.add(key)
+    return true
+  })
+    .sort((a, b) => {
+      if (form.applicationMode === 'daily' && a.sourceType !== b.sourceType) return a.sourceType === 'standard' ? -1 : 1
+      return a.selectedRank - b.selectedRank || a.groupRank - b.groupRank || b.pending - a.pending || normalize(a.execution.accountName).localeCompare(normalize(b.execution.accountName))
+    })
   return rows.slice(0, 12)
 })
 const activeSettingsTables = computed(() => settingsDraft.priceTables.filter(table => table.platform === settingsPlatform.value))
@@ -1476,6 +1743,9 @@ const orderTypeOptions = computed(() => ['xingtu', 'private'].map(value => ({
   value,
   label: orderTypeLabel(value, form.platform)
 })))
+const priceTierOptions = computed(() => normalizePlatform(form.platform) === 'bilibili'
+  ? [{ value: 'short', label: '植入视频' }, { value: 'long', label: '定制视频' }]
+  : [{ value: 'short', label: '20–60s' }, { value: 'long', label: '60s+' }])
 
 const crmLastResult = computed(() => crmStatus.value?.lastResult || null)
 const crmLastSuccessAt = computed(() => crmLastResult.value?.crmRefreshAt || crmLastResult.value?.at || '')
@@ -1518,8 +1788,12 @@ watch(() => [form.discountedPrice, form.targetCpm], () => {
 })
 
 onMounted(() => {
-  refresh()
+  refresh().then(() => resumeCreatorRefreshPolling())
   refreshCrmStatus()
+})
+
+onBeforeUnmount(() => {
+  stopCreatorRefreshPolling()
 })
 
 async function refresh() {
@@ -1527,8 +1801,10 @@ async function refresh() {
   try {
     const data = await fetchTrafficPlanV2(monitorViewMode.value === 'group' ? { groupName: currentGroup.value } : { allGroups: true })
     applyState(data)
+    return true
   } catch (error) {
     toast('error', '投流计划读取失败：' + (error.message || error))
+    return false
   } finally {
     loading.value = false
   }
@@ -1594,8 +1870,66 @@ function applyState(data) {
   state.presets = Array.isArray(data.presets) ? data.presets : []
   state.accountStandards = Array.isArray(data.accountStandards) ? data.accountStandards : []
   state.groups = Array.isArray(data.groups) ? data.groups : []
+  state.executions.forEach(execution => {
+    if (!executionLinkDirty[execution.executionId]) executionLinkDrafts[execution.executionId] = execution.videoTitle || ''
+  })
   resetSettingsEditor()
   if (!selectedProjectId.value && state.projects[0]) selectedProjectId.value = state.projects[0].projectId
+}
+
+function executionMaintenancePhases(execution) {
+  return Array.isArray(execution?.maintenancePhases) ? execution.maintenancePhases : []
+}
+
+function maintenancePhaseFor(execution, phaseName) {
+  return executionMaintenancePhases(execution).find(phase => normalize(phase.phaseName) === normalize(phaseName)) || null
+}
+
+function canEditExecutionLink(execution) {
+  const project = projectForExecution(execution)
+  return normalize(project?.dataSourceMode || execution?.dataSourceMode) === 'creator_dom'
+}
+
+function executionLinkValue(execution) {
+  const id = execution?.executionId || ''
+  return executionLinkDirty[id] ? executionLinkDrafts[id] : (executionLinkDrafts[id] ?? execution?.videoTitle ?? '')
+}
+
+function setExecutionLinkDraft(execution, value) {
+  const id = execution?.executionId || ''
+  if (!id) return
+  executionLinkDrafts[id] = value
+  executionLinkDirty[id] = true
+}
+
+async function saveExecutionLink(execution) {
+  const id = execution?.executionId || ''
+  if (!id || executionLinkSaving.value) return
+  const raw = String(executionLinkDrafts[id] ?? execution.videoTitle ?? '').trim()
+  const parsed = raw ? parseDouyinShareText(raw) : { url: '', title: '' }
+  const videoTitle = parsed.title || (/https?:\/\/|v\.douyin\.com\//i.test(raw) ? '' : raw)
+  if (raw && !videoTitle) {
+    toast('error', '没有识别到发布文案，请直接填写作品标题')
+    return
+  }
+  executionLinkSaving.value = id
+  try {
+    const data = await updateTrafficPlanV2Execution({
+      ...execution,
+      videoTitle,
+      dataSourceMode: 'creator_dom'
+    })
+    const saved = data.execution || { ...execution, videoTitle }
+    const index = state.executions.findIndex(item => item.executionId === id)
+    if (index >= 0) state.executions[index] = saved
+    executionLinkDrafts[id] = saved.videoTitle || videoTitle
+    executionLinkDirty[id] = false
+    toast('success', `${execution.accountName} 发布文案已保存`)
+  } catch (error) {
+    toast('error', '发布文案保存失败：' + (error.message || error))
+  } finally {
+    executionLinkSaving.value = ''
+  }
 }
 
 function selectProject(projectId) {
@@ -1682,15 +2016,12 @@ function parsedProjectTotalTargetPlay() {
   return (parsedProject.value.accounts || []).reduce((sum, account) => sum + toNumber(account.targetPlay), 0)
 }
 
-function accountStandardTargetPlay(account) {
-  const standard = findAccountStandard(account?.accountName || account?.name, account?.platform || parsedProject.value?.platform)
-  return Math.round(toNumber(standard?.metrics?.play))
-}
-
 function parsedAccountTargetPlay(account, targetCpm) {
-  return accountStandardTargetPlay(account)
-    || Math.round(toNumber(account?.targetPlay) || toNumber(account?.targetMetrics?.play))
-    || (account?.discountedPrice && targetCpm ? Math.round(toNumber(account.discountedPrice) / targetCpm * 1000) : 0)
+  const price = toNumber(account?.discountedPrice)
+  const cpm = toNumber(targetCpm)
+  return price && cpm
+    ? Math.round(price / cpm * 1000)
+    : Math.round(toNumber(account?.targetPlay) || toNumber(account?.targetMetrics?.play))
 }
 
 function hasValidParsedPrice(account) {
@@ -1730,7 +2061,7 @@ function syncParsedProjectPlay() {
 
 async function createProject() {
   try {
-    const payload = { ...projectWithCreateCpm(), groupName: currentGroup.value }
+    const payload = { ...projectWithCreateCpm(), groupName: currentGroup.value, dataSourceMode: createDataSourceMode.value }
     if (!payload.accounts?.length) {
       toast('error', '没有解析到有效价格，不能创建投流计划')
       return
@@ -1742,6 +2073,7 @@ async function createProject() {
     showCreate.value = false
     createText.value = ''
     createTargetPlayWan.value = ''
+    createDataSourceMode.value = 'crm'
     parsedProject.value = {}
     toast('success', '项目已创建')
   } catch (error) {
@@ -1823,7 +2155,8 @@ function openEditProject(project) {
     platform: normalizePlatform(project.platform),
     scheduleDate: project.scheduleDate || '',
     targetCpm: stripZeros(String(projectTargetCpm(project) || project.targetCpm || defaultTargetCpm(project.platform))),
-    targetPlayWan: targetPlay ? stripZeros((targetPlay / 10000).toFixed(2)) : ''
+    targetPlayWan: targetPlay ? stripZeros((targetPlay / 10000).toFixed(2)) : '',
+    dataSourceMode: project.dataSourceMode === 'creator_dom' ? 'creator_dom' : 'crm'
   })
   showEditProject.value = true
 }
@@ -1860,7 +2193,8 @@ async function saveProjectInfo() {
       platform: editProjectForm.platform,
       scheduleDate: editProjectForm.scheduleDate,
       targetCpm,
-      targetPlay
+      targetPlay,
+      dataSourceMode: editProjectForm.dataSourceMode
     })
     selectedProjectId.value = editProjectForm.projectId
     await refresh()
@@ -1869,6 +2203,118 @@ async function saveProjectInfo() {
     toast('success', '项目信息已更新')
   } catch (error) {
     toast('error', '项目更新失败：' + (error.message || error))
+  }
+}
+
+async function setProjectDataSourceMode(project, enabled) {
+  if (!project?.projectId || sourceModeUpdating.value) return
+  const nextMode = enabled ? 'creator_dom' : 'crm'
+  if ((project.dataSourceMode === 'creator_dom') === enabled) return
+  sourceModeUpdating.value = true
+  try {
+    await updateTrafficPlanV2Project({
+      projectId: project.projectId,
+      projectName: project.projectName,
+      platform: normalizePlatform(project.platform),
+      scheduleDate: project.scheduleDate || '',
+      targetCpm: projectTargetCpm(project),
+      targetPlay: toNumber(project.targetMetrics?.play),
+      dataSourceMode: nextMode
+    })
+    selectedProjectId.value = project.projectId
+    await refresh()
+    selectedProjectId.value = project.projectId
+    toast('success', nextMode === 'creator_dom' ? '已开启后台采集模式' : '已切回 CRM 同步模式')
+  } catch (error) {
+    toast('error', '模式切换失败：' + (error.message || error))
+  } finally {
+    sourceModeUpdating.value = false
+  }
+}
+
+function stopCreatorRefreshPolling() {
+  if (creatorRefreshPollTimer) {
+    window.clearInterval(creatorRefreshPollTimer)
+    creatorRefreshPollTimer = null
+  }
+  creatorRefreshPollInFlight = false
+  creatorRefreshPollFailures = 0
+}
+
+async function pollCreatorRefreshStatus(taskId, projectId) {
+  if (!taskId || creatorRefreshPollInFlight) return
+  creatorRefreshPollInFlight = true
+  try {
+    const data = await fetchTrafficPlanV2CreatorRefreshStatus({ taskId })
+    creatorRefreshPollFailures = 0
+    creatorRefreshTask.value = data
+    if (data.status === 'done' || data.status === 'failed') {
+      stopCreatorRefreshPolling()
+      const refreshed = await refresh()
+      selectedProjectId.value = projectId || selectedProjectId.value
+      creatorRefreshing.value = false
+      if (!refreshed) {
+        toast('warn', '后台采集已完成，但看板数据回读失败，请点击“刷新页面数据”重试')
+        return
+      }
+      if (data.status === 'done') {
+        const result = data.result || {}
+        const failures = result.failedAccounts?.length || data.failed || 0
+        const suffix = failures ? `，${failures} 个账号 Profile 未采集成功` : ''
+        toast(failures ? 'warn' : 'success', `创作者后台匹配 ${result.matched || data.matched || 0} 条，未匹配 ${result.unmatched || data.unmatched || 0} 条${suffix}`)
+      } else {
+        toast('error', '作品数据采集失败：' + (data.error || data.message || '未知错误'))
+      }
+    }
+  } catch (error) {
+    creatorRefreshPollFailures += 1
+    if (creatorRefreshPollFailures >= 5) {
+      stopCreatorRefreshPolling()
+      creatorRefreshing.value = false
+      toast('error', '采集进度连续读取失败：' + (error.message || error))
+    }
+  } finally {
+    creatorRefreshPollInFlight = false
+  }
+}
+
+async function resumeCreatorRefreshPolling() {
+  try {
+    const data = await fetchTrafficPlanV2CreatorRefreshStatus({})
+    if (!data?.taskId) return
+    creatorRefreshTask.value = data
+    if (data.status !== 'running') return
+    creatorRefreshing.value = true
+    startCreatorRefreshPolling(data.taskId, data.projectId)
+    await pollCreatorRefreshStatus(data.taskId, data.projectId)
+  } catch {
+    // No persisted creator task is a normal initial state.
+  }
+}
+
+function startCreatorRefreshPolling(taskId, projectId) {
+  stopCreatorRefreshPolling()
+  creatorRefreshPollTimer = window.setInterval(() => {
+    pollCreatorRefreshStatus(taskId, projectId)
+  }, 1000)
+}
+
+async function refreshCreatorData(project) {
+  if (!project?.projectId || creatorRefreshing.value) return
+  creatorRefreshing.value = true
+  try {
+    const data = await refreshTrafficPlanV2CreatorProject({
+      projectId: project.projectId,
+      groupName: currentGroup.value,
+      async: true
+    })
+    creatorRefreshTask.value = data
+    startCreatorRefreshPolling(data.taskId, project.projectId)
+    await pollCreatorRefreshStatus(data.taskId, project.projectId)
+  } catch (error) {
+    stopCreatorRefreshPolling()
+    creatorRefreshing.value = false
+    toast('error', '作品数据采集失败：' + (error.message || error))
   }
 }
 
@@ -1912,13 +2358,16 @@ function startUnlinkedApply() {
     accountName: '',
     accountGroup: currentGroup.value || '',
     platform,
+    priceTier: 'short',
     douyinId: '',
     accountId: '',
     cooperationCode: '',
+    applicationMode: 'phase',
     orderType: 'xingtu',
     phaseName: '一期',
     phaseRatio: '100',
     videoUrl: '',
+    videoTitle: '',
     useAccountStandard: false,
     targetPlayWan: '',
     targetCpm: String(defaultTargetCpm(platform)),
@@ -1928,6 +2377,57 @@ function startUnlinkedApply() {
     quantityInputs: emptyQuantities(),
     selectedOptions: defaultSelectedOptions(platform)
   })
+  reviewTouched.value = false
+  reviewText.value = generatedReview.value
+}
+
+function dailyMaintenancePhaseName() {
+  const now = new Date()
+  const date = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-')
+  return `日常维护 ${date}`
+}
+
+function toggleDailyMaintenanceMode(event) {
+  const enabled = Boolean(event?.target?.checked)
+  if (!enabled) {
+    form.applicationMode = 'phase'
+    form.projectId = 'unlinked-project'
+    form.projectName = '未关联项目'
+    form.phaseName = '一期'
+    form.targetCpm = String(defaultTargetCpm(form.platform))
+    reviewTouched.value = false
+    reviewText.value = generatedReview.value
+    return
+  }
+
+  selectedExecutionId.value = ''
+  form.id = ''
+  form.executionId = 'manual-' + Date.now().toString(36)
+  form.projectId = 'unlinked-project'
+  form.projectName = '日常维护'
+  form.applicationMode = 'daily'
+  form.phaseName = dailyMaintenancePhaseName()
+  form.phaseRatio = '100'
+  form.totalBudgetMode = false
+  form.targetCpm = ''
+  form.originalPrice = ''
+  form.discountRate = ''
+  form.discountedPrice = ''
+
+  const standard = findAccountStandard(form.accountName, form.platform)
+  if (standard) {
+    const play = Math.round(toNumber(standard.metrics?.play)) || Math.round(toNumber(form.targetPlayWan) * 10000) || 50000
+    form.useAccountStandard = true
+    const identity = resolveAccountIdentity(null)
+    form.douyinId = identity.douyinId
+    form.accountId = identity.accountId
+    form.cooperationCode = identity.cooperationCode
+    applyPlayAmount(play, { accountStandard: standard, keepExisting: false })
+  } else {
+    form.useAccountStandard = false
+    const play = Math.round(toNumber(form.targetPlayWan) * 10000)
+    if (play) applyPlayAmount(play, { keepExisting: false })
+  }
   reviewTouched.value = false
   reviewText.value = generatedReview.value
 }
@@ -1954,13 +2454,47 @@ function handleAccountInput() {
     form.executionId = 'manual-' + Date.now().toString(36)
     form.projectId = 'unlinked-project'
     form.projectName = '未关联项目'
+    form.applicationMode = 'phase'
     applyExactAccountStandardForManual()
   }
 }
 
-function selectAccountSuggestion(execution) {
-  if (!execution?.executionId) return
+function selectAccountSuggestion(item) {
+  const execution = item?.execution || item
+  if (!execution?.accountName) return
   accountPickerOpen.value = false
+  if (item?.sourceType === 'standard' || form.applicationMode === 'daily') {
+    const standard = item?.standard || findAccountStandard(execution.accountName, execution.platform)
+    const dailyMode = form.applicationMode === 'daily'
+    selectedExecutionId.value = ''
+    form.id = ''
+    form.executionId = 'manual-' + Date.now().toString(36)
+    form.projectId = 'unlinked-project'
+    form.projectName = dailyMode ? '日常维护' : '未关联项目'
+    form.accountName = execution.accountName
+    form.accountGroup = execution.accountGroup || standard?.accountGroup || standard?.groupName || ''
+    form.platform = normalizePlatform(execution.platform || standard?.platform || form.platform)
+    form.selectedOptions = defaultSelectedOptions(form.platform)
+    if (dailyMode) {
+      form.applicationMode = 'daily'
+      form.phaseName = dailyMaintenancePhaseName()
+      form.targetCpm = ''
+      form.originalPrice = ''
+      form.discountRate = ''
+      form.discountedPrice = ''
+    }
+    const identity = resolveAccountIdentity(null)
+    form.douyinId = identity.douyinId
+    form.accountId = identity.accountId
+    form.cooperationCode = identity.cooperationCode
+    const play = Math.round(toNumber(standard?.metrics?.play || execution.targetMetrics?.play)) || 50000
+    form.useAccountStandard = Boolean(standard)
+    applyPlayAmount(play, { accountStandard: standard, keepExisting: false })
+    reviewTouched.value = false
+    reviewText.value = generatedReview.value
+    return
+  }
+  if (!execution.executionId) return
   startApply(execution)
   syncDiscountPrice()
   syncTargetPlay()
@@ -1992,12 +2526,35 @@ function pendingPlayFor(execution) {
 }
 
 function defaultApplyPlayForPhase(execution, phaseName = '') {
+  const maintenancePhase = maintenancePhaseFor(execution, phaseName)
+  if (maintenancePhase) return Math.round(toNumber(maintenancePhase.play))
   const target = Math.round(toNumber(execution?.targetMetrics?.play))
   const pending = Math.round(pendingPlayFor(execution || {}))
   if (!target) return 0
   const existing = latestPhaseRecord(execution?.executionId, phaseName)
   if (existing) return Math.round(toNumber(existing.targetPlay || existing.targetMetrics?.play))
   return pending || (phaseNumber(phaseName) <= 1 ? target : 0)
+}
+
+function applyMaintenancePhaseToForm(execution, phaseName) {
+  const phase = maintenancePhaseFor(execution, phaseName)
+  if (!phase) return false
+  const selectedOptions = defaultSelectedOptions(execution?.platform || form.platform)
+  selectedOptions.play = /无视/.test(String(phase.method || '')) ? 'douyin-play-tech' : 'douyin-play-qianchuan-25'
+  Object.assign(form, {
+    targetPlayWan: stripZeros((toNumber(phase.play) / 10000).toFixed(2)),
+    targetCpm: String(execution?.targetCpm || 20),
+    selectedOptions,
+    quantityInputs: {
+      ...emptyQuantities(),
+      play: stripZeros((toNumber(phase.play) / 10000).toFixed(2)),
+      like: stripZeros((toNumber(phase.like) / 1000).toFixed(2)),
+      comment: String(toNumber(phase.comment) || ''),
+      favorite: String(toNumber(phase.favorite) || ''),
+      share: String(toNumber(phase.share) || '')
+    }
+  })
+  return true
 }
 
 function executionAppliedPlay(execution) {
@@ -2063,8 +2620,12 @@ function fillForm(execution, options = {}) {
   const phaseName = options.phaseName || latestSavedPhaseName(execution) || '一期'
   const identity = resolveAccountIdentity(execution, null, { includeForm: false })
   const play = defaultApplyPlayForPhase(execution, phaseName)
-  const standardOriginalPrice = accountPriceTableOriginal(execution.accountName, execution.platform)
-  const originalPrice = standardOriginalPrice || toNumber(execution.originalPrice || execution.discountedPrice)
+  const priceTier = inferAccountPriceTier(execution.accountName, execution.platform, execution.originalPrice, execution.priceTier)
+  const standardOriginalPrice = accountPriceTableOriginal(execution.accountName, execution.platform, priceTier)
+  const executionOriginalPrice = toNumber(execution.originalPrice || execution.discountedPrice)
+  const originalPrice = execution.originalPriceSource === 'parsed-project'
+    ? (executionOriginalPrice || standardOriginalPrice)
+    : (standardOriginalPrice || executionOriginalPrice)
   const discountedPrice = toNumber(execution.discountedPrice)
   withoutTargetPlayAutoSync(() => {
     Object.assign(form, {
@@ -2075,18 +2636,21 @@ function fillForm(execution, options = {}) {
       accountName: execution.accountName,
       accountGroup: execution.accountGroup,
       platform: normalizePlatform(execution.platform),
+      priceTier,
       douyinId: identity.douyinId,
       accountId: identity.accountId,
       cooperationCode: identity.cooperationCode,
+      applicationMode: 'phase',
       orderType: execution.orderType || execution.dealType || 'xingtu',
       phaseName,
       phaseRatio: '100',
       totalBudgetMode: false,
       phaseSplits: defaultPhaseSplits(),
       videoUrl: latestPhaseVideoUrl(execution.executionId) || execution.videoUrl || '',
+      videoTitle: execution.videoTitle || '',
       useAccountStandard: false,
       targetPlayWan: stripZeros((play / 10000).toFixed(2)),
-      targetCpm: String(defaultTargetCpm(execution.platform)),
+      targetCpm: String(toNumber(execution.targetCpm) || defaultTargetCpm(execution.platform)),
       originalPrice: String(originalPrice || ''),
       discountRate: String(originalPrice && discountedPrice ? stripZeros((discountedPrice / originalPrice * 100).toFixed(2)) : execution.discountRate || ''),
       discountedPrice: String(discountedPrice || ''),
@@ -2097,8 +2661,10 @@ function fillForm(execution, options = {}) {
     if (existing) {
       applyApplicationRecord(existing, execution)
     } else {
-      applyPlayAmount(play, { keepExisting: false, syncRatio: true })
-      if (form.useAccountStandard) applyAccountStandard(execution, { quiet: true })
+      if (!applyMaintenancePhaseToForm(execution, phaseName)) {
+        applyPlayAmount(play, { keepExisting: false, syncRatio: true })
+        if (form.useAccountStandard) applyAccountStandard(execution, { quiet: true })
+      }
       reviewTouched.value = false
       reviewText.value = generatedReview.value
     }
@@ -2110,8 +2676,14 @@ function applyApplicationRecord(record, execution = null) {
   const sourceExecution = execution || state.executions.find(item => item.executionId === record.executionId) || selectedExecution.value || {}
   const platform = normalizePlatform(record.platform || sourceExecution.platform || form.platform)
   const identity = resolveAccountIdentity(sourceExecution, record, { includeForm: false })
-  const standardOriginalPrice = accountPriceTableOriginal(record.accountName || sourceExecution.accountName, platform)
-  const originalPrice = standardOriginalPrice || toNumber(record.originalPrice || sourceExecution.originalPrice || form.originalPrice)
+  const priceTier = inferAccountPriceTier(
+    record.accountName || sourceExecution.accountName,
+    platform,
+    record.originalPrice || sourceExecution.originalPrice,
+    record.priceTier || sourceExecution.priceTier
+  )
+  const standardOriginalPrice = accountPriceTableOriginal(record.accountName || sourceExecution.accountName, platform, priceTier)
+  const originalPrice = toNumber(record.originalPrice) || standardOriginalPrice || toNumber(sourceExecution.originalPrice || form.originalPrice)
   const discountedPrice = toNumber(record.discountedPrice || sourceExecution.discountedPrice || form.discountedPrice)
   withoutTargetPlayAutoSync(() => {
     Object.assign(form, {
@@ -2122,14 +2694,17 @@ function applyApplicationRecord(record, execution = null) {
       accountName: record.accountName || sourceExecution.accountName || form.accountName,
       accountGroup: record.accountGroup || sourceExecution.accountGroup || form.accountGroup,
       platform,
+      priceTier,
       douyinId: identity.douyinId,
       accountId: identity.accountId,
       cooperationCode: identity.cooperationCode,
+      applicationMode: record.applicationMode || 'phase',
       orderType: record.orderType || sourceExecution.orderType || sourceExecution.dealType || form.orderType || 'xingtu',
       phaseName: record.phaseName || form.phaseName,
       totalBudgetMode: record.applicationMode === 'totalBudget',
       phaseSplits: Array.isArray(record.phaseSplits) && record.phaseSplits.length ? record.phaseSplits : defaultPhaseSplits(),
       videoUrl: record.videoUrl || latestPhaseVideoUrl(record.executionId || sourceExecution.executionId || form.executionId) || sourceExecution.videoUrl || form.videoUrl,
+      videoTitle: record.videoTitle || sourceExecution.videoTitle || form.videoTitle || '',
       useAccountStandard: false,
       phaseRatio: String(record.phaseRatio || '100'),
       targetPlayWan: stripZeros((toNumber(record.targetPlay || record.targetMetrics?.play) / 10000).toFixed(2)),
@@ -2174,8 +2749,10 @@ function handlePhaseChange() {
     selectedOptions: defaultSelectedOptions(form.platform)
   })
   const play = defaultApplyPlayForPhase(execution, form.phaseName)
-  applyPlayAmount(play, { keepExisting: false, syncRatio: true })
-  if (form.useAccountStandard) applyAccountStandard(execution, { quiet: true })
+  if (!applyMaintenancePhaseToForm(execution, form.phaseName)) {
+    applyPlayAmount(play, { keepExisting: false, syncRatio: true })
+    if (form.useAccountStandard) applyAccountStandard(execution, { quiet: true })
+  }
   reviewTouched.value = false
   reviewText.value = generatedReview.value
 }
@@ -2207,7 +2784,9 @@ function createNextPhase() {
     selectedOptions: defaultSelectedOptions(form.platform)
   })
   const play = defaultApplyPlayForPhase(execution, phaseName)
-  applyPlayAmount(play, { keepExisting: false, syncRatio: true })
+  if (!applyMaintenancePhaseToForm(execution, phaseName)) {
+    applyPlayAmount(play, { keepExisting: false, syncRatio: true })
+  }
   reviewTouched.value = false
   reviewText.value = generatedReview.value
   toast('success', `已切到${phaseName}，可以填写本期申请量`)
@@ -2237,7 +2816,6 @@ async function exportCurrentPhase() {
   }
   saving.value = true
   normalizeFormUrl()
-  normalizeAllQuantityInputs({ syncRatio: false })
   if (form.totalBudgetMode && Math.abs(phaseSplitTotal.value - 100) > 0.001) {
     saving.value = false
     toast('error', `执行比例合计为 ${formatNumber(phaseSplitTotal.value)}%，请调整到 100% 后导出`)
@@ -2247,8 +2825,9 @@ async function exportCurrentPhase() {
   const playOption = selectedOption('play')
   const requestedPlay = quantityInputToRaw(form.quantityInputs.play, selectedQuantityUnit('play', playOption), 'play')
     || Math.round(toNumber(form.targetPlayWan) * 10000)
-  const exportPhaseName = form.totalBudgetMode ? '总预算' : form.phaseName
+  const exportPhaseName = form.applicationMode === 'daily' ? form.phaseName : form.totalBudgetMode ? '总预算' : form.phaseName
   const isTotalBudgetExport = Boolean(form.totalBudgetMode)
+  const sourcePhaseName = form.phaseName
   const exportPhaseSplits = phaseSplitRows.value.map(split => ({ ...split }))
   let copied = false
   let copyError = null
@@ -2267,15 +2846,17 @@ async function exportCurrentPhase() {
       accountName: form.accountName,
       accountGroup: form.accountGroup,
       platform: form.platform,
+      priceTier: form.priceTier,
       douyinId: resolveDouyinIdForReview(),
       accountId: resolveAccountIdForReview(),
       cooperationCode: resolveCooperationCodeForReview(),
       orderType: form.orderType,
       phaseName: exportPhaseName,
       phaseRatio: form.phaseRatio,
-      applicationMode: isTotalBudgetExport ? 'totalBudget' : 'phase',
+      applicationMode: form.applicationMode === 'daily' ? 'daily' : isTotalBudgetExport ? 'totalBudget' : 'phase',
       phaseSplits: exportPhaseSplits,
       videoUrl: form.videoUrl,
+      videoTitle: form.videoTitle,
       targetPlay: requestedPlay,
       targetCpm: toNumber(form.targetCpm),
       originalPrice: toNumber(form.originalPrice),
@@ -2290,9 +2871,10 @@ async function exportCurrentPhase() {
     const exec = result.execution
     await refresh()
     selectedExecutionId.value = exec.executionId
-    fillForm(state.executions.find(item => item.executionId === exec.executionId) || exec, { phaseName: isTotalBudgetExport ? form.phaseName : payload.phaseName })
+    form.id = result.application?.id || result.application?.applicationId || form.id
     if (isTotalBudgetExport) {
       form.totalBudgetMode = true
+      form.phaseName = sourcePhaseName
       form.phaseSplits = exportPhaseSplits.map(split => ({ name: split.name, ratio: String(split.ratio) }))
       reviewTouched.value = false
       reviewText.value = generatedReview.value
@@ -2357,6 +2939,7 @@ function buildReviewText() {
     `链接：${extractUrl(form.videoUrl) || '待补'}`
   ]
 
+  if (form.applicationMode === 'daily') return buildDailyMaintenanceReviewText(platform, footer)
   if (form.totalBudgetMode) return buildTotalBudgetReviewText(platform, common, currentPlayLines, footer)
 
   if (platform === 'bilibili') {
@@ -2399,6 +2982,45 @@ function buildReviewText() {
     `累计维护成本：${formatReviewMoney(cumulativeCost.value)}元`,
     `维护后毛利率：${formatReviewPercent(grossMargin.value / 100)}`,
     `集团毛利：${formatReviewMoney(grossProfit.value)}元`,
+    footer
+  ].join('\n')
+}
+
+function buildDailyMaintenanceReviewText(platform, footer) {
+  const playOption = selectedOption('play')
+  const header = platform === 'bilibili' ? '【B站日常维护】' : '【抖音日常维护】'
+  const identityLines = platform === 'douyin'
+    ? [
+        `抖音ID：${resolveDouyinIdForReview() || '待补'}`,
+        `合作码：${resolveCooperationCodeForReview() || '待补'}`
+      ]
+    : []
+  const metricLines = platform === 'bilibili'
+    ? [
+        `播放量（${formatBilibiliPlayChannel(playOption)}）：${formatReviewMetricValue('play', playOption, form.quantityInputs.play, platform)}`,
+        `点赞：${formatReviewMetricValue('like', selectedOption('like'), form.quantityInputs.like, platform)}`,
+        `投币：${formatReviewMetricValue('coin', selectedOption('coin'), form.quantityInputs.coin, platform)}`,
+        `收藏：${formatReviewMetricValue('favorite', selectedOption('favorite'), form.quantityInputs.favorite, platform)}`,
+        `评论：${formatReviewMetricValue('comment', selectedOption('comment'), form.quantityInputs.comment, platform)}`,
+        `分享：${formatReviewMetricValue('share', selectedOption('share'), form.quantityInputs.share, platform)}`,
+        `弹幕：${formatReviewMetricValue('danmaku', selectedOption('danmaku'), form.quantityInputs.danmaku, platform)}`,
+        `蓝链点击：${formatReviewMetricValue('blueLink', selectedOption('blueLink'), form.quantityInputs.blueLink, platform)}`
+      ]
+    : [
+        `播放量${formatReviewLabelSuffix(playOption)}：${formatReviewMetricValue('play', playOption, form.quantityInputs.play, platform)}`,
+        `点赞${formatReviewLabelSuffix(selectedOption('like'))}：${formatReviewMetricValue('like', selectedOption('like'), form.quantityInputs.like, platform)}`,
+        `评论${formatReviewLabelSuffix(selectedOption('comment'))}：${formatReviewMetricValue('comment', selectedOption('comment'), form.quantityInputs.comment, platform)}`,
+        `收藏：${formatReviewMetricValue('favorite', selectedOption('favorite'), form.quantityInputs.favorite, platform)}`,
+        `转发：${formatReviewMetricValue('share', selectedOption('share'), form.quantityInputs.share, platform)}`,
+        `抖加：${formatReviewMetricValue('douPlus', selectedOption('douPlus'), form.quantityInputs.douPlus, platform)}`
+      ]
+  return [
+    header,
+    `账号：${form.accountName || '未填账号'}`,
+    ...identityLines,
+    `链接：${extractUrl(form.videoUrl) || '待补'}`,
+    ...metricLines,
+    `本次维护成本：${formatReviewMoney(currentCost.value)}元`,
     footer
   ].join('\n')
 }
@@ -2621,19 +3243,24 @@ function syncDiscountPrice() {
   if (original && rate) form.discountedPrice = stripZeros((original * rate / 100).toFixed(2))
 }
 
+function syncDiscountRateFromPrices() {
+  const original = toNumber(form.originalPrice)
+  const discounted = toNumber(form.discountedPrice)
+  if (original && discounted) {
+    form.discountRate = stripZeros((discounted / original * 100).toFixed(2))
+  }
+}
+
 function syncTargetPlay() {
   const price = toNumber(form.discountedPrice)
   const cpm = toNumber(form.targetCpm)
-  const original = toNumber(form.originalPrice)
-  if (price && original) form.discountRate = stripZeros((price / original * 100).toFixed(2))
-  if (form.useAccountStandard && currentAccountStandard.value) {
-    applyAccountStandard(null, { quiet: true, forcePrices: false, allowGeneric: false })
-    refreshReviewText()
-    return
-  }
+  syncDiscountRateFromPrices()
   if (price && cpm) {
     const rawPlay = Math.round(price / cpm * 1000)
-    applyPlayAmount(phaseAdjustedPlay(rawPlay), { keepExisting: false })
+    applyPlayAmount(phaseAdjustedPlay(rawPlay), {
+      keepExisting: false,
+      accountStandard: form.useAccountStandard ? currentAccountStandard.value : null
+    })
     refreshReviewText()
   }
 }
@@ -2648,39 +3275,51 @@ function isTargetCpmActive(value) {
 }
 
 function normalizeFormUrl() {
-  form.videoUrl = extractUrl(form.videoUrl)
+  const parsed = parseDouyinShareText(form.videoUrl)
+  form.videoUrl = parsed.url
+  if (parsed.title) form.videoTitle = parsed.title
 }
 
 function handleVideoUrlPaste() {
-  nextTick(normalizeFormUrl)
+  window.setTimeout(normalizeFormUrl, 0)
 }
 
 function switchApplyPlatform(platform) {
   const nextPlatform = normalizePlatform(platform)
   if (normalizePlatform(form.platform) === nextPlatform) return
-  accountStandardManuallyDisabled.value = false
-  selectedExecutionId.value = ''
-  const executionId = 'manual-' + Date.now().toString(36)
+  if (form.applicationMode === 'daily') {
+    form.platform = nextPlatform
+    form.selectedOptions = defaultSelectedOptions(nextPlatform)
+    form.douyinId = ''
+    form.accountId = ''
+    form.cooperationCode = ''
+    const standard = findAccountStandard(form.accountName, nextPlatform)
+    if (standard) {
+      const identity = resolveAccountIdentity(null)
+      form.douyinId = identity.douyinId
+      form.accountId = identity.accountId
+      form.cooperationCode = identity.cooperationCode
+    }
+    refreshReviewText()
+    return
+  }
+  const previousPlatform = normalizePlatform(form.platform)
+  const previousDefaultCpm = defaultTargetCpm(previousPlatform)
   form.platform = nextPlatform
-  form.orderType = 'xingtu'
-  form.id = ''
-  form.projectId = 'unlinked-project'
-  form.projectName = '未关联项目'
-  form.executionId = executionId
-  form.accountName = ''
-  form.videoUrl = ''
-  form.useAccountStandard = false
-  form.targetPlayWan = ''
-  form.originalPrice = ''
-  form.discountRate = ''
-  form.discountedPrice = ''
-  form.phaseName = '一期'
-  form.phaseRatio = '100'
-  form.totalBudgetMode = false
-  form.phaseSplits = defaultPhaseSplits()
-  form.quantityInputs = emptyQuantities()
+  if (!toNumber(form.targetCpm) || Math.abs(toNumber(form.targetCpm) - previousDefaultCpm) < 0.001) {
+    form.targetCpm = String(defaultTargetCpm(nextPlatform))
+  }
   form.selectedOptions = defaultSelectedOptions(nextPlatform)
-  form.targetCpm = String(defaultTargetCpm(nextPlatform))
+  const standard = findAccountStandard(form.accountName, nextPlatform)
+  form.douyinId = ''
+  form.accountId = ''
+  form.cooperationCode = ''
+  if (standard) {
+    const identity = resolveAccountIdentity(null)
+    form.douyinId = identity.douyinId
+    form.accountId = identity.accountId
+    form.cooperationCode = identity.cooperationCode
+  }
   reviewTouched.value = false
   reviewText.value = generatedReview.value
 }
@@ -2757,11 +3396,6 @@ function handleTargetPlayInput() {
 }
 
 function handleTargetCpmInput() {
-  const standard = currentAccountStandard.value
-  if (form.useAccountStandard && standard && Math.abs(toNumber(form.targetCpm) - toNumber(standard.targetCpm)) > 0.001) {
-    form.useAccountStandard = false
-    accountStandardManuallyDisabled.value = true
-  }
   syncTargetPlay()
 }
 
@@ -2782,6 +3416,7 @@ function selectedOption(service) {
 function defaultSelectedOptions(platform) {
   const table = state.priceTables.find(item => item.platform === normalizePlatform(platform)) || state.priceTables[0] || { items: [] }
   const items = withBuiltinPriceOptions(table.items || [], normalizePlatform(platform))
+    .filter(item => !RETIRED_TRAFFIC_OPTION_IDS.has(item.id))
   return Object.fromEntries(['play', 'like', 'comment', 'favorite', 'share', 'douPlus', 'danmaku', 'coin', 'blueLink'].map(key => {
     const option = items.find(item => item.service === key)
     return [key, option?.id || '']
@@ -2789,7 +3424,7 @@ function defaultSelectedOptions(platform) {
 }
 
 function withBuiltinPriceOptions(items, platform) {
-  const rows = Array.isArray(items) ? items.slice() : []
+  const rows = (Array.isArray(items) ? items : []).filter(item => item && !RETIRED_TRAFFIC_OPTION_IDS.has(item.id))
   ;(BUILTIN_PRICE_OPTIONS[normalizePlatform(platform)] || []).forEach(option => {
     const exists = rows.some(item => item.id === option.id || (item.service === option.service && normalize(item.name) === normalize(option.name)))
     if (!exists) rows.push(option)
@@ -2817,9 +3452,44 @@ function findExactAccountStandard(accountName, platform) {
   return rows.find(hasMaintenanceStandard) || rows[0] || null
 }
 
-function accountPriceTableOriginal(accountName, platform) {
+function accountPriceTableOriginal(accountName, platform, priceTier = form.priceTier) {
   const standard = findAccountStandard(accountName, platform)
-  return toNumber(standard?.originalPrice || standard?.quotePrice)
+  if (!standard) return 0
+  if (priceTier === 'long') {
+    return toNumber(
+      normalizePlatform(platform) === 'bilibili'
+        ? (standard.customOriginalPrice || standard.customQuotePrice || standard.longOriginalPrice || standard.longQuotePrice)
+        : (standard.longOriginalPrice || standard.longQuotePrice || standard.customOriginalPrice || standard.customQuotePrice)
+    )
+  }
+  return toNumber(standard.originalPrice || standard.quotePrice)
+}
+
+function inferAccountPriceTier(accountName, platform, originalPrice, fallback = 'short') {
+  if (fallback === 'long') return 'long'
+  const standard = findAccountStandard(accountName, platform)
+  const current = toNumber(originalPrice)
+  const longPrice = accountPriceTableOriginal(accountName, platform, 'long')
+  const shortPrice = accountPriceTableOriginal(accountName, platform, 'short')
+  if (current && longPrice && Math.abs(current - longPrice) < 0.01 && (!shortPrice || Math.abs(current - shortPrice) >= 0.01)) return 'long'
+  return 'short'
+}
+
+function setPriceTier(priceTier) {
+  form.priceTier = priceTier === 'long' ? 'long' : 'short'
+  const originalPrice = accountPriceTableOriginal(form.accountName, form.platform, form.priceTier)
+  if (originalPrice) {
+    form.originalPrice = String(originalPrice)
+    syncDiscountRateFromPrices()
+  }
+  reviewTouched.value = false
+  reviewText.value = generatedReview.value
+}
+
+function handleOriginalPriceInput() {
+  syncDiscountRateFromPrices()
+  reviewTouched.value = false
+  reviewText.value = generatedReview.value
 }
 
 function applyExactAccountStandardForManual() {
@@ -2830,11 +3500,22 @@ function applyExactAccountStandardForManual() {
   form.douyinId = identity.douyinId
   form.accountId = identity.accountId
   form.cooperationCode = identity.cooperationCode
+  if (form.applicationMode === 'daily') {
+    const play = Math.round(toNumber(standard.metrics?.play)) || 50000
+    form.useAccountStandard = true
+    form.originalPrice = ''
+    form.discountRate = ''
+    form.discountedPrice = ''
+    applyPlayAmount(play, { accountStandard: standard, keepExisting: false })
+    reviewTouched.value = false
+    reviewText.value = generatedReview.value
+    return
+  }
   if (!accountStandardManuallyDisabled.value) {
     form.useAccountStandard = true
     applyAccountStandard(null, { quiet: true, forcePrices: false, allowGeneric: false })
   } else {
-    const originalPrice = accountPriceTableOriginal(form.accountName, form.platform)
+    const originalPrice = accountPriceTableOriginal(form.accountName, form.platform, form.priceTier)
     if (originalPrice) {
       form.originalPrice = String(originalPrice)
     }
@@ -2902,16 +3583,15 @@ function applyAccountStandard(execution, options = {}) {
     return
   }
   const metrics = standard.metrics || {}
-  if (!toNumber(standard.targetCpm) || !toNumber(metrics.play)) {
-    if (!options.quiet) toast('error', `「${standard.accountName}」维护标准缺少 CPM 或播放量，请先检查维护标准表`)
+  if (!toNumber(metrics.play)) {
+    if (!options.quiet) toast('error', `「${standard.accountName}」维护标准缺少播放量基准，请先检查维护标准表`)
     return
   }
   const identity = resolveAccountIdentity(execution)
   form.douyinId = identity.douyinId
   form.accountId = identity.accountId
   form.cooperationCode = identity.cooperationCode
-  form.targetCpm = String(standard.targetCpm)
-  const originalPrice = accountPriceTableOriginal(standard.accountName, standard.platform)
+  const originalPrice = accountPriceTableOriginal(standard.accountName, standard.platform, form.priceTier)
   if (originalPrice) {
     form.originalPrice = String(originalPrice)
   }
@@ -2919,7 +3599,12 @@ function applyAccountStandard(execution, options = {}) {
   if (toNumber(form.originalPrice) && toNumber(form.discountedPrice)) {
     form.discountRate = stripZeros((toNumber(form.discountedPrice) / toNumber(form.originalPrice) * 100).toFixed(2))
   }
-  applyPlayAmount(phaseAdjustedPlay(toNumber(metrics.play)), { accountStandard: standard, keepExisting: false })
+  const play = normalizeMetricRaw('play', toNumber(metrics.play))
+  if (!play) {
+    if (!options.quiet) toast('error', `「${standard.accountName}」维护标准缺少播放量基准，请先检查维护标准表`)
+    return
+  }
+  applyPlayAmount(play, { accountStandard: standard, keepExisting: false, useTemplateMetrics: true })
   if (!options.quiet) toast('success', `已套用「${standard.accountName}」维护预设`)
 }
 
@@ -2932,7 +3617,9 @@ function fillAccountStandardByPlay(standard, rawPlay, options = {}) {
   Object.keys(metrics).forEach(key => {
     if (key === 'play') return
     if (options.keepExisting && toNumber(form.quantityInputs[key])) return
-    const rawValue = platform === 'douyin' && key === 'like'
+    const rawValue = options.useTemplateMetrics
+      ? toNumber(metrics[key])
+      : platform === 'douyin' && key === 'like'
       ? douyinAutoLike(play)
       : toNumber(metrics[key]) * ratio
     form.quantityInputs[key] = rawMetricToInput(key, rawValue)
@@ -3222,7 +3909,7 @@ function handleQuantityInput(service) {
 }
 
 function handleQuantityOptionChange(service) {
-  if (service === 'play') syncPlayFromQuantityInput({ normalize: true, syncDependents: true })
+  if (service === 'play') syncPlayFromQuantityInput({ normalize: false, syncDependents: false })
   refreshReviewText()
 }
 
@@ -3299,11 +3986,11 @@ function metricList(execution) {
     const actual = toNumber(execution.currentMetrics?.[key])
     const planned = toNumber(execution.appliedMetrics?.[key])
     const target = toNumber(execution.targetMetrics?.[key])
-    const base = planned || target || actual
+    const base = target || planned || actual
     const progressValue = base ? Math.max(0, Math.min(100, actual / base * 100)) : 0
     const plannedPct = base ? Math.max(0, Math.min(100, planned / base * 100)) : 0
     const actualPct = base ? Math.max(0, Math.min(100, actual / base * 100)) : 0
-    const natural = !planned && actual > 0
+    const natural = !target && !planned && actual > 0
     return {
       key,
       label,
@@ -3315,7 +4002,7 @@ function metricList(execution) {
       plannedPct: natural ? 0 : plannedPct,
       actualPct: natural ? 100 : actualPct,
       natural,
-      tone: planned ? (progressValue >= 100 ? 'done' : progressValue >= 45 ? 'running' : 'warn') : (natural ? 'done' : 'idle')
+      tone: base ? (progressValue >= 100 ? 'done' : progressValue >= 45 ? 'running' : 'warn') : 'idle'
     }
   })
 }
@@ -3664,14 +4351,34 @@ function emptyQuantities() {
 
 function extractUrl(value) {
   const raw = String(value || '').trim()
-  const start = raw.search(/https?:\/\//i)
-  if (start < 0) return raw.replace(/[，。；;、,.!?！？]+$/g, '')
-  let candidate = raw.slice(start)
+  const schemeless = raw.match(/(?:^|\s)(v\.douyin\.com\/[A-Za-z0-9_-]+\/?)/i)
+  const normalizedRaw = schemeless && !/https?:\/\//i.test(raw)
+    ? raw.replace(schemeless[1], `https://${schemeless[1]}`)
+    : raw
+  const start = normalizedRaw.search(/https?:\/\//i)
+  if (start < 0) return normalizedRaw.replace(/[，。；;、,.!?！？]+$/g, '')
+  let candidate = normalizedRaw.slice(start)
   const schemeEnd = candidate.indexOf('://') + 3
   const repeatedStart = candidate.slice(schemeEnd).search(/https?:\/\//i)
   if (repeatedStart >= 0) candidate = candidate.slice(0, schemeEnd + repeatedStart)
   const match = candidate.match(/^[^\s"'<>，。；;、]+/i)
   return (match?.[0] || candidate).replace(/[，。；;、,.!?！？]+$/g, '')
+}
+
+function parseDouyinShareText(value) {
+  const raw = String(value || '').trim()
+  const url = extractUrl(raw)
+  const marker = raw.match(/看看【[^】]+的作品】([\s\S]*)/)
+  if (!marker) return { url, title: '' }
+  let title = marker[1]
+  const linkAt = title.search(/(?:https?:\/\/)?v\.douyin\.com\//i)
+  if (linkAt >= 0) title = title.slice(0, linkAt)
+  title = title
+    .replace(/复制(?:此链接)?(?:打开)?抖音[\s\S]*$/i, '')
+    .replace(/[A-Za-z0-9]{1,4}\/\s*:[A-Za-z0-9]+[\s\S]*$/i, '')
+    .replace(/[，。；;、,.!?！？\s]+$/g, '')
+    .trim()
+  return { url, title }
 }
 
 function inferGroup(name) {
@@ -3786,6 +4493,24 @@ function formatCpm(value) {
 
 function formatPercent(value) {
   return `${toNumber(value).toFixed(1)}%`
+}
+
+function formatRefreshTime(value, timeOnly = false) {
+  const date = new Date(value || '')
+  if (Number.isNaN(date.getTime())) return ''
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    month: timeOnly ? undefined : '2-digit',
+    day: timeOnly ? undefined : '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false
+  }).formatToParts(date).reduce((out, part) => {
+    out[part.type] = part.value
+    return out
+  }, {})
+  const clock = `${parts.hour}:${parts.minute}:${parts.second}`
+  return timeOnly ? clock : `${parts.month}-${parts.day} ${clock}`
 }
 
 function formatCompact(value) {
@@ -4779,10 +5504,10 @@ function toast(tone, message) {
 .traffic-command-deck {
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(300px, 1fr) minmax(220px, auto);
-  gap: 10px;
+  grid-template-columns: minmax(360px, 1fr) minmax(420px, auto);
+  gap: 12px;
   align-items: center;
-  padding: 8px 10px;
+  padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
   border-radius: 10px;
   background: color-mix(in srgb, var(--panel-bg) 96%, var(--panel-bg-soft));
@@ -4796,61 +5521,82 @@ function toast(tone, message) {
 
 .traffic-command-scope {
   display: grid;
-  grid-template-columns: minmax(118px, auto) minmax(0, 1fr);
-  gap: 3px 10px;
-  align-items: center;
+  grid-template-columns: minmax(160px, auto) minmax(0, 1fr);
+  gap: 6px 14px;
+  align-items: end;
   padding: 2px 0;
 }
 
-.traffic-command-scope span {
-  grid-column: 1;
+.traffic-command-title {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.traffic-command-title span {
   color: var(--text-muted);
   font-size: 11px;
   font-weight: 800;
   line-height: 1;
 }
 
-.traffic-command-scope strong {
-  grid-column: 1;
+.traffic-command-title strong {
   overflow: hidden;
   color: var(--text);
-  font-size: 15px;
+  font-size: 17px;
   line-height: 1.1;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.traffic-command-scope em {
-  grid-column: 2;
-  grid-row: 1;
-  overflow: hidden;
+.traffic-command-summary {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.traffic-command-summary span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel-bg) 88%, var(--panel-bg-soft));
   color: var(--text-muted);
   font-size: 11px;
-  text-overflow: ellipsis;
+  font-weight: 800;
   white-space: nowrap;
 }
 
 .traffic-command-scope .traffic-heatline {
-  grid-column: 2;
+  grid-column: 1 / -1;
   grid-row: 2;
   max-width: none;
   align-items: center;
 }
 
 .traffic-command-stack {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  justify-self: end;
+  width: min(620px, 100%);
 }
 
 .traffic-command-button {
-  min-width: 0;
+  min-width: 92px;
   display: grid;
-  grid-template-columns: auto auto;
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
   align-items: center;
   align-content: center;
-  padding: 7px 9px;
+  min-height: 48px;
+  padding: 7px 10px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--panel-bg-soft);
@@ -4869,7 +5615,7 @@ function toast(tone, message) {
 
 .traffic-command-button strong {
   overflow: hidden;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4929,8 +5675,8 @@ function toast(tone, message) {
 }
 
 .traffic-project-strip {
-  grid-template-columns: minmax(150px, .34fr) minmax(176px, .42fr) minmax(0, 1fr) minmax(96px, auto);
-  grid-template-rows: auto minmax(82px, 1fr);
+  grid-template-columns: minmax(220px, .38fr) minmax(360px, .70fr) minmax(150px, .22fr) auto;
+  grid-template-rows: auto minmax(96px, 1fr);
   align-items: stretch;
 }
 
@@ -5135,6 +5881,7 @@ function toast(tone, message) {
   grid-row: 1;
   display: grid;
   gap: 5px;
+  align-content: center;
 }
 
 .traffic-strip-title span {
@@ -5165,30 +5912,33 @@ function toast(tone, message) {
   margin: 0;
   overflow: hidden;
   color: var(--text);
-  font-size: 17px;
-  line-height: 1.16;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  font-size: 18px;
+  line-height: 1.2;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .traffic-strip-facts {
   grid-column: 2;
   grid-row: 1;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: minmax(112px, auto) minmax(72px, auto) minmax(104px, auto) minmax(96px, auto);
+  gap: 8px;
   align-content: center;
+  align-self: stretch;
+  margin-top: 0;
 }
 
 .traffic-strip-facts b {
   min-width: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
+  gap: 6px;
+  padding: 6px 9px;
   border: 1px solid color-mix(in srgb, var(--project-accent, #3b82f6) 12%, var(--border));
-  border-radius: 999px;
+  border-radius: 10px;
   background: color-mix(in srgb, var(--panel-bg) 82%, var(--panel-bg-soft));
   color: var(--text);
   font-size: 11px;
@@ -5197,17 +5947,15 @@ function toast(tone, message) {
 }
 
 .traffic-strip-facts em {
-  overflow: hidden;
   color: var(--text-muted);
   font-size: 9px;
   font-weight: 700;
   line-height: 1;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .traffic-strip-play {
-  grid-column: 3 / 5;
+  grid-column: 2 / 5;
   grid-row: 2;
   display: grid;
   gap: 10px;
@@ -5261,11 +6009,11 @@ function toast(tone, message) {
 }
 
 .traffic-strip-rings {
-  grid-column: 1 / 3;
+  grid-column: 1;
   grid-row: 2;
   min-width: 0;
   display: grid;
-  grid-template-columns: repeat(3, minmax(88px, 1fr));
+  grid-template-columns: repeat(2, minmax(96px, 1fr));
   gap: 10px;
 }
 
@@ -5327,7 +6075,7 @@ function toast(tone, message) {
 }
 
 .traffic-strip-phase {
-  grid-column: 3;
+  grid-column: 3 / 5;
   grid-row: 1;
   --pct: 0%;
   min-width: 0;
@@ -5342,7 +6090,7 @@ function toast(tone, message) {
   justify-content: space-between;
   align-content: center;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 10px 12px;
   border: 1px dashed color-mix(in srgb, var(--project-accent, #3b82f6) 34%, var(--border));
   border-radius: 16px;
   background:
@@ -5404,20 +6152,242 @@ function toast(tone, message) {
 }
 
 .traffic-strip-edit {
-  grid-column: 4;
-  grid-row: 1;
+  grid-column: auto;
+  grid-row: auto;
   white-space: nowrap;
 }
 
 .traffic-strip-actions {
-  grid-column: 4;
-  grid-row: 1;
+  grid-column: auto;
+  grid-row: auto;
   justify-self: end;
+  align-self: start;
 }
 
 .traffic-strip-actions .traffic-strip-edit {
   grid-column: auto;
   grid-row: auto;
+}
+
+.traffic-creator-mode-card {
+  grid-column: 1 / 2;
+  grid-row: 3;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, #f59e0b 30%, var(--border));
+  border-radius: 12px;
+  background:
+    linear-gradient(90deg, rgba(245, 158, 11, .12), transparent 72%),
+    color-mix(in srgb, var(--panel-bg) 90%, var(--panel-bg-soft));
+}
+
+.traffic-creator-mode-card.active {
+  border-color: color-mix(in srgb, #10b981 38%, var(--border));
+  background:
+    linear-gradient(90deg, rgba(16, 185, 129, .13), transparent 72%),
+    color-mix(in srgb, var(--panel-bg) 90%, var(--panel-bg-soft));
+}
+
+.traffic-creator-mode-toggle {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  cursor: pointer;
+}
+
+.traffic-creator-compact {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 40px;
+  padding: 5px 6px 5px 10px;
+  border: 1px solid color-mix(in srgb, #f59e0b 24%, var(--border));
+  border-radius: 999px;
+  background:
+    linear-gradient(90deg, rgba(245, 158, 11, .10), transparent 78%),
+    color-mix(in srgb, var(--panel-bg) 88%, var(--panel-bg-soft));
+  box-shadow: 0 6px 16px rgba(15, 23, 42, .035);
+}
+
+.traffic-creator-compact.active {
+  border-color: color-mix(in srgb, #10b981 40%, var(--border));
+  background:
+    linear-gradient(90deg, rgba(16, 185, 129, .12), transparent 78%),
+    color-mix(in srgb, var(--panel-bg) 90%, var(--panel-bg-soft));
+}
+
+.traffic-creator-compact .btn {
+  min-height: 30px;
+  padding: 5px 10px;
+  white-space: nowrap;
+}
+
+.traffic-creator-refresh-action {
+  display: grid;
+  justify-items: end;
+  gap: 3px;
+}
+
+.traffic-creator-refresh-action small {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.traffic-creator-mode-toggle input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.traffic-creator-mode-toggle > span {
+  width: 34px;
+  height: 20px;
+  border: 1px solid color-mix(in srgb, #94a3b8 56%, var(--border));
+  border-radius: 999px;
+  background: rgba(148, 163, 184, .24);
+  box-shadow: inset 0 1px 3px rgba(15, 23, 42, .12);
+  transition: background .2s ease, border-color .2s ease;
+}
+
+.traffic-creator-mode-toggle > span::before {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: 1px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, .24);
+  transition: transform .2s ease;
+}
+
+.traffic-creator-mode-toggle input:checked + span {
+  border-color: color-mix(in srgb, #10b981 64%, var(--border));
+  background: linear-gradient(90deg, #10b981, #34d399);
+}
+
+.traffic-creator-mode-toggle input:checked + span::before {
+  transform: translateX(14px);
+}
+
+.traffic-creator-mode-toggle div {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.traffic-creator-mode-card span,
+.traffic-creator-mode-card small {
+  color: var(--text-muted);
+}
+
+.traffic-creator-mode-card span {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .02em;
+}
+
+.traffic-creator-mode-card strong {
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.1;
+}
+
+.traffic-creator-mode-card small {
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.traffic-creator-mode-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: max-content;
+}
+
+.traffic-creator-progress-card {
+  grid-column: 2 / 4;
+  grid-row: 3;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--project-accent, #3b82f6) 28%, var(--border));
+  border-radius: 12px;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--project-accent, #3b82f6) 11%, transparent), transparent 74%),
+    color-mix(in srgb, var(--panel-bg) 90%, var(--panel-bg-soft));
+}
+
+.traffic-creator-progress-head,
+.traffic-creator-progress-meta {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.traffic-creator-progress-head strong {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.traffic-creator-progress-head span,
+.traffic-creator-progress-current {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.traffic-creator-progress-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.traffic-creator-progress-track b {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--project-accent, #3b82f6), #10b981);
+  transition: width .28s ease;
+}
+
+.traffic-creator-progress-meta {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.traffic-creator-progress-meta span {
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .52);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 800;
 }
 
 .traffic-group-monitor-panel {
@@ -5874,6 +6844,9 @@ function toast(tone, message) {
 
 .traffic-execution-table {
   gap: 0;
+  overflow-x: auto;
+  overflow-y: visible;
+  scrollbar-gutter: stable;
 }
 
 .traffic-exec-header {
@@ -5881,8 +6854,9 @@ function toast(tone, message) {
   top: 0;
   z-index: 2;
   display: grid;
-  grid-template-columns: minmax(260px, .52fr) minmax(360px, .8fr) minmax(320px, .66fr) minmax(112px, .2fr);
-  gap: 14px;
+  grid-template-columns: minmax(260px, .5fr) minmax(330px, .75fr) minmax(280px, .62fr) minmax(126px, 146px);
+  gap: 12px;
+  min-width: 1040px;
   padding: 10px 15px;
   border-bottom: 1px solid var(--traffic-line);
   background: rgba(248, 250, 252, .96);
@@ -5892,10 +6866,10 @@ function toast(tone, message) {
 }
 
 .traffic-exec-row {
-  min-width: 0;
+  min-width: 1040px;
   display: grid;
-  grid-template-columns: minmax(260px, .52fr) minmax(360px, .8fr) minmax(320px, .66fr) minmax(112px, .2fr);
-  gap: 14px;
+  grid-template-columns: minmax(260px, .5fr) minmax(330px, .75fr) minmax(280px, .62fr) minmax(126px, 146px);
+  gap: 12px;
   align-items: center;
   padding: 16px 15px;
   border: 0;
@@ -5933,14 +6907,18 @@ function toast(tone, message) {
 
 .traffic-exec-side {
   justify-items: stretch;
-  gap: 6px;
+  gap: 7px;
+  align-self: stretch;
+  align-content: center;
 }
 
 .traffic-exec-side .btn {
   min-width: 0;
-  padding-inline: 6px;
-  min-height: 28px;
+  width: 100%;
+  padding-inline: 8px;
+  min-height: 30px;
   font-size: 11px;
+  white-space: nowrap;
 }
 
 .traffic-exec-account-block {
@@ -6344,7 +7322,7 @@ function toast(tone, message) {
   border-radius: 7px;
   background: transparent;
   color: var(--text);
-  text-align: left;
+  text-align: center;
 }
 
 .traffic-tree-account:hover {
@@ -6753,6 +7731,30 @@ function toast(tone, message) {
 
 .traffic-preset-box .traffic-settings-editor {
   gap: 8px;
+}
+
+.traffic-price-tier {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.traffic-price-tier button {
+  min-height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg-soft);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.traffic-price-tier button.active {
+  border-color: color-mix(in srgb, var(--primary) 48%, var(--border));
+  background: var(--active-bg);
+  color: var(--primary);
 }
 
 .traffic-preset-cpm-list {
@@ -7418,6 +8420,42 @@ function toast(tone, message) {
 
 .traffic-form-grid .span-2 {
   grid-column: span 2;
+}
+
+.traffic-form-grid .span-3 {
+  grid-column: 1 / -1;
+}
+
+.traffic-price-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--border) 88%, transparent);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--panel-bg-soft) 70%, transparent);
+}
+
+.traffic-price-row label > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.traffic-price-row label > span em {
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  color: var(--primary);
+  font-size: 9px;
+  font-style: normal;
+  line-height: 1.2;
+}
+
+.traffic-price-row .inp {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
 }
 
 .traffic-phase-strip {
@@ -8209,7 +9247,7 @@ function toast(tone, message) {
 }
 
 .traffic-exec-header {
-  grid-template-columns: minmax(106px, .24fr) minmax(220px, .74fr) minmax(210px, .60fr) minmax(74px, .16fr);
+  grid-template-columns: minmax(240px, .48fr) minmax(300px, .72fr) minmax(250px, .58fr) minmax(128px, 148px);
   gap: 8px;
   padding-inline: 12px;
   background:
@@ -8220,7 +9258,7 @@ function toast(tone, message) {
 
 .traffic-exec-row {
   position: relative;
-  grid-template-columns: minmax(106px, .24fr) minmax(220px, .74fr) minmax(210px, .60fr) minmax(74px, .16fr);
+  grid-template-columns: minmax(240px, .48fr) minmax(300px, .72fr) minmax(250px, .58fr) minmax(128px, 148px);
   gap: 8px;
   padding: 14px 12px;
   border-bottom-color: color-mix(in srgb, var(--traffic-soft-border) 74%, transparent);
@@ -8270,7 +9308,8 @@ function toast(tone, message) {
 .traffic-exec-side b {
   width: fit-content;
   max-width: 100%;
-  justify-self: end;
+  justify-self: stretch;
+  text-align: center;
   padding: 5px 8px;
   border-radius: 999px;
   background: rgba(255, 255, 255, .62);
@@ -8297,14 +9336,14 @@ function toast(tone, message) {
 }
 
 .traffic-exec-side {
-  gap: 5px;
+  gap: 7px;
   min-width: 0;
 }
 
 .traffic-exec-side .btn {
-  min-height: 27px;
-  padding-inline: 5px;
-  font-size: 10px;
+  min-height: 30px;
+  padding-inline: 8px;
+  font-size: 11px;
 }
 
 .traffic-exec-core-metrics {
@@ -8546,6 +9585,33 @@ function toast(tone, message) {
   line-height: 1.6;
 }
 
+.traffic-source-mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.traffic-source-mode > span {
+  flex-basis: 100%;
+  color: var(--traffic-muted);
+  font-size: 12px;
+}
+
+.traffic-source-mode label {
+  display: inline-flex;
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.traffic-video-title {
+  color: var(--traffic-accent);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .traffic-parse-preview {
   border-color: var(--traffic-soft-border);
   background: rgba(255, 255, 255, .50);
@@ -8733,6 +9799,10 @@ function toast(tone, message) {
 }
 
 @media (max-width: 760px) {
+  .traffic-price-row {
+    grid-template-columns: 1fr;
+  }
+
   .traffic-command-stack,
   .traffic-summary-facts,
   .traffic-interaction-stage,
@@ -9405,23 +10475,27 @@ function toast(tone, message) {
 }
 
 .traffic-plan-v2 .traffic-execution-panel {
-  overflow: visible !important;
+  overflow: hidden !important;
 }
 
 .traffic-plan-v2 .traffic-execution-table {
   max-height: none !important;
-  overflow: visible !important;
+  overflow-x: auto !important;
+  overflow-y: visible !important;
+  padding-bottom: 8px;
 }
 
 .traffic-plan-v2 .traffic-exec-header {
   position: sticky;
   top: 0;
   z-index: 4;
-  grid-template-columns: minmax(300px, .62fr) minmax(360px, .78fr) minmax(300px, .6fr) minmax(112px, .2fr);
+  grid-template-columns: minmax(280px, .58fr) minmax(340px, .76fr) minmax(280px, .58fr) minmax(136px, 150px);
+  min-width: 1080px;
 }
 
 .traffic-plan-v2 .traffic-exec-row {
-  grid-template-columns: minmax(300px, .62fr) minmax(360px, .78fr) minmax(300px, .6fr) minmax(112px, .2fr);
+  grid-template-columns: minmax(280px, .58fr) minmax(340px, .76fr) minmax(280px, .58fr) minmax(136px, 150px);
+  min-width: 1080px;
 }
 
 .traffic-plan-v2 .traffic-topbar {
@@ -9842,6 +10916,18 @@ function toast(tone, message) {
   background: var(--traffic-v2-actual) !important;
 }
 
+.traffic-plan-v2 .metric-bar.warn :deep(.metric-actual) {
+  background: linear-gradient(90deg, #facc15, #fb923c) !important;
+}
+
+.traffic-plan-v2 .metric-bar.running :deep(.metric-actual) {
+  background: linear-gradient(90deg, #38bdf8, #3b82f6) !important;
+}
+
+.traffic-plan-v2 .metric-bar.idle :deep(.metric-actual) {
+  background: #cbd5e1 !important;
+}
+
 .traffic-plan-v2 .traffic-apply-progress > .layered-progress :deep(.layered-track) {
   height: 18px !important;
   border-radius: 10px !important;
@@ -10042,6 +11128,25 @@ function toast(tone, message) {
     grid-template-columns: 1fr !important;
   }
 
+  .traffic-plan-v2 .traffic-project-strip {
+    grid-template-rows: none !important;
+  }
+
+  .traffic-plan-v2 .traffic-strip-title,
+  .traffic-plan-v2 .traffic-strip-facts,
+  .traffic-plan-v2 .traffic-strip-phase,
+  .traffic-plan-v2 .traffic-strip-rings,
+  .traffic-plan-v2 .traffic-strip-play,
+  .traffic-plan-v2 .traffic-creator-mode-card,
+  .traffic-plan-v2 .traffic-creator-progress-card {
+    grid-column: 1 / -1 !important;
+    grid-row: auto !important;
+  }
+
+  .traffic-plan-v2 .traffic-creator-mode-card {
+    grid-template-columns: 1fr;
+  }
+
   .traffic-plan-v2 .traffic-form-grid,
   .traffic-plan-v2 .traffic-form-panel .traffic-form-grid,
   .traffic-plan-v2 .traffic-create-grid,
@@ -10212,6 +11317,1267 @@ function toast(tone, message) {
 @media (max-width: 1180px) {
   .traffic-plan-v2 .traffic-apply-progress-meta {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Final override: keep the traffic project header from being reshuffled by theme rules. */
+.traffic-plan-v2 .traffic-project-strip {
+  grid-template-columns: minmax(180px, .28fr) minmax(460px, .88fr) minmax(132px, .18fr) !important;
+  grid-template-rows: auto minmax(112px, auto) !important;
+  align-items: stretch;
+}
+
+.traffic-plan-v2 .traffic-strip-title {
+  grid-column: 1 !important;
+  grid-row: 1 !important;
+}
+
+.traffic-plan-v2 .traffic-strip-facts {
+  grid-column: 2 / 4 !important;
+  grid-row: 1 !important;
+  grid-template-columns: repeat(4, minmax(0, auto)) auto !important;
+  justify-content: end;
+  align-items: center;
+}
+
+.traffic-plan-v2 .traffic-strip-rings {
+  grid-column: 1 !important;
+  grid-row: 2 !important;
+  grid-template-columns: repeat(2, minmax(82px, 1fr)) !important;
+}
+
+.traffic-plan-v2 .traffic-strip-play {
+  grid-column: 2 / 3 !important;
+  grid-row: 2 !important;
+}
+
+.traffic-plan-v2 .traffic-strip-phase {
+  grid-column: 3 !important;
+  grid-row: 2 !important;
+  min-width: 120px;
+}
+
+.traffic-plan-v2 .traffic-strip-phase span {
+  height: 100%;
+}
+
+.traffic-plan-v2 .traffic-strip-ring {
+  border-color: color-mix(in srgb, var(--ring-accent, var(--project-accent, #3b82f6)) 18%, rgba(255, 255, 255, .78));
+  background:
+    radial-gradient(circle at 50% 45%, rgba(255, 255, 255, .94) 0 36%, transparent 37%),
+    conic-gradient(var(--ring-accent, var(--project-accent, #3b82f6)) var(--pct), color-mix(in srgb, var(--ring-soft, #f8fafc) 78%, #ffffff) 0);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .86);
+}
+
+.traffic-plan-v2 .traffic-strip-ring.play {
+  --ring-accent: #ff8a65;
+  --ring-soft: #fff1e8;
+}
+
+.traffic-plan-v2 .traffic-strip-ring.cpm {
+  --ring-accent: #5bbcff;
+  --ring-soft: #e9f6ff;
+}
+
+.traffic-plan-v2 .traffic-strip-ring.margin {
+  --ring-accent: #63d7a4;
+  --ring-soft: #ecfff5;
+  background:
+    radial-gradient(circle at 50% 45%, color-mix(in srgb, #ffffff 90%, var(--ring-soft)) 0 36%, transparent 37%),
+    conic-gradient(var(--ring-accent) var(--pct), color-mix(in srgb, var(--ring-soft) 72%, #ffffff) 0);
+}
+
+.traffic-plan-v2 .traffic-strip-ring strong {
+  color: color-mix(in srgb, var(--ring-accent, var(--project-accent, #3b82f6)) 42%, var(--text));
+}
+
+.traffic-plan-v2 .traffic-strip-ring::after {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .88), rgba(255, 255, 255, .68)),
+    color-mix(in srgb, var(--ring-soft, var(--panel-bg)) 36%, var(--panel-bg));
+}
+
+.traffic-plan-v2 .traffic-strip-phase em {
+  font-size: 9px;
+}
+
+.traffic-plan-v2 .traffic-creator-progress-card {
+  grid-column: 1 / -1 !important;
+  grid-row: 3 !important;
+}
+
+.traffic-plan-v2 .traffic-monitor-layout {
+  overflow: hidden !important;
+  align-items: stretch;
+  min-height: 0 !important;
+}
+
+.traffic-plan-v2 .traffic-monitor-main {
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  max-height: 100% !important;
+}
+
+.traffic-plan-v2 .traffic-execution-panel {
+  overflow: visible !important;
+}
+
+.traffic-plan-v2 .traffic-execution-table {
+  overflow-x: auto !important;
+  overflow-y: visible !important;
+}
+
+.traffic-plan-v2 {
+  height: 100% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+.traffic-plan-v2 .traffic-project-rail {
+  min-height: 0 !important;
+  max-height: 100% !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+
+.traffic-plan-v2 .traffic-project-list {
+  flex: 1 1 0 !important;
+  min-height: 160px !important;
+  max-height: none !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+
+.traffic-plan-v2 .traffic-exec-link-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.traffic-plan-v2 .traffic-exec-link-editor .inp {
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 5px 8px;
+  font-size: 11px;
+}
+
+.traffic-plan-v2 .traffic-exec-link-editor .btn {
+  min-height: 30px;
+  padding-inline: 9px;
+}
+
+.traffic-plan-v2 .traffic-exec-phase-plan {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.traffic-plan-v2 .traffic-exec-phase-plan span {
+  min-height: 20px;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 7px;
+  border: 1px solid color-mix(in srgb, var(--project-accent, var(--primary)) 24%, var(--traffic-line));
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--project-accent, var(--primary)) 8%, var(--panel-bg));
+  color: color-mix(in srgb, var(--project-accent, var(--primary)) 70%, var(--text));
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* Final hierarchy pass: one clear primary action and stronger content grouping. */
+.traffic-plan-v2 .traffic-tabs {
+  position: relative;
+  min-height: 54px;
+  padding: 7px 9px !important;
+  border-color: color-mix(in srgb, var(--primary) 12%, var(--border)) !important;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--panel-bg) 98%, #fff), color-mix(in srgb, var(--panel-bg-soft) 86%, var(--panel-bg))) !important;
+  box-shadow: 0 8px 26px rgba(15, 23, 42, .07) !important;
+}
+
+.traffic-plan-v2 .traffic-tabs > button:not(.active) {
+  color: var(--text-muted);
+}
+
+.traffic-plan-v2 .traffic-tabs > button.active {
+  color: color-mix(in srgb, var(--primary) 82%, var(--text)) !important;
+  background: color-mix(in srgb, var(--primary) 10%, var(--panel-bg)) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+
+.traffic-plan-v2 .traffic-current-group {
+  background: var(--panel-bg-soft);
+  color: var(--text-dim);
+}
+
+.traffic-plan-v2 .traffic-secondary-action {
+  min-height: 32px;
+  padding-inline: 10px;
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--text-dim);
+}
+
+.traffic-plan-v2 .traffic-secondary-action:hover:not(:disabled) {
+  border-color: var(--border) !important;
+  background: var(--panel-bg-soft) !important;
+  color: var(--text);
+}
+
+.traffic-plan-v2 .traffic-create-project {
+  min-width: 132px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-left: 8px;
+  padding: 0 18px !important;
+  border: 1px solid color-mix(in srgb, var(--primary) 76%, #fff) !important;
+  border-radius: 11px !important;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 90%, #fff), var(--primary)) !important;
+  color: #fff !important;
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--primary) 28%, transparent), inset 0 1px rgba(255,255,255,.24) !important;
+}
+
+.traffic-plan-v2 .traffic-create-project > span {
+  width: 21px;
+  height: 21px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, .18);
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.traffic-plan-v2 .traffic-create-project > strong {
+  color: inherit;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.traffic-plan-v2 .traffic-create-project:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: saturate(1.08);
+  box-shadow: 0 14px 30px color-mix(in srgb, var(--primary) 34%, transparent), inset 0 1px rgba(255,255,255,.28) !important;
+}
+
+.traffic-plan-v2 .traffic-monitor-layout {
+  gap: 14px !important;
+}
+
+.traffic-plan-v2 .traffic-project-rail {
+  border-color: color-mix(in srgb, var(--primary) 12%, var(--border)) !important;
+  background: color-mix(in srgb, var(--panel-bg-soft) 54%, var(--panel-bg)) !important;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, .07) !important;
+}
+
+.traffic-plan-v2 .traffic-rail-head {
+  padding-bottom: 9px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+}
+
+.traffic-plan-v2 .traffic-rail-head > strong {
+  font-size: 15px;
+  color: var(--text);
+}
+
+.traffic-plan-v2 .traffic-project-item {
+  margin-bottom: 5px;
+  border-color: color-mix(in srgb, var(--border) 74%, transparent) !important;
+  background: color-mix(in srgb, var(--panel-bg) 92%, var(--panel-bg-soft)) !important;
+  box-shadow: none !important;
+}
+
+.traffic-plan-v2 .traffic-project-item:hover {
+  border-color: color-mix(in srgb, var(--project-accent, var(--primary)) 34%, var(--border)) !important;
+  background: var(--panel-bg) !important;
+  box-shadow: 0 8px 18px rgba(15, 23, 42, .07) !important;
+}
+
+.traffic-plan-v2 .traffic-project-item.active {
+  border-color: color-mix(in srgb, var(--project-accent, var(--primary)) 48%, var(--border)) !important;
+  background:
+    linear-gradient(100deg, color-mix(in srgb, var(--project-accent, var(--primary)) 12%, var(--panel-bg)), var(--panel-bg) 72%) !important;
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--project-accent, var(--primary)) 12%, transparent) !important;
+  transform: translateX(2px);
+}
+
+.traffic-plan-v2 .traffic-project-item.active strong {
+  color: var(--text);
+  font-weight: 900;
+}
+
+.traffic-plan-v2 .traffic-command-deck {
+  border: 1px solid color-mix(in srgb, var(--primary) 15%, var(--border)) !important;
+  background:
+    radial-gradient(circle at 100% 0, color-mix(in srgb, var(--primary) 8%, transparent), transparent 34%),
+    linear-gradient(135deg, color-mix(in srgb, var(--panel-bg-soft) 68%, var(--panel-bg)), var(--panel-bg)) !important;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, .065) !important;
+}
+
+.traffic-plan-v2 .traffic-command-title > strong {
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: -.02em;
+}
+
+.traffic-plan-v2 .traffic-project-strip {
+  position: relative;
+  overflow: hidden;
+  border-color: color-mix(in srgb, var(--project-accent, var(--primary)) 26%, var(--border)) !important;
+  border-left: 4px solid var(--project-accent, var(--primary)) !important;
+  background:
+    linear-gradient(105deg, color-mix(in srgb, var(--project-accent, var(--primary)) 8%, var(--panel-bg)), var(--panel-bg) 52%) !important;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, .075) !important;
+}
+
+.traffic-plan-v2 .traffic-strip-title h3 {
+  font-size: 19px;
+  font-weight: 900;
+  letter-spacing: -.02em;
+}
+
+.traffic-plan-v2 .traffic-strip-facts > b {
+  background: color-mix(in srgb, var(--panel-bg-soft) 62%, transparent);
+}
+
+.traffic-plan-v2 .traffic-strip-edit {
+  font-weight: 800;
+  border-color: color-mix(in srgb, var(--project-accent, var(--primary)) 26%, var(--border)) !important;
+  color: color-mix(in srgb, var(--project-accent, var(--primary)) 68%, var(--text)) !important;
+}
+
+.traffic-plan-v2 .traffic-execution-panel {
+  border-color: color-mix(in srgb, var(--primary) 12%, var(--border)) !important;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, .075) !important;
+}
+
+.traffic-plan-v2 .traffic-section-head {
+  min-height: 56px;
+  padding: 11px 14px !important;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel-bg-soft) 62%, var(--panel-bg));
+}
+
+.traffic-plan-v2 .traffic-section-head strong {
+  font-size: 16px;
+  font-weight: 900;
+}
+
+.traffic-plan-v2 .traffic-exec-header {
+  background: color-mix(in srgb, var(--panel-bg-soft) 76%, var(--panel-bg)) !important;
+  color: var(--text-dim);
+  font-weight: 800;
+}
+
+.traffic-plan-v2 .traffic-exec-row {
+  border-left-width: 4px !important;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent) !important;
+  background: var(--panel-bg) !important;
+}
+
+.traffic-plan-v2 .traffic-exec-row:nth-of-type(even) {
+  background: color-mix(in srgb, var(--panel-bg-soft) 34%, var(--panel-bg)) !important;
+}
+
+.traffic-plan-v2 .traffic-exec-row:hover {
+  position: relative;
+  z-index: 1;
+  background: color-mix(in srgb, var(--primary) 3%, var(--panel-bg)) !important;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, .08) !important;
+}
+
+.traffic-plan-v2 .traffic-exec-account-name {
+  font-size: 14px;
+  font-weight: 900;
+}
+
+.traffic-plan-v2 .traffic-gap-action {
+  border-color: color-mix(in srgb, #f59e0b 38%, var(--border)) !important;
+  background: color-mix(in srgb, #f59e0b 8%, var(--panel-bg)) !important;
+  color: color-mix(in srgb, #b45309 80%, var(--text)) !important;
+  font-weight: 800;
+}
+
+.traffic-plan-v2 .traffic-apply-action {
+  font-weight: 900;
+  box-shadow: 0 6px 14px color-mix(in srgb, var(--primary) 18%, transparent) !important;
+}
+
+@media (max-width: 1050px) {
+  .traffic-plan-v2 .traffic-create-project {
+    min-width: 116px;
+    margin-left: 0;
+    padding-inline: 13px !important;
+  }
+}
+
+/* Typography and tone balance: quieter chrome, clearer reading hierarchy. */
+.traffic-plan-v2 {
+  font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.48;
+  letter-spacing: -.006em;
+}
+
+.traffic-plan-v2 :where(button, input, select, textarea) {
+  font-family: inherit;
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+.traffic-plan-v2 :where(h2, h3, strong, b) {
+  letter-spacing: -.015em;
+}
+
+.traffic-plan-v2 :where(p, span, em, small, label) {
+  line-height: 1.45;
+}
+
+.traffic-plan-v2 .traffic-tabs > button {
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.traffic-plan-v2 .traffic-tab-actions {
+  gap: 5px;
+}
+
+.traffic-plan-v2 .traffic-current-group,
+.traffic-plan-v2 .traffic-secondary-action {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.traffic-plan-v2 .traffic-create-project {
+  min-width: 124px;
+  min-height: 38px;
+  gap: 7px;
+  margin-left: 6px;
+  padding-inline: 15px !important;
+  border-color: color-mix(in srgb, var(--primary) 34%, var(--border)) !important;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--primary) 16%, var(--panel-bg)), color-mix(in srgb, var(--primary) 10%, var(--panel-bg-soft))) !important;
+  color: color-mix(in srgb, var(--primary) 82%, var(--text)) !important;
+  box-shadow: 0 7px 16px color-mix(in srgb, var(--primary) 12%, transparent), inset 0 1px rgba(255, 255, 255, .64) !important;
+}
+
+.traffic-plan-v2 .traffic-create-project > span {
+  width: 19px;
+  height: 19px;
+  border-radius: 6px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 15px;
+}
+
+.traffic-plan-v2 .traffic-create-project > strong {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0;
+}
+
+.traffic-plan-v2 .traffic-create-project:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--primary) 48%, var(--border)) !important;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--primary) 20%, var(--panel-bg)), color-mix(in srgb, var(--primary) 13%, var(--panel-bg-soft))) !important;
+  box-shadow: 0 9px 20px color-mix(in srgb, var(--primary) 16%, transparent), inset 0 1px rgba(255, 255, 255, .72) !important;
+}
+
+.traffic-plan-v2 .traffic-rail-head strong,
+.traffic-plan-v2 .traffic-panel-title strong,
+.traffic-plan-v2 .traffic-maintenance-head strong,
+.traffic-plan-v2 .traffic-review-head strong,
+.traffic-plan-v2 .traffic-comment-toggle strong {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.traffic-plan-v2 .traffic-rail-head span,
+.traffic-plan-v2 .traffic-panel-title span,
+.traffic-plan-v2 .traffic-maintenance-head span,
+.traffic-plan-v2 .traffic-review-head span,
+.traffic-plan-v2 .traffic-apply-head span,
+.traffic-plan-v2 .traffic-apply-progress-empty span {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.traffic-plan-v2 .traffic-apply-rail {
+  background: color-mix(in srgb, var(--panel-bg-soft) 48%, var(--panel-bg)) !important;
+}
+
+.traffic-plan-v2 .traffic-unlinked-create {
+  padding: 11px 12px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--primary) 4%, var(--panel-bg)) !important;
+}
+
+.traffic-plan-v2 .traffic-unlinked-create strong,
+.traffic-plan-v2 .traffic-tree-project-head strong,
+.traffic-plan-v2 .traffic-tree-account strong {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.traffic-plan-v2 .traffic-unlinked-create span,
+.traffic-plan-v2 .traffic-tree-project-head em,
+.traffic-plan-v2 .traffic-tree-account em {
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.traffic-plan-v2 .traffic-apply-head {
+  min-height: 52px;
+  padding: 10px 13px !important;
+  background: color-mix(in srgb, var(--panel-bg-soft) 54%, var(--panel-bg)) !important;
+}
+
+.traffic-plan-v2 .traffic-apply-head strong {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.traffic-plan-v2 .traffic-apply-progress-empty strong,
+.traffic-plan-v2 .traffic-apply-progress-title strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.traffic-plan-v2 .traffic-form-panel,
+.traffic-plan-v2 .traffic-maintenance-wrap,
+.traffic-plan-v2 .traffic-result-card,
+.traffic-plan-v2 .traffic-comment-entry {
+  border-color: color-mix(in srgb, var(--border) 82%, transparent) !important;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, .035) !important;
+}
+
+.traffic-plan-v2 .traffic-panel-title,
+.traffic-plan-v2 .traffic-maintenance-head {
+  min-height: 48px;
+  padding: 11px 13px !important;
+  background: color-mix(in srgb, var(--panel-bg-soft) 48%, var(--panel-bg));
+}
+
+.traffic-plan-v2 .traffic-form-grid {
+  gap: 11px 10px;
+  padding: 12px !important;
+}
+
+.traffic-plan-v2 .traffic-form-grid label > span,
+.traffic-plan-v2 .traffic-form-field > span,
+.traffic-plan-v2 .traffic-create-actions label span {
+  margin-bottom: 5px;
+  color: color-mix(in srgb, var(--text-dim) 82%, var(--text-muted)) !important;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.traffic-plan-v2 .inp,
+.traffic-plan-v2 input.inp,
+.traffic-plan-v2 select.inp,
+.traffic-plan-v2 textarea.inp {
+  min-height: 36px;
+  padding: 8px 11px;
+  border-color: color-mix(in srgb, var(--primary) 20%, var(--border)) !important;
+  border-radius: 9px !important;
+  background: color-mix(in srgb, var(--panel-bg) 96%, var(--panel-bg-soft)) !important;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.traffic-plan-v2 .inp::placeholder {
+  color: color-mix(in srgb, var(--text-muted) 72%, transparent);
+  font-weight: 450;
+}
+
+.traffic-plan-v2 .inp:focus {
+  border-color: color-mix(in srgb, var(--primary) 56%, var(--border)) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 9%, transparent) !important;
+}
+
+.traffic-plan-v2 .traffic-platform-mode button,
+.traffic-plan-v2 .traffic-phase-control button,
+.traffic-plan-v2 .traffic-phase-history button {
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.traffic-plan-v2 .traffic-standard-card strong {
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.traffic-plan-v2 .traffic-standard-card span,
+.traffic-plan-v2 .traffic-standard-toggle span {
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.traffic-plan-v2 .traffic-maintenance-table th {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: .015em;
+}
+
+.traffic-plan-v2 .traffic-maintenance-table td {
+  color: var(--text-dim);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.traffic-plan-v2 .traffic-maintenance-table td strong,
+.traffic-plan-v2 .traffic-maintenance-table td b {
+  color: var(--text);
+  font-weight: 800;
+}
+
+.traffic-plan-v2 .traffic-result-card > span,
+.traffic-plan-v2 .traffic-result-card > small {
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.traffic-plan-v2 .traffic-result-card strong {
+  font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  font-size: 24px;
+  font-weight: 720;
+  letter-spacing: -.035em;
+}
+
+.traffic-plan-v2 .traffic-review {
+  font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.65;
+}
+
+.traffic-plan-v2 .traffic-comment-toggle {
+  padding: 11px 12px;
+}
+
+.traffic-plan-v2 .traffic-matrix-toolbar {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  background: color-mix(in srgb, var(--panel-bg-soft) 34%, var(--panel-bg));
+}
+
+.traffic-plan-v2 .traffic-matrix-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  border-radius: 9px;
+  background: var(--panel-bg);
+}
+
+.traffic-plan-v2 .traffic-matrix-view-switch > span,
+.traffic-plan-v2 .traffic-matrix-sort > span {
+  padding: 0 6px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.traffic-plan-v2 .traffic-matrix-view-switch button {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.traffic-plan-v2 .traffic-matrix-view-switch button.active {
+  background: color-mix(in srgb, var(--primary) 10%, var(--panel-bg));
+  color: color-mix(in srgb, var(--primary) 78%, var(--text));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+
+.traffic-plan-v2 .traffic-matrix-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.traffic-plan-v2 .traffic-matrix-sort select {
+  min-height: 34px;
+  padding: 0 28px 0 10px;
+  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.traffic-plan-v2 .traffic-matrix-count {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.traffic-plan-v2 .traffic-matrix-count b {
+  color: var(--text);
+  font-size: 12px;
+}
+
+.traffic-plan-v2 .traffic-matrix-count em {
+  margin-left: 7px;
+  color: color-mix(in srgb, var(--primary) 70%, var(--text-muted));
+  font-size: 10.5px;
+}
+
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-header,
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-row {
+  grid-template-columns: minmax(250px, .72fr) minmax(390px, 1.45fr) minmax(132px, 150px) !important;
+  min-width: 820px !important;
+}
+
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-row {
+  min-height: 76px;
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-gap-ring {
+  width: 48px;
+  height: 48px;
+}
+
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-gap-ring::after {
+  inset: 5px;
+}
+
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-main {
+  grid-template-columns: 54px minmax(0, 1fr);
+  column-gap: 9px;
+}
+
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-account-meta,
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-account-status,
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-link-editor,
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-phase-plan,
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-like-metric,
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-metrics,
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-side > button:last-child {
+  display: none !important;
+}
+
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-account-block {
+  gap: 2px;
+}
+
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-account-name {
+  font-size: 14px;
+}
+
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-core-metrics {
+  gap: 2px;
+}
+
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-play-head strong {
+  font-size: 12px;
+}
+
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-side {
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  align-self: center;
+}
+
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-side > b {
+  grid-column: 1 / -1;
+}
+
+.traffic-plan-v2 .traffic-execution-table.gap-view .traffic-exec-side .btn {
+  min-height: 27px;
+  padding-inline: 5px;
+  font-size: 10.5px;
+}
+
+/* The cockpit uses three semantic surfaces so light and dark themes keep the
+   same hierarchy without relying on hard-coded white/grey panels. */
+.traffic-plan-v2 {
+  --traffic-shell-final: var(--page-bg);
+  --traffic-section-final: var(--panel-bg);
+  --traffic-card-final: var(--card-bg);
+  --traffic-subtle-final: var(--panel-bg-soft);
+  --traffic-line-final: var(--border);
+  --traffic-line-strong-final: var(--border-strong, var(--border));
+  --traffic-text-final: var(--text);
+  --traffic-dim-final: var(--text-muted);
+  --traffic-shadow-final: var(--shadow);
+  --traffic-shadow-soft-final: 0 6px 20px rgba(15, 23, 42, .06);
+}
+
+:global(html[data-ui-style="apple"]) .traffic-plan-v2 {
+  --traffic-shell-final: #edf1f6;
+  --traffic-section-final: rgba(255, 255, 255, .96);
+  --traffic-card-final: #fff;
+  --traffic-subtle-final: #f7f9fc;
+  --traffic-line-final: rgba(49, 61, 78, .12);
+  --traffic-line-strong-final: rgba(49, 61, 78, .20);
+  --traffic-text-final: #20242b;
+  --traffic-dim-final: #727b89;
+  --traffic-shadow-final: 0 10px 28px rgba(35, 45, 65, .075);
+  --traffic-shadow-soft-final: 0 5px 16px rgba(35, 45, 65, .055);
+}
+
+:global(html[data-ui-style="violet"]) .traffic-plan-v2 {
+  --traffic-shell-final: #0b0918;
+  --traffic-section-final: rgba(22, 22, 49, .96);
+  --traffic-card-final: rgba(31, 32, 68, .97);
+  --traffic-subtle-final: rgba(39, 40, 78, .78);
+  --traffic-line-final: rgba(129, 140, 248, .25);
+  --traffic-line-strong-final: rgba(139, 92, 246, .43);
+  --traffic-text-final: #f2f0ff;
+  --traffic-dim-final: #a8a4c5;
+  --traffic-shadow-final: 0 14px 32px rgba(0, 0, 0, .32);
+  --traffic-shadow-soft-final: 0 8px 22px rgba(0, 0, 0, .24);
+}
+
+:global(html[data-ui-style="usagi"]) .traffic-plan-v2 {
+  --traffic-shell-final: #f4efe7;
+  --traffic-section-final: rgba(255, 252, 246, .96);
+  --traffic-card-final: #fffdf9;
+  --traffic-subtle-final: #f8f3eb;
+  --traffic-line-final: rgba(109, 75, 50, .14);
+  --traffic-line-strong-final: rgba(109, 75, 50, .24);
+  --traffic-text-final: var(--text);
+  --traffic-dim-final: var(--text-muted);
+  --traffic-shadow-final: 0 10px 28px rgba(94, 66, 44, .09);
+  --traffic-shadow-soft-final: 0 5px 16px rgba(94, 66, 44, .065);
+}
+
+/* Gap view is a dense card board; details appear on hover/focus. */
+.traffic-plan-v2 .traffic-execution-table.gap-view {
+  overflow: visible !important;
+  padding: 10px !important;
+  background: var(--traffic-subtle-final) !important;
+}
+
+.traffic-plan-v2 .traffic-gap-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+
+.traffic-plan-v2 .traffic-gap-card {
+  position: relative;
+  min-width: 0;
+  min-height: 138px;
+  display: grid;
+  grid-template-rows: auto auto auto auto auto;
+  gap: 6px;
+  padding: 11px 12px 10px;
+  overflow: hidden;
+  border: 1px solid var(--traffic-line-final);
+  border-top: 3px solid var(--project-accent, var(--primary));
+  border-radius: 11px;
+  background: var(--traffic-card-final);
+  box-shadow: var(--traffic-shadow-soft-final);
+  outline: none;
+  transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+
+.traffic-plan-v2 .traffic-gap-card:hover,
+.traffic-plan-v2 .traffic-gap-card:focus {
+  border-color: color-mix(in srgb, var(--project-accent, var(--primary)) 42%, var(--traffic-line-final));
+  box-shadow: var(--traffic-shadow-final);
+  transform: translateY(-2px);
+}
+
+.traffic-plan-v2 .traffic-gap-card > header,
+.traffic-plan-v2 .traffic-gap-card > header > span,
+.traffic-plan-v2 .traffic-gap-card-value,
+.traffic-plan-v2 .traffic-gap-card > footer {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.traffic-plan-v2 .traffic-gap-card > header {
+  justify-content: space-between;
+  gap: 7px;
+}
+
+.traffic-plan-v2 .traffic-gap-card > header > span {
+  gap: 7px;
+}
+
+.traffic-plan-v2 .traffic-gap-card > header i {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: var(--project-accent, var(--primary));
+}
+
+.traffic-plan-v2 .traffic-gap-card > header strong {
+  overflow: hidden;
+  color: var(--traffic-text-final);
+  font-size: 13.5px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.traffic-plan-v2 .traffic-gap-card > header > b {
+  flex: 0 0 auto;
+  padding: 3px 6px;
+  border-radius: 999px;
+  background: var(--traffic-subtle-final);
+  color: var(--traffic-dim-final);
+  font-size: 9.5px;
+  font-weight: 750;
+}
+
+.traffic-plan-v2 .traffic-gap-card > header > b.warn {
+  background: color-mix(in srgb, #f59e0b 17%, var(--traffic-card-final));
+  color: color-mix(in srgb, #f59e0b 80%, var(--traffic-text-final));
+}
+
+.traffic-plan-v2 .traffic-gap-card > header > b.danger {
+  background: color-mix(in srgb, #ef4444 15%, var(--traffic-card-final));
+  color: color-mix(in srgb, #ef4444 78%, var(--traffic-text-final));
+}
+
+.traffic-plan-v2 .traffic-gap-card > p {
+  margin: 0;
+  overflow: hidden;
+  color: var(--traffic-dim-final);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.traffic-plan-v2 .traffic-gap-card-value {
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.traffic-plan-v2 .traffic-gap-card-value > span {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.traffic-plan-v2 .traffic-gap-card-value em {
+  color: var(--traffic-dim-final);
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.traffic-plan-v2 .traffic-gap-card-value strong {
+  color: var(--traffic-text-final);
+  font-size: 19px;
+  font-weight: 760;
+  letter-spacing: -.035em;
+}
+
+.traffic-plan-v2 .traffic-gap-card-value > b {
+  color: color-mix(in srgb, var(--project-accent, var(--primary)) 72%, var(--traffic-text-final));
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.traffic-plan-v2 .traffic-gap-card-track {
+  position: relative;
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--traffic-dim-final) 18%, transparent);
+}
+
+.traffic-plan-v2 .traffic-gap-card-track i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+}
+
+.traffic-plan-v2 .traffic-gap-card-track .planned {
+  background: color-mix(in srgb, var(--project-accent, var(--primary)) 18%, transparent);
+}
+
+.traffic-plan-v2 .traffic-gap-card-track .actual {
+  top: 2px;
+  bottom: 2px;
+  background: var(--project-accent, var(--primary));
+}
+
+.traffic-plan-v2 .traffic-gap-card > footer {
+  gap: 5px;
+}
+
+.traffic-plan-v2 .traffic-gap-card > footer > span {
+  min-width: 0;
+  margin-right: auto;
+  color: var(--traffic-dim-final);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+.traffic-plan-v2 .traffic-gap-card > footer button {
+  min-height: 25px;
+  padding: 0 8px;
+  border: 1px solid var(--traffic-line-final);
+  border-radius: 7px;
+  background: var(--traffic-card-final);
+  color: var(--traffic-text-final);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.traffic-plan-v2 .traffic-gap-card > footer button.primary {
+  border-color: color-mix(in srgb, var(--primary) 32%, var(--traffic-line-final));
+  background: color-mix(in srgb, var(--primary) 10%, var(--traffic-card-final));
+  color: color-mix(in srgb, var(--primary) 72%, var(--traffic-text-final));
+}
+
+.traffic-plan-v2 .traffic-gap-card-detail {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 11px 12px;
+  opacity: 0;
+  visibility: hidden;
+  border-top: 3px solid var(--project-accent, var(--primary));
+  background: var(--traffic-card-final);
+  transform: translateY(7px);
+  transition: opacity .16s ease, visibility .16s ease, transform .16s ease;
+  pointer-events: none;
+}
+
+.traffic-plan-v2 .traffic-gap-card:hover .traffic-gap-card-detail,
+.traffic-plan-v2 .traffic-gap-card:focus .traffic-gap-card-detail {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+.traffic-plan-v2 .traffic-gap-card-detail > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.traffic-plan-v2 .traffic-gap-card-detail > div strong {
+  color: var(--traffic-text-final);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.traffic-plan-v2 .traffic-gap-card-detail > div span {
+  color: var(--traffic-dim-final);
+  font-size: 9.5px;
+}
+
+.traffic-plan-v2 .traffic-gap-card-detail dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+
+.traffic-plan-v2 .traffic-gap-card-detail dl > div {
+  min-width: 0;
+  padding: 6px 7px;
+  border: 1px solid var(--traffic-line-final);
+  border-radius: 7px;
+  background: var(--traffic-subtle-final);
+}
+
+.traffic-plan-v2 .traffic-gap-card-detail dt,
+.traffic-plan-v2 .traffic-gap-card-detail dd,
+.traffic-plan-v2 .traffic-gap-card-detail small {
+  margin: 0;
+}
+
+.traffic-plan-v2 .traffic-gap-card-detail dt {
+  color: var(--traffic-dim-final);
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.traffic-plan-v2 .traffic-gap-card-detail dd {
+  margin-top: 1px;
+  color: var(--traffic-text-final);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.traffic-plan-v2 .traffic-gap-card-detail small {
+  display: block;
+  overflow: hidden;
+  color: var(--traffic-dim-final);
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Distinct section blocks: the page canvas is only visible in the gutters. */
+.traffic-plan-v2 .traffic-cockpit-main {
+  gap: 14px !important;
+  padding: 0 7px 10px !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.traffic-plan-v2 .traffic-command-deck {
+  padding: 8px 12px !important;
+  border-color: var(--traffic-line-final) !important;
+  background: var(--traffic-section-final) !important;
+  box-shadow: var(--traffic-shadow-soft-final) !important;
+}
+
+.traffic-plan-v2 .traffic-command-summary span {
+  border-color: var(--traffic-line-final);
+  background: var(--traffic-subtle-final);
+}
+
+.traffic-plan-v2 .traffic-project-strip {
+  grid-template-rows: auto minmax(96px, auto) !important;
+  border-color: var(--traffic-line-strong-final) !important;
+  border-left-color: var(--project-accent, var(--primary)) !important;
+  border-radius: 14px !important;
+  background: var(--traffic-section-final) !important;
+  box-shadow: var(--traffic-shadow-final) !important;
+}
+
+.traffic-plan-v2 .traffic-strip-facts > b,
+.traffic-plan-v2 .traffic-strip-play,
+.traffic-plan-v2 .traffic-strip-phase span {
+  border-color: var(--traffic-line-final) !important;
+  background: var(--traffic-subtle-final) !important;
+  color: var(--traffic-text-final) !important;
+}
+
+.traffic-plan-v2 .traffic-execution-panel {
+  border: 1px solid var(--traffic-line-strong-final) !important;
+  border-radius: 14px !important;
+  background: var(--traffic-section-final) !important;
+  box-shadow: var(--traffic-shadow-final) !important;
+}
+
+.traffic-plan-v2 .traffic-section-head {
+  border-bottom-color: var(--traffic-line-final) !important;
+  background: var(--traffic-section-final) !important;
+  color: var(--traffic-text-final) !important;
+}
+
+.traffic-plan-v2 .traffic-matrix-toolbar,
+.traffic-plan-v2 .traffic-exec-header {
+  border-bottom-color: var(--traffic-line-final) !important;
+  background: var(--traffic-subtle-final) !important;
+  color: var(--traffic-text-final) !important;
+}
+
+.traffic-plan-v2 .traffic-project-rail {
+  border-color: var(--traffic-line-strong-final) !important;
+  background: var(--traffic-section-final) !important;
+  box-shadow: var(--traffic-shadow-final) !important;
+}
+
+.traffic-plan-v2 .traffic-project-item {
+  border-color: var(--traffic-line-final) !important;
+  background: var(--traffic-card-final) !important;
+  color: var(--traffic-text-final) !important;
+}
+
+.traffic-plan-v2 .traffic-project-item.active {
+  border-color: color-mix(in srgb, var(--project-accent, var(--primary)) 44%, var(--traffic-line-final)) !important;
+  background: color-mix(in srgb, var(--project-accent, var(--primary)) 10%, var(--traffic-card-final)) !important;
+  box-shadow: 0 7px 18px color-mix(in srgb, var(--project-accent, var(--primary)) 13%, transparent) !important;
+}
+
+@media (max-width: 760px) {
+  .traffic-plan-v2 .traffic-matrix-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .traffic-plan-v2 .traffic-matrix-view-switch,
+  .traffic-plan-v2 .traffic-matrix-sort {
+    width: 100%;
+  }
+
+  .traffic-plan-v2 .traffic-matrix-view-switch button,
+  .traffic-plan-v2 .traffic-matrix-sort select {
+    flex: 1;
+  }
+
+  .traffic-plan-v2 .traffic-matrix-count {
+    margin-left: 0;
+  }
+
+  .traffic-plan-v2 .traffic-gap-card-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1180px) {
+  .traffic-plan-v2 .traffic-gap-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1180px) {
+  .traffic-plan-v2 .traffic-project-strip,
+  .traffic-plan-v2 .traffic-strip-title,
+  .traffic-plan-v2 .traffic-strip-facts,
+  .traffic-plan-v2 .traffic-strip-rings,
+  .traffic-plan-v2 .traffic-strip-play,
+  .traffic-plan-v2 .traffic-strip-phase,
+  .traffic-plan-v2 .traffic-creator-progress-card {
+    grid-column: 1 / -1 !important;
+    grid-row: auto !important;
+  }
+
+  .traffic-plan-v2 .traffic-project-strip {
+    grid-template-columns: 1fr !important;
+    grid-template-rows: none !important;
   }
 }
 </style>

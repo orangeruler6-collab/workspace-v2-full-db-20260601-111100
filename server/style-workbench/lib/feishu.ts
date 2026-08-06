@@ -1,7 +1,9 @@
 import { execFile, spawn } from "child_process";
+import { existsSync } from "fs";
+import path from "path";
 import { promisify } from "util";
 import { extractLinksFromInput } from "./platform-links";
-import { resolveOpenCliCommand } from "./opencli";
+import { buildRuntimeProxyEnv } from "./runtime-network";
 import { clampText } from "./utils";
 
 const execFileAsync = promisify(execFile);
@@ -9,7 +11,8 @@ const HIDDEN_CHILD_PROCESS_OPTIONS = { windowsHide: true };
 
 type FeishuConfig = {
   folderToken: string;
-  opencliBin: string;
+  command: string;
+  argsPrefix: string[];
   identity: string;
 };
 
@@ -21,11 +24,31 @@ export type FeishuFetchedDocument = {
 };
 
 function feishuConfig(): FeishuConfig {
-  const runtime = resolveOpenCliCommand();
+  const runtime = resolveLarkCliCommand();
   return {
     folderToken: process.env.FEISHU_FOLDER_TOKEN || "",
-    opencliBin: runtime.command,
+    command: runtime.command,
+    argsPrefix: runtime.argsPrefix,
     identity: process.env.FEISHU_OPENCLI_AS || "user"
+  };
+}
+
+function resolveLarkCliCommand() {
+  const configuredScript = process.env.LARK_CLI_SCRIPT?.trim() || "";
+  const npmRoot = process.env.APPDATA ? path.join(process.env.APPDATA, "npm") : "";
+  const installedScript = npmRoot
+    ? path.join(npmRoot, "node_modules", "@larksuite", "cli", "scripts", "run.js")
+    : "";
+  const script = configuredScript || (installedScript && existsSync(installedScript) ? installedScript : "");
+  if (script) {
+    return {
+      command: process.env.LARK_CLI_NODE_BIN?.trim() || process.execPath,
+      argsPrefix: [script]
+    };
+  }
+  return {
+    command: process.env.LARK_CLI_BIN?.trim() || "lark-cli",
+    argsPrefix: []
   };
 }
 
@@ -34,7 +57,7 @@ export function getFeishuRuntimeConfig() {
   return {
     configured: true,
     mode: "lark-cli" as const,
-    opencliBin: config.opencliBin,
+    opencliBin: config.command,
     identity: config.identity,
     folderConfigured: Boolean(config.folderToken)
   };
@@ -44,19 +67,27 @@ export async function checkFeishuRuntime() {
   const config = feishuConfig();
   const runtimeConfig = getFeishuRuntimeConfig();
   try {
-    const runtime = resolveOpenCliCommand();
-    const { stdout, stderr } = await execFileAsync(config.opencliBin, [...runtime.argsPrefix, "lark-cli", "doctor", "--offline"], {
+    const { stdout, stderr } = await execFileAsync(config.command, [...config.argsPrefix, "doctor", "--offline"], {
       ...HIDDEN_CHILD_PROCESS_OPTIONS,
       maxBuffer: 1024 * 1024,
-      timeout: 10000
+      timeout: 10000,
+      env: buildRuntimeProxyEnv()
     });
+    const payload = parseJsonish(stdout.trim());
+    const root = payload && typeof payload === "object" && !Array.isArray(payload) ? payload as Record<string, unknown> : {};
+    const checks = Array.isArray(root.checks) ? root.checks : [];
+    const check = (name: string) => checks.find((item) => item && typeof item === "object" && (item as Record<string, unknown>).name === name) as Record<string, unknown> | undefined;
     return {
       ...runtimeConfig,
       configured: true,
       available: true,
       doctor: {
         ok: true,
-        message: (stdout || stderr).trim()
+        message: "lark-cli 运行正常",
+        version: String(check("cli_version")?.message || ""),
+        userAuthorized: check("user_identity")?.status === "pass",
+        botAvailable: check("bot_identity")?.status === "pass",
+        detail: stderr.trim() || undefined
       }
     };
   } catch (error) {
@@ -96,7 +127,6 @@ export function hasFeishuDocLink(input?: string) {
 
 async function publishWithOpenCli(config: FeishuConfig, input: { title: string; content: string }) {
   const args = [
-    "lark-cli",
     "docs",
     "+create",
     "--title",
@@ -107,9 +137,7 @@ async function publishWithOpenCli(config: FeishuConfig, input: { title: string; 
     config.identity
   ];
   if (config.folderToken) args.push("--folder-token", config.folderToken);
-  const runtime = resolveOpenCliCommand();
-
-  const { stdout, stderr } = await spawnWithInput(config.opencliBin, [...runtime.argsPrefix, ...args], input.content, {
+  const { stdout, stderr } = await spawnWithInput(config.command, [...config.argsPrefix, ...args], input.content, {
     maxBuffer: 1024 * 1024 * 20,
     timeout: 120000
   });
@@ -137,7 +165,6 @@ async function fetchFeishuDocument(
   options: { signal?: AbortSignal } = {}
 ): Promise<FeishuFetchedDocument> {
   const args = [
-    "lark-cli",
     "docs",
     "+fetch",
     "--api-version",
@@ -153,16 +180,9 @@ async function fetchFeishuDocument(
     "--as",
     config.identity
   ];
-  const runtime = resolveOpenCliCommand();
-
   try {
     throwIfAborted(options.signal);
-    const { stdout, stderr } = await execFileAsync(config.opencliBin, [...runtime.argsPrefix, ...args], {
-      ...HIDDEN_CHILD_PROCESS_OPTIONS,
-      maxBuffer: 1024 * 1024 * 20,
-      timeout: 60000,
-      signal: options.signal
-    });
+    const { stdout, stderr } = await fetchWithIdentityFallback(config, args, options);
     const payload = parseJsonish(stdout.trim());
     const document = extractFetchedDocument(payload);
     if (!document.content.trim()) {
@@ -186,6 +206,57 @@ async function fetchFeishuDocument(
   }
 }
 
+async function fetchWithIdentityFallback(
+  config: FeishuConfig,
+  args: string[],
+  options: { signal?: AbortSignal }
+) {
+  const identities = config.identity === "bot" ? ["bot"] : [config.identity, "bot"];
+  let lastError: unknown;
+  for (const identity of [...new Set(identities)]) {
+    const identityArgs = replaceIdentity(args, identity);
+    try {
+      return await execFileAsync(config.command, [...config.argsPrefix, ...identityArgs], {
+        ...HIDDEN_CHILD_PROCESS_OPTIONS,
+        maxBuffer: 1024 * 1024 * 20,
+        timeout: 60000,
+        signal: options.signal,
+        env: buildRuntimeProxyEnv()
+      });
+    } catch (error) {
+      lastError = error;
+      if (identity === "bot" || !isMissingUserAuthorization(error)) throw withCliOutput(error);
+    }
+  }
+  throw withCliOutput(lastError);
+}
+
+function replaceIdentity(args: string[], identity: string) {
+  const next = [...args];
+  const index = next.indexOf("--as");
+  if (index >= 0) next[index + 1] = identity;
+  else next.push("--as", identity);
+  return next;
+}
+
+function cliErrorOutput(error: unknown) {
+  const object = error && typeof error === "object" ? error as Record<string, unknown> : {};
+  return [object.stdout, object.stderr, error instanceof Error ? error.message : error]
+    .map((value) => String(value || "").trim())
+    .filter(Boolean)
+    .join("\n");
+}
+
+function isMissingUserAuthorization(error: unknown) {
+  return /need_user_authorization|user identity.*missing|no token in keychain|requires scope/i.test(cliErrorOutput(error));
+}
+
+function withCliOutput(error: unknown) {
+  const wrapped = new Error(cliErrorOutput(error) || "lark-cli 读取失败");
+  if (error && typeof error === "object" && "name" in error) wrapped.name = String((error as { name?: unknown }).name || wrapped.name);
+  return wrapped;
+}
+
 function throwIfAborted(signal?: AbortSignal) {
   if (!signal?.aborted) return;
   const error = new Error("任务已停止");
@@ -200,7 +271,11 @@ function isAbortError(error: unknown, signal?: AbortSignal) {
 
 function spawnWithInput(command: string, args: string[], input: string, options: { maxBuffer: number; timeout: number }) {
   return new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(command, args, {
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+      env: buildRuntimeProxyEnv()
+    });
     let stdout = "";
     let stderr = "";
     let settled = false;
@@ -250,7 +325,7 @@ function spawnWithInput(command: string, args: string[], input: string, options:
   });
 }
 
-function uniqueFeishuDocRefs(input: string) {
+export function uniqueFeishuDocRefs(input: string) {
   const refs: string[] = [];
   const variants = collectFeishuInputVariants(input);
 
@@ -430,7 +505,10 @@ function summarizeFeishuFetchError(error: unknown) {
   if (/field validation failed|99992402|400/i.test(message)) {
     return "文档标识无效。请粘贴浏览器地址栏里的飞书文档链接，或 docx/doxcn/wikcn 开头的文档 token";
   }
-  if (/not found: opencli|ENOENT/i.test(message)) return "没有找到 opencli，请检查 OPENCLI_BIN";
+  if (/need_user_authorization|user identity.*missing|no token in keychain|requires scope/i.test(message)) {
+    return "飞书用户身份未授权，且机器人身份也无法读取；请完成飞书扫码授权后重试";
+  }
+  if (/not found: lark-cli|ENOENT/i.test(message)) return "没有找到 lark-cli，请检查 LARK_CLI_BIN";
   return message || "lark-cli 读取失败";
 }
 

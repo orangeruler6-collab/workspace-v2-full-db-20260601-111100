@@ -6,6 +6,7 @@ const zlib = require('zlib');
 const { spawn } = require('child_process');
 const createLogger = require('../lib/logger.cjs');
 const createSqliteAdapter = require('../lib/sqlite.cjs');
+const createAgentAttachmentStore = require('../lib/agentAttachments.cjs');
 
 const logger = createLogger('routes:agent');
 
@@ -109,6 +110,26 @@ function normalizeAgentDocuments(documents) {
       file_data: fileData
     };
   }).filter(function(item) { return item.file_data; }).slice(0, 4);
+}
+
+function normalizeAgentAttachmentIds(ids) {
+  return Array.from(new Set((Array.isArray(ids) ? ids : []).map(function(id) {
+    return String(id || '').trim();
+  }).filter(Boolean))).slice(0, 6);
+}
+
+function parseImageCommand(input) {
+  const raw = String(input || '');
+  const match = raw.match(/^\s*\u751f\u56fe\s*[\uff1a:]\s*([\s\S]*)$/i);
+  if (!match) return null;
+  const prompt = String(match[1] || '').trim();
+  const resolutionMatch = prompt.match(/(?:^|[^a-z0-9])(1k|2k|4k)(?=$|[^a-z0-9])/i);
+  const ratioMatch = prompt.match(/(?:^|[^0-9])(1:1|16:9|9:16|4:3|3:4|3:2|2:3)(?=$|[^0-9])/i);
+  return {
+    prompt: prompt,
+    resolution: resolutionMatch ? resolutionMatch[1].toUpperCase() : '1K',
+    ratio: ratioMatch ? ratioMatch[1] : '1:1'
+  };
 }
 
 function extractLinks(text) {
@@ -645,6 +666,7 @@ module.exports = function createAgentRoutes(deps) {
   const routes = deps.routes || {};
   const authStore = deps.authStore;
   const draftStore = createDraftStore(root);
+  const attachmentStore = createAgentAttachmentStore({ root: root, logger: logger });
   const weeklyStore = createWeeklyReportStore(root);
   const dailyStore = createDailyReportStore(root);
   const callOpenAICompatible = deps.callOpenAICompatible;
@@ -843,7 +865,7 @@ module.exports = function createAgentRoutes(deps) {
     },
     '内容二组': {
       leader: '傅思敏',
-      members: ['傅思敏', '赵良杰', '陈乐恒', '吴恒', '李扬林', '施律彬', '罗晓棋'],
+      members: ['傅思敏', '赵良杰', '陈乐恒', '吴恒', '李扬林', '施律彬', '罗晓棋', '丁鸿'],
       revenueRows: ['报告砖家', '痞仔伯爵', '暴走星号键', '雷鸭Fist', '网瘾少女一条', '沙雕101', '钱包收益', '代做'],
       accounts: ['痞仔伯爵', '暴走星号键', '雷鸭Fist', '报告砖家', '沙雕101', '网瘾少女一条']
     },
@@ -867,7 +889,7 @@ module.exports = function createAgentRoutes(deps) {
     },
     '内容六组': {
       leader: '刘登魁',
-      members: ['张莹珊', '刘思嫚', '吴皓轩', '邓姝', '叶进生', '叶颖', '刘登魁'],
+      members: ['张莹珊', '刘思嫚', '吴皓轩', '邓姝', '叶进生', '叶颖', '刘登魁', '陈雯淅'],
       revenueRows: ['花无缺', '葵仔不想肝', '游戏永动机', '畅玩百晓生'],
       accounts: ['花无缺', '葵仔不想肝', '游戏永动机', '畅玩百晓生']
     },
@@ -954,8 +976,10 @@ module.exports = function createAgentRoutes(deps) {
     const candidates = exact.length ? exact : rows;
     if (!candidates.length) return { monthlyTarget: 0, platform: platform || '' };
     return {
-      monthlyTarget: candidates.reduce(function(max, row) {
-        return Math.max(max, Number(row.monthlyTotal || row.monthlyTarget || 0));
+      // Each content direction has its own target. monthlyTotal is a repeated
+      // display total on some rows, so summing it can double count the account.
+      monthlyTarget: candidates.reduce(function(total, row) {
+        return total + Number(row.monthlyTarget || 0);
       }, 0),
       platform: candidates[0].platform || platform || ''
     };
@@ -1242,6 +1266,15 @@ module.exports = function createAgentRoutes(deps) {
   const WEEKLY_GROUP_TARGETS = {
     '内容四组': 100200
   };
+  const WEEKLY_GROUP_IDS = {
+    '内容一部': 1,
+    '内容二组': 2,
+    '内容三组': 3,
+    '内容四组': 4,
+    '内容五组': 5,
+    '内容六组': 6,
+    'MCN经纪组': 7
+  };
 
   function amountFromText(value, labels) {
     const text = String(value || '').replace(/,/g, '');
@@ -1433,6 +1466,49 @@ module.exports = function createAgentRoutes(deps) {
       by_account: byAccount,
       month_label: monthLabel
     };
+  }
+
+  function weeklyProjectKey(value) {
+    return String(value || '').replace(/[\s：:·•_—-]+/g, '').replace(/第?[一二三四五六七八九十\d]+期/g, '').toLowerCase();
+  }
+
+  function buildWeeklyProjectRows(groupProfitRows, allProfitRows, scheduleRows, monthLabel) {
+    const grouped = new Map();
+    (groupProfitRows || []).filter(function(row) {
+      return sameProfitMonth(row, monthLabel) && Boolean(weeklySupplementalRevenueName(row));
+    }).forEach(function(row) {
+      const project = String(row && row.project || '').trim();
+      if (!project) return;
+      const key = weeklyProjectKey(project);
+      if (!grouped.has(key)) grouped.set(key, { project: project, rows: [] });
+      grouped.get(key).rows.push(row);
+    });
+    return Array.from(grouped.values()).map(function(project) {
+      const key = weeklyProjectKey(project.project);
+      const globalRows = (allProfitRows || []).filter(function(row) {
+        return sameProfitMonth(row, monthLabel) && weeklyProjectKey(row && row.project) === key && Boolean(weeklySupplementalRevenueName(row));
+      });
+      const baseName = project.project.replace(/[-—_：:]?第?[一二三四五六七八九十\d]+期.*$/g, '').replace(/带货.*$/g, '').trim() || project.project;
+      const ownerCounts = {};
+      (scheduleRows || []).forEach(function(task) {
+        const contentKey = weeklyProjectKey(task && task.content);
+        if (!contentKey || (contentKey.indexOf(weeklyProjectKey(baseName)) < 0 && weeklyProjectKey(baseName).indexOf(contentKey) < 0)) return;
+        const owner = String(task && task.person || '').trim();
+        if (owner) ownerCounts[owner] = (ownerCounts[owner] || 0) + 1;
+      });
+      const owner = Object.keys(ownerCounts).sort(function(a, b) { return ownerCounts[b] - ownerCounts[a]; })[0] || '';
+      const groupRevenue = sumField(project.rows, ['fee', 'revenue', 'amount', 'group_revenue', '集团流水']);
+      const contractAmount = sumField(globalRows.length ? globalRows : project.rows, ['fee', 'revenue', 'amount', 'group_revenue', '集团流水']);
+      const isCommerce = /带货|电商|GMV/i.test(project.project);
+      return {
+        product: isCommerce ? baseName + '-带货' : project.project,
+        target: baseName,
+        role: isCommerce ? '产品' : '项目',
+        owner: owner,
+        amount: formatWeeklyNumber(contractAmount),
+        progress: '本月已执行，当前组计入流水' + formatWeeklyWan(groupRevenue) + '万，项目整体金额' + formatWeeklyWan(contractAmount) + '万。'
+      };
+    }).slice(0, 8);
   }
 
   function taskMatchesWeeklyGroup(task, groupName) {
@@ -2038,7 +2114,20 @@ module.exports = function createAgentRoutes(deps) {
     const reportYear = Number(report.profit && report.profit.year || 0);
     const today = new Date();
     if ((!reportYear || reportYear === today.getFullYear()) && (!reportMonth || reportMonth === today.getMonth() + 1)) {
-      return Number(metric.month_posts || 0);
+      const platform = weeklyPlatformFor(accountName) === 'B站' ? 'bilibili' : 'douyin';
+      const monthPrefix = String(reportYear || today.getFullYear()) + '-' + String(reportMonth || (today.getMonth() + 1)).padStart(2, '0');
+      const canonical = normalizeAccountNameForProfit(canonicalWeeklyAccountName(accountName));
+      const unique = new Set();
+      readWeeklyDashboardWorks().forEach(function(item) {
+        const itemAccount = normalizeAccountNameForProfit(canonicalWeeklyAccountName(item && item.account));
+        const publishDate = String(item && (item.publishDate || item.publishAt) || '').slice(0, 7);
+        if (itemAccount !== canonical || item.platform !== platform || publishDate !== monthPrefix || item.publishVolumeExcluded) return;
+        unique.add(String(item.id || '') || [item.title, item.publishAt || item.publishDate].join('|'));
+      });
+      // Works contain the complete main-platform month list, including posts
+      // hidden by dashboard presentation rules. Fall back to the metric only
+      // when the collected work list is unavailable.
+      return unique.size || Number(metric.month_posts || 0);
     }
     return weeklyMonthlyScheduleFor(report, accountName);
   }
@@ -2102,8 +2191,11 @@ module.exports = function createAgentRoutes(deps) {
   }
 
   function latestWeeklyMeetingDate(report) {
-    const range = report && report.range || {};
-    const date = String(range.end || range.start || '').trim();
+    const generatedAt = Number(report && report.generated_at || 0);
+    const generatedDate = generatedAt ? new Date(generatedAt * (generatedAt < 100000000000 ? 1000 : 1)) : null;
+    const date = generatedDate && !Number.isNaN(generatedDate.getTime())
+      ? generatedDate.getFullYear() + '-' + String(generatedDate.getMonth() + 1).padStart(2, '0') + '-' + String(generatedDate.getDate()).padStart(2, '0')
+      : String(report && report.range && (report.range.end || report.range.start) || '').trim();
     const match = date.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
     if (!match) return '周会日期：';
     return '周会日期：' + match[1] + '年' + Number(match[2]) + '月' + Number(match[3]) + '日';
@@ -2149,26 +2241,66 @@ module.exports = function createAgentRoutes(deps) {
       const top = workStats.topDaily;
       parts.push('日常侧热点爆款' + formatWeeklyCount(workStats.hotDaily.length) + '条，最高' + formatWeeklyWorkMetric(top.views) + '播放、' + formatWeeklyWorkMetric(top.likes) + '点赞（' + weeklyWorkTopicLabel(top) + '）');
     }
+    if (published) {
+      if (workStats.hotDaily.length) parts.push('近期数据较为稳定，可继续复用热点选题方向');
+      else parts.push('本周更新节奏正常，暂未出现明显爆款');
+    }
     return parts.length ? parts.join('，') + '。' : '本周主平台暂无已发布作品数据。';
   }
 
+  function parseWeeklyProjectRows(value) {
+    return String(value || '').split(/\r?\n/).map(function(line) {
+      const cells = line.split(/[|｜\t]/).map(function(cell) { return cell.trim(); });
+      if (!cells[0]) return null;
+      return {
+        product: cells[0] || '',
+        target: cells[1] || '',
+        role: cells[2] || '',
+        owner: cells[3] || '',
+        amount: cells[4] || '',
+        progress: cells.slice(5).join('｜') || ''
+      };
+    }).filter(Boolean).slice(0, 8);
+  }
+
   function latestWeeklyProjectRows(report) {
-    return Array.from({ length: 4 }, function() {
-      return { product: '', target: '', role: '', owner: '', amount: '', progress: '' };
-    });
+    const manualRows = parseWeeklyProjectRows(manualWeeklyText(report, 'projectText', ''));
+    return manualRows.length ? manualRows : (report.project_rows || []);
+  }
+
+  function parseWeeklyWorkHours(value, members) {
+    const rows = String(value || '').split(/\r?\n/).map(function(line) {
+      const cells = line.split(/[|｜\t]/).map(function(cell) { return cell.trim(); });
+      return cells[0] ? { name: cells[0], hours: cells[1] || '', note: cells.slice(2).join('｜') || '' } : null;
+    }).filter(Boolean);
+    if (!rows.length) return (members || []).map(function(name) { return { name: name, hours: '', note: '' }; });
+    const byName = new Map(rows.map(function(row) { return [row.name, row]; }));
+    const ordered = (members || []).map(function(name) { return byName.get(name) || { name: name, hours: '', note: '' }; });
+    rows.forEach(function(row) { if ((members || []).indexOf(row.name) < 0) ordered.push(row); });
+    return ordered;
   }
 
   function latestWeeklyWorkBenchLines(report) {
     const lines = normalizeWeeklyLines(manualWeeklyText(report, 'workbenchText', ''));
-    return lines.length ? lines : ['1、', '2、'];
+    return lines.length ? lines : ['待补充'];
   }
 
   function latestWeeklyPlanGroups(report) {
     const plans = (report.next_plans || []).length ? report.next_plans : ['待补充'];
+    const projectPlans = normalizeWeeklyLines(manualWeeklyText(report, 'projectPlansText', ''));
+    const workbenchPlans = normalizeWeeklyLines(manualWeeklyText(report, 'workbenchPlansText', ''));
+    const pendingWorkbenchStrategy = (report.strategy_items || []).map(function(item) {
+      return String(item || '').replace(/---.*$/, '').replace(/^完成/, '').trim();
+    }).find(function(item) { return /AI|工作台|热点|文案工作流|星广/.test(item); });
     return {
       account: plans.slice(0, 4),
-      project: plans.slice(4, 8),
-      workbench: latestWeeklyWorkBenchLines(report),
+      project: projectPlans.length ? projectPlans : (report.project_rows || []).map(function(row) {
+        return (row.product || row.target || '项目') + ' - 跟进项目执行、复盘与结算';
+      }).slice(0, 4),
+      workbench: workbenchPlans.length ? workbenchPlans : [
+        '详见AI工作台开发',
+        pendingWorkbenchStrategy ? '本周重点推进' + pendingWorkbenchStrategy : '持续推进工作台优化与使用反馈'
+      ],
       other: []
     };
   }
@@ -2428,11 +2560,11 @@ module.exports = function createAgentRoutes(deps) {
       return '<tr>' + td(row[0]) + td(row[1]) + td(latestWeeklyAccountOwner(report, row[0])) + td(latestWeeklyUpdateTarget(report, row[0])) + td(formatWeeklyCount(weeklyMonthPublishedFor(report, row[0]))) + td(latestWeeklyAccountGap(report, row[0])) + td(weeklyFollowerDeltaFor(report, row[0])) + td(latestWeeklyAccountNote(report, row[0])) + '</tr>';
     }).join('');
     const projectRows = latestWeeklyProjectRows(report);
-    const projectHtml = (projectRows.length ? projectRows : [{ product: '内容电商', target: '产品方/资产方', role: '', owner: '', amount: '', progress: '' }]).map(function(row) {
+    const projectHtml = (projectRows.length ? projectRows : [{ product: '暂无项目', target: '', role: '', owner: '', amount: '', progress: '' }]).map(function(row) {
       return '<tr>' + td(row.product) + td(row.target) + td(row.role) + td(row.owner) + td(row.amount) + td(row.progress) + '</tr>';
     }).join('');
     const workHours = (report.work_hours || []).length ? report.work_hours : [{ name: rows.leader || '', hours: '' }];
-    const workHourHtml = workHours.map(function(item) { return '<tr>' + td(item.name || '') + td(item.hours || '') + td('') + '</tr>'; }).join('');
+    const workHourHtml = workHours.map(function(item) { return '<tr>' + td(item.name || '') + td(item.hours || '') + td(item.note || '') + '</tr>'; }).join('');
     const plans = latestWeeklyPlanGroups(report);
     const scheduleSnapshot = report.schedule && report.schedule.snapshot_url
       ? '<h3>1、本周排期看板</h3><img class="schedule-shot" src="' + htmlEscape(report.schedule.snapshot_url) + '" alt="本周排期看板">'
@@ -2756,12 +2888,12 @@ module.exports = function createAgentRoutes(deps) {
     accountTable.push([accountCell(0, '合计', { bold: true, color: 'C00000', shade: 'D9EAF7' }), accountCell(1, '', { shade: 'D9EAF7' }), accountCell(2, '', { shade: 'D9EAF7' }), accountCell(3, formatWeeklyCount(totalWeeklyUpdateTarget(report)), { bold: true, color: 'C00000', shade: 'D9EAF7' }), accountCell(4, formatWeeklyCount(totalWeeklyMonthPublished(report)), { bold: true, color: 'C00000', shade: 'D9EAF7' }), accountCell(5, formatWeeklyCount(totalWeeklyUpdateGap(report)), { bold: true, color: 'C00000', shade: 'D9EAF7' }), accountCell(6, totalFollowerDelta(report), { color: 'C00000', shade: 'D9EAF7' }), accountCell(7, manualWeeklyText(report, 'summaryText', autoWeeklySummary(report)), { color: 'C00000', shade: 'D9EAF7' })]);
     const projectRows = latestWeeklyProjectRows(report);
     const projectTable = [['产品', '营销标的', '参与角色', '负责人', '合同金额', '项目进度说明'].map(function(text, index) { return projectCell(index, text, { bold: true, shade: '1F4E78', color: 'FFFFFF' }); })];
-    (projectRows.length ? projectRows : [{ product: '内容电商', target: '产品方/资产方', role: '', owner: '', amount: '', progress: '' }]).forEach(function(row) {
+    (projectRows.length ? projectRows : [{ product: '暂无项目', target: '', role: '', owner: '', amount: '', progress: '' }]).forEach(function(row) {
       projectTable.push([projectCell(0, row.product), projectCell(1, row.target), projectCell(2, row.role), projectCell(3, row.owner), projectCell(4, row.amount), projectCell(5, row.progress)]);
     });
     const workHours = (report.work_hours || []).length ? report.work_hours : [{ name: rows.leader || '', hours: '' }];
     const workHourTable = [['姓名', '工时', '特殊情况说明'].map(function(text, index) { return workHourCell(index, text, { bold: true, shade: '1F4E78', color: 'FFFFFF' }); })];
-    workHours.forEach(function(item) { workHourTable.push([workHourCell(0, item.name || ''), workHourCell(1, item.hours || ''), workHourCell(2, '')]); });
+    workHours.forEach(function(item) { workHourTable.push([workHourCell(0, item.name || ''), workHourCell(1, item.hours || ''), workHourCell(2, item.note || '')]); });
     const strategyLines = weeklyStrategyLines(report);
     const plans = latestWeeklyPlanGroups(report);
     const hasScheduleSnapshot = Boolean(report.schedule && report.schedule.snapshot_path);
@@ -2854,6 +2986,9 @@ module.exports = function createAgentRoutes(deps) {
     const reportMonth = currentMonthParts(payload);
     const profitData = await routeData('/api/profit/list', { _auth: auth, grp: group, year: reportMonth.year, month: reportMonth.month, limit: 500 });
     const lastYearProfitData = await routeData('/api/profit/list', { _auth: auth, grp: group, year: reportMonth.year ? reportMonth.year - 1 : 0, month: reportMonth.month, limit: 500 });
+    const allProfitData = await routeData('/api/profit/list', { _auth: auth, year: reportMonth.year, month: reportMonth.month, limit: 3000 });
+    const profitTargetsData = await routeData('/api/profits/targets', { _auth: auth });
+    const storedStrategyData = await routeData('/api/profits/strategy-items', { _auth: auth, grp: group, year: reportMonth.year, month: reportMonth.month });
     const profitRows = filterWeeklyProfitRows(pickRows(profitData), group);
     const lastYearProfitRows = filterWeeklyProfitRows(pickRows(lastYearProfitData), group);
     const monthLabel = monthLabelFromParts(reportMonth);
@@ -2913,14 +3048,22 @@ module.exports = function createAgentRoutes(deps) {
 
     update('drafting', '汇总周报结构', { progress: 60, account_results: accountResults });
     const members = groupRows.members;
-    const workHours = members.map(function(name) { return { name: name, hours: '' }; });
+    const workHours = parseWeeklyWorkHours(payload.workHoursText || payload.work_hours_text || '', members);
     const explicitPlans = Array.from(new Set(normalizeWeeklyLines(payload.nextPlansText || ''))).slice(0, 5);
     const scheduledPlans = summarizeSchedulePlans(planScheduleStats.tasks, 8);
     const nextPlans = explicitPlans.length ? explicitPlans : scheduledPlans;
-    const strategyItems = normalizeWeeklyLines(payload.strategyText || payload.strategyItemsText || payload.strategy_items || '').slice(0, 12);
-    const strategyStatus = String(payload.strategyStatusText || payload.strategyStatus || payload.strategy_status || '').trim();
+    const explicitStrategyItems = normalizeWeeklyLines(payload.strategyText || payload.strategyItemsText || payload.strategy_items || '').slice(0, 12);
+    const storedStrategyItems = pickRows(storedStrategyData).map(function(item) {
+      const content = String(item && item.content || '').trim();
+      return content ? content + '---' + (item.completed ? '已完成' : '待完成') : '';
+    }).filter(Boolean).slice(0, 12);
+    const strategyItems = explicitStrategyItems.length ? explicitStrategyItems : storedStrategyItems;
+    const completedStrategyCount = (storedStrategyData && storedStrategyData.items || []).filter(function(item) { return Boolean(item.completed); }).length;
+    const strategyStatus = String(payload.strategyStatusText || payload.strategyStatus || payload.strategy_status || '').trim()
+      || (storedStrategyItems.length ? '已完成' + completedStrategyCount + '/' + storedStrategyItems.length + '项' : '');
     const materialStats = materialStatsForTasks(scheduleStats.materialTasks);
     const monthlyMaterialStats = materialStatsForTasks(monthlyScheduleStats.materialTasks);
+    const projectRows = buildWeeklyProjectRows(profitRows, pickRows(allProfitData), scheduleRows, monthLabel);
     const accountMetrics = {};
     groupRows.accountDataRows.forEach(function(row) {
       const metric = weeklyDashboardMetric(row[0], row[1]);
@@ -2952,6 +3095,7 @@ module.exports = function createAgentRoutes(deps) {
       accounts: accountResults,
       account_metrics: accountMetrics,
       work_hours: workHours,
+      project_rows: projectRows,
       strategy_items: strategyItems,
       strategy_status: strategyStatus,
       next_plans: nextPlans,
@@ -2962,11 +3106,21 @@ module.exports = function createAgentRoutes(deps) {
         nextPlansText: payload.nextPlansText || '',
         strategyText: payload.strategyText || payload.strategyItemsText || '',
         strategyStatusText: strategyStatus,
+        projectText: payload.projectText || payload.project_text || '',
+        projectPlansText: payload.projectPlansText || payload.project_plans_text || '',
+        workbenchPlansText: payload.workbenchPlansText || payload.workbench_plans_text || '',
+        workHoursText: payload.workHoursText || payload.work_hours_text || '',
         workbenchText: payload.workbenchText || ''
       },
       generated_at: now()
     };
-    applyWeeklyProfitTarget(report, payload);
+    const groupId = WEEKLY_GROUP_IDS[group];
+    const storedTargetKey = groupId ? [groupId, reportMonth.year, reportMonth.month].join(':') : '';
+    const storedTarget = storedTargetKey && profitTargetsData && profitTargetsData.detailTargets && profitTargetsData.detailTargets[storedTargetKey];
+    applyWeeklyProfitTarget(report, storedTarget ? Object.assign({}, payload, {
+      targetMargin: Number(storedTarget.marginTarget ?? storedTarget.target ?? 0) || 0,
+      targetRevenue: Number(storedTarget.revenueTarget || 0) || 0
+    }) : payload);
     update('ai', 'AI 整理周报表述', { progress: 72, account_results: accountResults });
     await refineWeeklyReportWithAi(report, scheduleRows, range);
     update('writing', '生成本周排期看板截图', { progress: 80, account_results: accountResults });
@@ -3117,6 +3271,69 @@ module.exports = function createAgentRoutes(deps) {
     ].filter(Boolean).join('-');
   }
 
+  function shortScheduleDate(value) {
+    const date = String(value || '').slice(0, 10);
+    const match = date.match(/^\d{4}-(\d{2})-(\d{2})$/);
+    if (!match) return date;
+    return Number(match[1]) + '.' + Number(match[2]);
+  }
+
+  function projectStageLabel(task) {
+    const text = [task && task.workflow_stage, task && task.status, task && task.progress, task && task.remark]
+      .map(function(value) { return String(value || ''); })
+      .join(' ');
+    if (/延期|逾期|delayed/i.test(text)) return '延期';
+    if (/待发布/.test(text)) return '待发布';
+    if (/后期|剪辑|录制|素材/.test(text)) return '后期';
+    if (/文案|脚本|大纲/.test(text)) return '文案';
+    return '推进中';
+  }
+
+  function summarizeActiveProjectTasks(tasks) {
+    const grouped = new Map();
+    (tasks || []).forEach(function(task) {
+      const rawName = extractProjectName(task);
+      const wrappedName = rawName.match(/^[《「『]([^》」』]+)[》」』]/);
+      const name = (wrappedName ? wrappedName[1] : rawName).trim();
+      const key = name.toLowerCase();
+      if (!grouped.has(key)) grouped.set(key, { name: name, tasks: [] });
+      grouped.get(key).tasks.push(task);
+    });
+    return Array.from(grouped.values()).filter(function(project) {
+      return project.tasks.some(taskStillActive);
+    }).map(function(project) {
+      const rows = project.tasks.slice().sort(function(a, b) {
+        return String(a && a.date || '').localeCompare(String(b && b.date || ''));
+      });
+      const published = rows.filter(taskDoneOrPublished).length;
+      const activeRows = rows.filter(taskStillActive);
+      const stageCounts = {};
+      activeRows.forEach(function(task) {
+        const stage = projectStageLabel(task);
+        stageCounts[stage] = (stageCounts[stage] || 0) + 1;
+      });
+      const stageOrder = ['延期', '待发布', '后期', '文案', '推进中'];
+      const stageText = stageOrder.filter(function(stage) { return stageCounts[stage]; }).map(function(stage) {
+        return stage + stageCounts[stage] + '条';
+      }).join('、');
+      const firstDate = shortScheduleDate(rows[0] && rows[0].date);
+      const lastDate = shortScheduleDate(rows[rows.length - 1] && rows[rows.length - 1].date);
+      const period = firstDate === lastDate ? firstDate : firstDate + '-' + lastDate;
+      const platforms = Array.from(new Set(rows.map(platformFromTask).filter(Boolean)));
+      return {
+        platform: platforms.length === 1 ? platforms[0] : '项目',
+        line: project.name + '：共' + rows.length + '条，已发布' + published + '/' + rows.length + '，发布周期' + period + '，当前' + (stageText || '推进中'),
+        date: String(activeRows[0] && activeRows[0].date || rows[0] && rows[0].date || '').slice(0, 10),
+        account: '',
+        type: '商单',
+        status: stageText || '推进中',
+        raw: rows
+      };
+    }).sort(function(a, b) {
+      return String(a.date || '').localeCompare(String(b.date || ''));
+    });
+  }
+
   function isDailyOutputTask(task) {
     const text = [task && task.type, task && task.content, task && task.workflow_stage].map(function(value) { return String(value || ''); }).join(' ');
     if (isMaterialScheduleTask(task)) return true;
@@ -3146,24 +3363,15 @@ module.exports = function createAgentRoutes(deps) {
     const todayTasks = scoped.filter(function(task) { return String(task && task.date || '').slice(0, 10) === dates.reportDate; });
     const nextTasks = scoped.filter(function(task) { return String(task && task.date || '').slice(0, 10) === dates.nextDate; });
     const activeStart = dayOffset(dates.reportDate, -14);
+    const activeEnd = dayOffset(dates.reportDate, 30);
     const recentProjectTasks = scoped.filter(function(task) {
       const date = String(task && task.date || '').slice(0, 10);
       if (!isProjectProgressTask(task)) return false;
-      return date >= activeStart && date <= dates.reportDate && taskStillActive(task);
+      return date >= activeStart && date <= activeEnd;
     });
     const outputs = uniqueLines(todayTasks.filter(isDailyOutputTask).map(dailyOutputLine), 12);
     const nextPlans = uniqueLines(nextTasks.filter(isDailyOutputTask).map(dailyOutputLine), 8);
-    const projectRows = recentProjectTasks.map(function(task) {
-      return {
-        platform: platformFromTask(task),
-        line: dailyProjectLine(task),
-        date: String(task && task.date || '').slice(0, 10),
-        account: String(task && task.account || '').trim(),
-        type: String(task && task.type || '').trim(),
-        status: projectStatusFromTask(task),
-        raw: task
-      };
-    });
+    const projectRows = summarizeActiveProjectTasks(recentProjectTasks);
     const byPlatform = {};
     projectRows.forEach(function(row) {
       const key = row.platform || '项目';
@@ -3206,11 +3414,14 @@ module.exports = function createAgentRoutes(deps) {
       return !/非一口价/.test(String(row && row.platform || ''));
     });
     const nonOnePriceRows = scoped.filter(function(row) { return onePriceRows.indexOf(row) < 0; });
-    const locked = onePriceRows.reduce(function(total, row) {
-      return total + firstPositiveField(row, ['order_amount', 'orderAmount', '锁档金额', '一口价']);
-    }, 0);
     const executed = onePriceRows.reduce(function(total, row) {
       return total + firstPositiveField(row, ['revenue', 'fee', 'amount', 'tax_revenue', 'final_amount', 'group_revenue', '集团流水', '最终合作价格']);
+    }, 0);
+    // 已执行的一口价仍属于已锁档金额；部分企微行没有 order_amount，需用实际合作金额补齐。
+    const locked = onePriceRows.reduce(function(total, row) {
+      const booked = firstPositiveField(row, ['order_amount', 'orderAmount', '锁档金额', '一口价']);
+      const realized = firstPositiveField(row, ['revenue', 'fee', 'amount', 'tax_revenue', 'final_amount', 'group_revenue', '集团流水', '最终合作价格']);
+      return total + Math.max(booked, realized);
     }, 0);
     const other = nonOnePriceRows.reduce(function(total, row) {
       return total + firstPositiveField(row, ['revenue', 'fee', 'amount', 'tax_revenue', 'final_amount', 'group_revenue', '集团流水', '最终合作价格']);
@@ -3310,6 +3521,9 @@ module.exports = function createAgentRoutes(deps) {
     const platform = work.platformLabel || work.platform || '';
     const accountPlatform = [work.account || '账号', platform].filter(Boolean).join('-');
     const linePrefix = accountPlatform + '- ' + (work.contentType || '作品') + '-';
+    const zeroMetrics = [work.views, work.likes, work.comments, work.favorites, work.shares]
+      .every(function(value) { return !(Number(value) || 0); });
+    const derivedNote = note || (zeroMetrics && /商单|商业/.test(String(work.contentType || '')) ? '商单待审核' : '');
     return {
       account: work.account || '',
       title: work.title || '',
@@ -3320,8 +3534,8 @@ module.exports = function createAgentRoutes(deps) {
       comments: work.comments || 0,
       favorites: work.favorites || 0,
       shares: work.shares || 0,
-      note: note || '',
-      line: linePrefix + (work.title || '未命名作品') + '：' + formatWorkMetrics(work) + (note ? '（' + note + '）' : '')
+      note: derivedNote,
+      line: linePrefix + (work.title || '未命名作品') + '：' + formatWorkMetrics(work) + (derivedNote ? '（' + derivedNote + '）' : '')
     };
   }
 
@@ -3461,16 +3675,31 @@ module.exports = function createAgentRoutes(deps) {
       .trim();
     if (!source) return '';
     source = source
-      .replace(/-\s*\n\s*(?:-\s*\n\s*)?(?:-\s*)?(日常|商单|素材代做)-/g, '- $1-')
-      .replace(/([^\s\n-]+-[^\s\n-]+)-\s*(日常|商单|素材代做)-/g, '$1- $2-')
+      .replace(/^\s*-\s*$/gm, '')
+      .replace(/[（(]\s*[）)]\s*(商单待审核|待审核|延期|待发布)/g, '（$1）')
+      .replace(/[（(]\s*[）)]/g, '')
+      .replace(/^\s*[-*]\s+(?=日常-|商单-|素材代做-|代做-)/gm, '')
+      .replace(/([^\n]*-)\s*\n\s*(?:-\s*\n\s*)*(?:-\s*)?(日常|商单|素材代做|代做)-/g, '$1$2-')
+      .replace(/([^\s\n-]+-[^\s\n-]+)-\s*(日常|商单|素材代做|代做)-/g, '$1- $2-')
       .replace(/([^\n])\s*(1[.、．]\s*当日(?:产出|销售额))/g, '$1\n$2')
-      .replace(/([^\n])\s*(账号数据（[^）\n]+）：)/g, '$1\n$2')
-      .replace(/([^\n])\s*(2[.、．]\s*项目执行(?:进度|细节))/g, '$1\n$2')
-      .replace(/([^\n])\s*(3[.、．]\s*(?:截止当月的营收情况|预设当月的网格情况已锁档))/g, '$1\n$2')
-      .replace(/([^\n])\s*(4[.、．]\s*次日工作计划)/g, '$1\n$2')
-      .replace(/([^\n])\s*(AI小结：)/g, '$1\n$2')
-      .replace(/\n{3,}/g, '\n\n');
-    return source.trim();
+      .replace(/([^\n])\s*((?:2[.、．]\s*)?账号数据（[^）\n]+）：)/g, '$1\n$2')
+      .replace(/([^\n])\s*([1-5][.、．]\s*项目执行(?:进度|细节))/g, '$1\n$2')
+      .replace(/([^\n])\s*([1-5][.、．]\s*(?:截止当月的营收情况|预设当月的网格情况已锁档))/g, '$1\n$2')
+      .replace(/([^\n])\s*([1-5][.、．]\s*次日工作计划)/g, '$1\n$2')
+      .replace(/([^\n])\s*(AI小结：)/g, '$1\n$2');
+    const compact = source.split('\n').map(function(line) { return line.trim(); }).filter(Boolean).map(function(line) {
+      if (/^(?:\d+[.、．]\s*)?账号数据（/.test(line)) return line.replace(/^(?:\d+[.、．]\s*)?/, '2.');
+      if (/^\d+[.、．]\s*项目执行/.test(line)) return line.replace(/^\d+[.、．]\s*/, '3.');
+      if (/^\d+[.、．]\s*(?:截止当月的营收情况|预设当月的网格情况已锁档)/.test(line)) return line.replace(/^\d+[.、．]\s*/, '4.');
+      if (/^\d+[.、．]\s*次日工作计划/.test(line)) return line.replace(/^\d+[.、．]\s*/, '5.');
+      return line;
+    });
+    const output = [];
+    compact.forEach(function(line, index) {
+      if (index > 0 && /^\d+[.、．]/.test(line) && output[output.length - 1] !== '') output.push('');
+      output.push(line);
+    });
+    return output.join('\n').trim();
   }
 
   function compactDailyItems(items, fallback) {
@@ -3485,40 +3714,40 @@ module.exports = function createAgentRoutes(deps) {
     lines.push(report.title);
     lines.push('');
     lines.push('1.当日产出（日常/商单）：');
-    lines.push('');
     (report.outputs.length ? report.outputs : ['暂无当日产出']).forEach(function(item) {
       lines.push(item);
-      lines.push('');
     });
+    lines.push('');
     const accountNote = report.account_data_note ? '（' + report.account_data_note + '）' : '';
     lines.push('2.账号数据（' + (report.account_data_label || shortDateLabel(report.data_date)) + '）' + accountNote + '：');
-    lines.push('');
     (report.account_data.length ? report.account_data.map(function(item) { return item.line; }) : ['暂无可用账号数据']).forEach(function(item) {
       lines.push(item);
-      lines.push('');
     });
+    lines.push('');
     const platforms = ['抖音', 'B站', '项目'].concat(Object.keys(report.projects_by_platform || {}).filter(function(key) { return ['抖音', 'B站', '项目'].indexOf(key) < 0; }));
     let projectLineCount = 0;
-    const projectLineLimit = 6;
+    const projectLineLimit = 8;
     const projectParts = [];
     platforms.forEach(function(platform) {
       const rows = (report.projects_by_platform && report.projects_by_platform[platform]) || [];
       if (!rows.length || projectLineCount >= projectLineLimit) return;
       const selected = rows.slice(0, projectLineLimit - projectLineCount);
-      projectLineCount += selected.length;
-      projectParts.push(platform + '：' + compactDailyItems(selected, ''));
+      selected.forEach(function(row) {
+        projectLineCount += 1;
+        projectParts.push(platform + '：' + String(row.line || '').trim());
+      });
     });
     if (projectLineCount) {
-      lines.push('2.项目执行进度：');
-      lines.push.apply(lines, projectParts);
+      lines.push('3.项目执行进度：');
+      projectParts.forEach(function(line, index) { lines.push(line + (index < projectParts.length - 1 ? '；' : '')); });
     } else {
-      lines.push('2.项目执行进度：暂无项目执行');
+      lines.push('3.项目执行进度：暂无项目执行');
     }
     if (projectLineCount && report.project_note) {
       lines.push(String(report.project_note || '').trim());
     }
     lines.push('');
-    lines.push('3.截止当月的营收情况：');
+    lines.push('4.截止当月的营收情况：');
     lines.push('已锁档一口价：' + formatMoneyWan(report.revenue.locked) + '；');
     lines.push('已执行：' + formatMoneyWan(report.revenue.executed) + '；');
     lines.push('其他营收：' + formatMoneyWan(report.revenue.other) + '；');
@@ -3526,10 +3755,11 @@ module.exports = function createAgentRoutes(deps) {
     lines.push('毛利：' + formatMoneyWan(report.revenue.gross_margin));
     lines.push('');
     const plans = report.next_plans.length ? report.next_plans : ['待补充次日工作计划'];
-    lines.push('4.次日工作计划：');
+    lines.push('5.次日工作计划：');
     plans.forEach(function(item, idx) { lines.push((idx + 1) + '）' + item); });
     if (report.summary) {
-      lines.push('AI小结：' + report.summary);
+      const summary = String(report.summary || '').trim().replace(/^[（(]|[）)]$/g, '');
+      if (summary) lines.push('（' + summary + '）');
     }
     return normalizeDailyReportText(lines.join('\n'));
   }
@@ -3564,6 +3794,11 @@ module.exports = function createAgentRoutes(deps) {
     }
     if (!report.summary) {
       report.summary = report.projects.length ? '今日按排期推进内容产出与商单执行。' : '今日按排期完成内容产出，暂无项目执行。';
+    }
+    if (!report.project_note && report.projects.some(function(item) {
+      return /延期|延期待执行|延期未发布/.test(String(item && (item.status || item.line || '') || ''));
+    })) {
+      report.project_note = '（商单存在延期，需确认审核与补发时间，避免影响日常发布）';
     }
     return report;
   }
@@ -3631,7 +3866,7 @@ module.exports = function createAgentRoutes(deps) {
     return [
       '生成一张中文运营日报长图，竖版 4:5，浅色工作台风格，信息密度高但清爽。',
       '标题：' + (report.title || '日报'),
-      '必须使用清晰中文排版，分成四个区块：当日产出、项目执行进度、截止当月营收情况、次日工作计划。',
+      '必须使用清晰中文排版，分成五个区块：当日产出、账号数据、项目执行进度、截止当月营收情况、次日工作计划。',
       '视觉要求：白底或极浅灰底，深色文字，少量蓝绿色强调，表格和分组线清晰，不要卡通形象，不要英文大标题。',
       '日报正文如下，请尽量完整排版，不要改写数字：',
       text || report.text || ''
@@ -3673,7 +3908,7 @@ module.exports = function createAgentRoutes(deps) {
     if (!source) return note;
     if (!note) return source;
     const lines = source.split(/\r?\n/);
-    const planIndex = lines.findIndex(function(line) { return /^4[\.、．]/.test(String(line || '').trim()); });
+    const planIndex = lines.findIndex(function(line) { return /^5[\.、．]/.test(String(line || '').trim()); });
     const insertAt = planIndex >= 0 ? planIndex : lines.length;
     lines.splice(insertAt, 0, '', '补充：' + note);
     return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -3691,9 +3926,10 @@ module.exports = function createAgentRoutes(deps) {
       const system = [
         '你是内容小组日报协作编辑。用户会给你一份当前日报正文和一条修改要求。',
         '你必须直接返回修改后的完整日报正文，不要解释，不要 Markdown 代码块。',
-        '保留原有四段结构和已有真实数字；只按用户要求增删改，不要编造新数据。',
-        '排版要整齐：标题和四个板块各自成行，每条作品或计划各占一行，不使用“- ”项目符号，也不插入空行。账号数据固定为“账号-平台- 类型-标题”，类型前保留一个空格，整条必须连续显示，禁止换行。',
-        '项目执行进度只保留正在执行的商单、素材代做或明确商业项目，禁止写入日常、选题和热点；没有商单或商业项目时固定写“- 暂无项目执行”。',
+        '保留原有五段结构和已有真实数字；只按用户要求增删改，不要编造新数据。',
+        '排版固定为五个板块：1.当日产出、2.账号数据、3.项目执行进度、4.截止当月的营收情况、5.次日工作计划。板块之间只空一行，板块内部不插空行。',
+        '每条作品或计划各占一行，不使用“- ”项目符号。账号数据固定为“账号-平台- 类型-标题”，类型前保留一个空格，整条必须连续显示，禁止人为换行。',
+        '项目执行进度只保留正在执行的商单、素材代做或明确商业项目，禁止写入日常、选题和热点；没有商单或商业项目时固定写“3.项目执行进度：暂无项目执行”。',
         '如果用户只是补充一段事项，把它放进最合适的段落，例如项目执行进度或次日工作计划。'
       ].join('\n');
       const user = [
@@ -3730,8 +3966,8 @@ module.exports = function createAgentRoutes(deps) {
     const source = String(text || '').trim();
     return /日报/.test(source.slice(0, 80))
       && /1[\.、．]\s*当日产出/.test(source)
-      && /2[\.、．]\s*项目执行进度/.test(source)
-      && /4[\.、．]\s*次日工作计划/.test(source);
+      && /3[\.、．]\s*项目执行进度/.test(source)
+      && /5[\.、．]\s*次日工作计划/.test(source);
   }
 
   function latestDailyReportText(messages) {
@@ -4016,7 +4252,7 @@ module.exports = function createAgentRoutes(deps) {
     ];
     try {
       if (callOpenAICompatible) {
-        summary = await callOpenAICompatible(prompt, { model: 'gpt-5.5', temperature: 0.15 });
+        summary = await callOpenAICompatible(prompt, { model: process.env.CHAT_MODEL || process.env.FHL_DEFAULT_MODEL || 'gpt-5.5', temperature: 0.15 });
       } else if (siliconflowApiKey) {
         summary = await callSiliconFlow(prompt, { temperature: 0.15 });
       } else if (callModelText) {
@@ -4085,6 +4321,19 @@ module.exports = function createAgentRoutes(deps) {
           : body.site_context,
       true
     );
+  }
+
+  function useSmartSiteContext(body, input, taskType) {
+    if (!useSiteContextEnabled(body)) return false;
+    if (parseImageCommand(input)) return false;
+    const moduleDataIntent = /(\u6d41\u6c34|\u6392\u671f|\u5de5\u65f6|\u5f85\u529e|\u8d26\u53f7\u6570\u636e|\u6570\u636e\u770b\u677f|\u7d20\u6750\u5e93|\u53d1\u5e03\u91cf|\u53d1\u6587\u91cf|\u64ad\u653e\u91cf|\u6bdb\u5229|\u8425\u6536|\u9501\u6863|\u5546\u5355\u6570\u636e)/i.test(String(input || ''));
+    return taskType === 'weekly_report'
+      || taskType === 'daily_report'
+      || (taskType === 'project_review' && (asksForWorkSummary(input) || asksForPlatformData(input)))
+      || moduleDataIntent
+      || asksForPlatformData(input)
+      || asksForPlatformSnapshot(input)
+      || Boolean(detectGroupScope(input));
   }
 
   function isSiteContextToolId(id) {
@@ -4194,7 +4443,7 @@ module.exports = function createAgentRoutes(deps) {
     const failures = [];
     if (callOpenAICompatible) {
       try {
-        return await callOpenAICompatible(messages, { model: 'gpt-5.5', temperature: 0.05, timeoutMs: 45000 });
+        return await callOpenAICompatible(messages, { model: process.env.CHAT_MODEL || process.env.FHL_DEFAULT_MODEL || 'gpt-5.5', temperature: 0.05, timeoutMs: 45000 });
       } catch(e) {
         failures.push(e.message || String(e));
         logger.warn('agent planner primary failed, trying SiliconFlow', e);
@@ -4212,8 +4461,31 @@ module.exports = function createAgentRoutes(deps) {
 
   async function planAgentRun(input, history, auth, explicitType, options) {
     const allowSiteContext = !options || options.allowSiteContext !== false;
+    const rawInput = options && options.rawInput ? options.rawInput : input;
+    const imageCommand = parseImageCommand(rawInput);
+    if (imageCommand) {
+      if (!imageCommand.prompt) throw new Error('\u8bf7\u5728\u201c\u751f\u56fe\uff1a\u201d\u540e\u9762\u586b\u5199\u56fe\u7247\u9700\u6c42');
+      return {
+        task_type: 'image_generation',
+        group: '',
+        time_range: '',
+        goal: imageCommand.prompt,
+        reasoning: 'explicit_image_command',
+        tools: [{ id: 'gpt_image2_text2image', args: imageCommand }]
+      };
+    }
     const tools = availableAgentTools(auth, { allowSiteContext: allowSiteContext });
     const fallback = normalizePlan(null, input, explicitType);
+    const needsPlanner = allowSiteContext
+      || extractLinks(rawInput).length > 0
+      || asksForImageUnderstanding(rawInput)
+      || asksForImageGeneration(rawInput)
+      || asksForVideoAnalysis(rawInput);
+    if (!needsPlanner) {
+      fallback.tools = [];
+      fallback.reasoning = 'local_fast_route';
+      return fallback;
+    }
     const system = [
       '你是乌萨奇工作平台的 Agent 调度器。你只负责判断用户意图和选择工具，不写最终答案。',
       '必须只返回 JSON，不要解释。',
@@ -4558,6 +4830,29 @@ module.exports = function createAgentRoutes(deps) {
     return context;
   }
 
+  async function loadSessionAttachmentContext(ids, draftId, auth, input, steps, sources) {
+    const result = await attachmentStore.buildContext(ids, draftId, auth, input);
+    (result.attachments || []).forEach(function(item) {
+      sources.push({
+        label: item.filename,
+        module: 'projectAgent',
+        route: '/api/agent/attachments/list',
+        summary: item.summary || (item.kind === 'spreadsheet' ? '表格附件' : '会话附件')
+      });
+    });
+    if ((result.attachments || []).length) {
+      steps.push(toolMeta('session_attachments', '读取会话附件', 'projectAgent', 'done', '已读取 ' + result.attachments.length + ' 个附件'));
+    }
+    const images = [];
+    for (const item of (result.attachments || []).filter(function(row) { return row.kind === 'image'; }).slice(0, 4)) {
+      const file = await attachmentStore.fileData(item.id, auth);
+      if (file && file.base64) {
+        images.push({ base64: file.base64, mime: item.mime || 'image/jpeg', name: item.filename, size: item.size || 0 });
+      }
+    }
+    return { context: result.context || [], images: images, attachments: result.attachments || [] };
+  }
+
   function buildVisionContent(input, normalized) {
     const content = [{
       type: 'text',
@@ -4581,6 +4876,7 @@ module.exports = function createAgentRoutes(deps) {
       || process.env.AGENT_VISION_GPT_MODEL
       || process.env.FHL_VISION_MODEL
       || process.env.OPENAI_VISION_MODEL
+      || process.env.CHAT_MODEL
       || process.env.FHL_DEFAULT_MODEL
       || process.env.OPENAI_MODEL
       || 'gpt-5.5';
@@ -4809,6 +5105,7 @@ module.exports = function createAgentRoutes(deps) {
     const needs = detectAgentDataNeeds(input, taskType);
     function add(id, args) {
       if (id === 'gpt_image2_image2image' && !(Array.isArray(plan.images) && plan.images.length)) id = 'gpt_image2_text2image';
+      if (id === 'gpt_image2_text2image' && Array.isArray(plan.images) && plan.images.length && parseImageCommand(input)) id = 'gpt_image2_image2image';
       if (!id || seen.has(id) || !available.has(id)) return;
       if (!allowSiteContext && isSiteContextToolId(id)) return;
       if (id === 'platform_snapshot' && !needs.global) return;
@@ -5181,6 +5478,18 @@ module.exports = function createAgentRoutes(deps) {
     }).join('\n\n---\n\n');
   }
 
+  function generatedImageFromContext(context) {
+    const item = (Array.isArray(context) ? context : []).find(function(entry) {
+      return String(entry && entry.title || '').indexOf('GPT-Image2') >= 0;
+    });
+    const text = String(item && item.text || '').trim();
+    const match = text.match(/(?:https?:\/\/[^\s<>'"\])]+|\/uploads\/imagegen\/[^\s<>'"\])]+)/i);
+    return {
+      url: match ? match[0] : '',
+      error: match ? '' : (text || '\u751f\u56fe\u670d\u52a1\u672a\u8fd4\u56de\u56fe\u7247')
+    };
+  }
+
   function summarizeGroupSchedule(schedule, groupScope) {
     const tasks = Array.isArray(schedule && schedule.tasks) ? schedule.tasks : [];
     const members = Array.isArray(schedule && schedule.members) ? schedule.members : [];
@@ -5428,7 +5737,7 @@ module.exports = function createAgentRoutes(deps) {
       read_feishu: '任务：读取并总结飞书文档。输出要保留文档重点、风险和下一步。',
       bf_analysis: '任务：做 BF 分析。关注客户诉求、卖点、目标人群、内容角度、风险、可执行脚本方向。',
       weekly_report: '任务：按内容团队周会/周报格式生成工作评价或周报。用户问“几组本周工作/做得怎么样”时，优先使用“工作数据汇总”、排期、流水、账号监控数据做判断；向量库没命中不等于平台没有数据。结构包含：本月营收/毛利概况、上周账号数据情况、工时/排期情况、本周工作计划、风险与需要协调事项。若数据不足，要明确列出已读到的数据和缺口。',
-      daily_report: '任务：生成精简的内容小组日报草稿。结构固定为：1.当日产出（日常/商单），含昨日或指定数据日账号数据；2.项目执行进度，只写正在执行的商单、素材代做或明确商业项目，禁止写日常、选题和热点，没有商单或商业项目时写“暂无项目执行”；3.截止当月营收情况，包含锁档、已执行、其他营收、合计和毛利；4.次日工作计划。信息不足时保留“待补充”，不要编造具体数字。',
+      daily_report: '任务：生成精简的内容小组日报草稿。结构固定为：1.当日产出（日常/商单）；2.账号数据；3.项目执行进度，只写正在执行的商单、素材代做或明确商业项目，禁止写日常、选题和热点，没有商单或商业项目时写“暂无项目执行”；4.截止当月营收情况，包含锁档、已执行、其他营收、合计和毛利；5.次日工作计划。板块之间只空一行，板块内部不空行，不使用项目符号。信息不足时保留“待补充”，不要编造具体数字。',
       project_review: '任务：做项目复盘。结构包含：目标、进展、数据表现、问题归因、可复用经验、下周动作。',
       research: '任务：查资料并整理。区分确定事实、平台库参考、创作启发。',
       image_generation: '任务：生成或修改图片。若工具已返回图片链接，直接把图片链接给用户，并简单说明提示词、比例和可继续修改方向；不要假装已经看到未返回的图片。',
@@ -5480,7 +5789,7 @@ module.exports = function createAgentRoutes(deps) {
     const failures = [];
     if (callOpenAICompatible) {
       try {
-        return await callOpenAICompatible(messages, { model: 'gpt-5.5', temperature: 0.55 });
+        return await callOpenAICompatible(messages, { model: process.env.CHAT_MODEL || process.env.FHL_DEFAULT_MODEL || 'gpt-5.5', temperature: 0.55 });
       } catch (e) {
         failures.push('主模型：' + (e.message || String(e)));
         logger.warn('agent primary model failed, trying SiliconFlow', e);
@@ -5534,7 +5843,7 @@ module.exports = function createAgentRoutes(deps) {
     const messages = buildAnswerMessages(input, taskType, history, context);
     if (callOpenAICompatibleStream) {
       try {
-        return await callOpenAICompatibleStream(messages, { model: 'gpt-5.5', temperature: 0.55 }, handlers);
+        return await callOpenAICompatibleStream(messages, { model: process.env.CHAT_MODEL || process.env.FHL_DEFAULT_MODEL || 'gpt-5.5', temperature: 0.55 }, handlers);
       } catch (e) {
         logger.warn('agent streaming model failed, falling back to non-stream', e);
       }
@@ -5551,16 +5860,17 @@ module.exports = function createAgentRoutes(deps) {
     const explicitTask = useExplicitTask ? (body.task_type || body.taskType) : null;
     const requestedMode = String(body.agent_mode || body.agentMode || 'auto').toLowerCase();
     const agentMode = requestedMode === 'codex' || requestedMode === 'platform' ? requestedMode : 'auto';
-    const allowSiteContext = useSiteContextEnabled(body);
     let taskType = detectTask(input, explicitTask);
+    const allowSiteContext = useSmartSiteContext(body, input, taskType);
     if (!input) { cb({ error: 'message required' }); return; }
     const steps = [];
     const sources = [];
     let plan = null;
     try {
       const incomingHistory = normalizeAgentMessages(body.history);
-      const incomingImages = normalizeAgentImages(body.images).slice(0, 4);
+      let incomingImages = normalizeAgentImages(body.images).slice(0, 4);
       const incomingDocuments = normalizeAgentDocuments(body.documents);
+      const attachmentIds = normalizeAgentAttachmentIds(body.attachment_ids || body.attachmentIds);
       let baseMessages = incomingHistory;
       let existingDraft = null;
       let sessionSummary = '';
@@ -5571,8 +5881,11 @@ module.exports = function createAgentRoutes(deps) {
           sessionSummary = existingDraft.summary || '';
         }
       }
+      if (existingDraft && attachmentIds.length) await attachmentStore.bindToDraft(attachmentIds, existingDraft.id, auth);
+      const sessionAttachments = await loadSessionAttachmentContext(attachmentIds, existingDraft && existingDraft.id, auth, input, steps, sources);
+      incomingImages = incomingImages.concat(sessionAttachments.images).slice(0, 4);
       const modelHistory = buildAgentHistory(sessionSummary, baseMessages);
-      const documentContext = await parseIncomingDocumentContext(incomingDocuments, auth, steps, sources);
+      const documentContext = (await parseIncomingDocumentContext(incomingDocuments, auth, steps, sources)).concat(sessionAttachments.context);
       const planningInput = input
         + (incomingImages.length ? '\n\n[用户本轮附带了图片，可作为本轮视觉输入。]' : '')
         + (documentContext.length ? '\n\n[用户本轮上传文件解析摘要]\n' + formatContext(documentContext) : (incomingDocuments.length ? '\n\n[用户本轮上传了文件，但正文还没有解析成功。]' : ''));
@@ -5626,7 +5939,7 @@ module.exports = function createAgentRoutes(deps) {
       }
       const planStep = toolMeta('agent_plan', 'AI 规划工具', 'projectAgent', 'running');
       steps.push(planStep);
-      plan = await planAgentRun(planningInput, modelHistory, auth, explicitTask, { allowSiteContext: allowSiteContext });
+      plan = await planAgentRun(planningInput, modelHistory, auth, explicitTask, { allowSiteContext: allowSiteContext, rawInput: input });
       plan.images = incomingImages;
       taskType = plan.task_type || taskType;
       planStep.status = 'done';
@@ -5639,6 +5952,37 @@ module.exports = function createAgentRoutes(deps) {
         plan.tools = plan.tools.filter(function(tool) { return tool.id !== 'codex_deep_analysis'; });
       }
       const context = documentContext.concat(await gatherContextFromPlan(input, plan, auth, steps, sources, agentMode, { allowSiteContext: allowSiteContext }));
+      if (parseImageCommand(input)) {
+        const generated = generatedImageFromContext(context);
+        if (!generated.url) throw new Error(generated.error);
+        const output = '\u56fe\u7247\u5df2\u751f\u6210\u3002';
+        const title = titleFor('image_generation', input);
+        const nextMessages = baseMessages.concat([
+          { role: 'user', content: input, images: incomingImages },
+          { role: 'assistant', content: output + '\n' + generated.url }
+        ]);
+        const compacted = await compactAgentConversation(nextMessages, sessionSummary);
+        const draftPayload = {
+          user_id: auth.id || 0,
+          username: auth.username || '',
+          task_type: 'image_generation',
+          input: input,
+          tools: steps,
+          sources: sources,
+          output: output,
+          title: existingDraft && existingDraft.title ? existingDraft.title : title,
+          messages: compacted.messages,
+          summary: compacted.summary,
+          message_count: compacted.message_count,
+          last_compacted_at: compacted.last_compacted_at || (existingDraft && existingDraft.last_compacted_at) || 0
+        };
+        const draft = existingDraft
+          ? await draftStore.update(existingDraft.id, auth, draftPayload)
+          : await draftStore.save(draftPayload);
+        if (attachmentIds.length && draft && draft.id) await attachmentStore.bindToDraft(attachmentIds, draft.id, auth);
+        cb({ ok: true, task_type: 'image_generation', agent_mode: agentMode, plan: plan, reply: output, output: output, image_url: generated.url, images: [generated.url], tools: steps, sources: sources, draft: draft });
+        return;
+      }
       steps.push(toolMeta('model_generate', '生成草稿', 'projectAgent', 'running'));
       const output = await generateAnswer(planningInput, taskType, modelHistory, context);
       steps[steps.length - 1].status = 'done';
@@ -5678,6 +6022,7 @@ module.exports = function createAgentRoutes(deps) {
       const draft = existingDraft
         ? await draftStore.update(existingDraft.id, auth, draftPayload)
         : await draftStore.save(draftPayload);
+      if (attachmentIds.length && draft && draft.id) await attachmentStore.bindToDraft(attachmentIds, draft.id, auth);
       cb({ ok: true, task_type: taskType, agent_mode: agentMode, plan: plan, reply: output, output: output, tools: steps, sources: sources, draft: draft, feishu: feishuData, feishu_url: feishuUrl, doc_url: feishuUrl });
     } catch (e) {
       logger.warn('agent run failed', e);
@@ -5862,8 +6207,8 @@ module.exports = function createAgentRoutes(deps) {
     const explicitTask = useExplicitTask ? (body.task_type || body.taskType) : null;
     const requestedMode = String(body.agent_mode || body.agentMode || 'auto').toLowerCase();
     const agentMode = requestedMode === 'codex' || requestedMode === 'platform' ? requestedMode : 'auto';
-    const allowSiteContext = useSiteContextEnabled(body);
     let taskType = detectTask(input, explicitTask);
+    const allowSiteContext = useSmartSiteContext(body, input, taskType);
     if (!input) {
       writeSse(res, 'error', { error: 'message required' });
       res.end();
@@ -5890,8 +6235,9 @@ module.exports = function createAgentRoutes(deps) {
     let plan = null;
     try {
       const incomingHistory = normalizeAgentMessages(body.history);
-      const incomingImages = normalizeAgentImages(body.images).slice(0, 4);
+      let incomingImages = normalizeAgentImages(body.images).slice(0, 4);
       const incomingDocuments = normalizeAgentDocuments(body.documents);
+      const attachmentIds = normalizeAgentAttachmentIds(body.attachment_ids || body.attachmentIds);
       let baseMessages = incomingHistory;
       let existingDraft = null;
       let sessionSummary = '';
@@ -5902,8 +6248,11 @@ module.exports = function createAgentRoutes(deps) {
           sessionSummary = existingDraft.summary || '';
         }
       }
+      if (existingDraft && attachmentIds.length) await attachmentStore.bindToDraft(attachmentIds, existingDraft.id, auth);
+      const sessionAttachments = await loadSessionAttachmentContext(attachmentIds, existingDraft && existingDraft.id, auth, input, steps, sources);
+      incomingImages = incomingImages.concat(sessionAttachments.images).slice(0, 4);
       const modelHistory = buildAgentHistory(sessionSummary, baseMessages);
-      const documentContext = await parseIncomingDocumentContext(incomingDocuments, auth, steps, sources);
+      const documentContext = (await parseIncomingDocumentContext(incomingDocuments, auth, steps, sources)).concat(sessionAttachments.context);
       const planningInput = input
         + (incomingImages.length ? '\n\n[用户本轮附带了图片，可作为本轮视觉输入。]' : '')
         + (documentContext.length ? '\n\n[用户本轮上传文件解析摘要]\n' + formatContext(documentContext) : (incomingDocuments.length ? '\n\n[用户本轮上传了文件，但正文还没有解析成功。]' : ''));
@@ -5911,7 +6260,7 @@ module.exports = function createAgentRoutes(deps) {
       writeSse(res, 'status', { stage: 'planning', message: '正在规划工具' });
       const planStep = toolMeta('agent_plan', 'AI 规划工具', 'projectAgent', 'running');
       steps.push(planStep);
-      plan = await planAgentRun(planningInput, modelHistory, auth, explicitTask, { allowSiteContext: allowSiteContext });
+      plan = await planAgentRun(planningInput, modelHistory, auth, explicitTask, { allowSiteContext: allowSiteContext, rawInput: input });
       plan.images = incomingImages;
       taskType = plan.task_type || taskType;
       planStep.status = 'done';
@@ -5928,6 +6277,50 @@ module.exports = function createAgentRoutes(deps) {
       writeSse(res, 'status', { stage: 'context', message: '正在读取上下文' });
       const context = documentContext.concat(await gatherContextFromPlan(input, plan, auth, steps, sources, agentMode, { allowSiteContext: allowSiteContext }));
       writeSse(res, 'context', { tools: steps, sources: sources });
+
+      if (parseImageCommand(input)) {
+        const generated = generatedImageFromContext(context);
+        if (!generated.url) throw new Error(generated.error);
+        const output = '\u56fe\u7247\u5df2\u751f\u6210\u3002';
+        const title = titleFor('image_generation', input);
+        const nextMessages = baseMessages.concat([
+          { role: 'user', content: input, images: incomingImages },
+          { role: 'assistant', content: output + '\n' + generated.url }
+        ]);
+        const compacted = await compactAgentConversation(nextMessages, sessionSummary);
+        const draftPayload = {
+          user_id: auth.id || 0,
+          username: auth.username || '',
+          task_type: 'image_generation',
+          input: input,
+          tools: steps,
+          sources: sources,
+          output: output,
+          title: existingDraft && existingDraft.title ? existingDraft.title : title,
+          messages: compacted.messages,
+          summary: compacted.summary,
+          message_count: compacted.message_count,
+          last_compacted_at: compacted.last_compacted_at || (existingDraft && existingDraft.last_compacted_at) || 0
+        };
+        const draft = existingDraft
+          ? await draftStore.update(existingDraft.id, auth, draftPayload)
+          : await draftStore.save(draftPayload);
+        if (attachmentIds.length && draft && draft.id) await attachmentStore.bindToDraft(attachmentIds, draft.id, auth);
+        writeSse(res, 'done', {
+          ok: true,
+          task_type: 'image_generation',
+          agent_mode: agentMode,
+          reply: output,
+          output: output,
+          image_url: generated.url,
+          images: [generated.url],
+          tools: steps,
+          sources: sources,
+          draft: draft
+        });
+        res.end();
+        return;
+      }
 
       steps.push(toolMeta('model_generate', '生成草稿', 'projectAgent', 'running'));
       writeSse(res, 'status', { stage: 'generating', message: '正在生成内容' });
@@ -5979,6 +6372,7 @@ module.exports = function createAgentRoutes(deps) {
       const draft = existingDraft
         ? await draftStore.update(existingDraft.id, auth, draftPayload)
         : await draftStore.save(draftPayload);
+      if (attachmentIds.length && draft && draft.id) await attachmentStore.bindToDraft(attachmentIds, draft.id, auth);
 
       writeSse(res, 'done', {
         ok: true,
@@ -6017,6 +6411,7 @@ module.exports = function createAgentRoutes(deps) {
       weekly_report: '周报草稿',
       project_review: '项目复盘',
       research: '资料整理',
+      image_generation: 'AI生图',
       free_writing: '自由写作'
     };
     const clean = input.replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
@@ -6024,6 +6419,55 @@ module.exports = function createAgentRoutes(deps) {
   }
 
   return {
+    '/api/agent/attachments/upload': async function(body, cb) {
+      const auth = body._auth || {};
+      const filename = String(body._originalName || body.filename || 'attachment').trim();
+      const tempPath = String(body._tempPath || '');
+      if (!tempPath || !fs.existsSync(tempPath)) { cb({ error: 'missing uploaded file' }); return; }
+      if (!/\.(xlsx|xls|xlsm|csv|pdf|docx|doc|txt|md|png|jpe?g|webp|gif|bmp)$/i.test(filename)) {
+        cb({ error: '仅支持 Excel、CSV、PDF、Word、文本和图片文件' });
+        return;
+      }
+      try {
+        let attachment = await attachmentStore.createFromTemp({
+          tempPath: tempPath,
+          filename: filename,
+          mime: body.mime || body.mimetype || body.type || '',
+          draftId: body.draft_id || body.draftId,
+          user: auth
+        });
+        if (attachment.kind === 'document' && !attachment.parsed_length && !/\.(txt|md)$/i.test(filename)) {
+          const parser = routes['/api/workflow/parse-document'];
+          const stored = await attachmentStore.fileData(attachment.id, auth);
+          if (parser && stored && stored.base64) {
+            const parsed = await toPromise(parser, {
+              _auth: auth,
+              filename: filename,
+              size: attachment.size,
+              mime: attachment.mime,
+              file_data: stored.base64
+            });
+            await attachmentStore.saveParsed(attachment.id, auth, parsed && parsed.text
+              ? { text: parsed.text, summary: filename + '，已提取 ' + String(parsed.text).length + ' 个字符', metadata: { title: parsed.title || '', ocr: Boolean(parsed.ocr) } }
+              : { error: parsed && (parsed.error || parsed.message) || '没有提取到可用内容' });
+          }
+        }
+        const list = await attachmentStore.listByDraft(body.draft_id || body.draftId, auth);
+        attachment = list.find(function(item) { return item.id === attachment.id; }) || attachment;
+        cb({ ok: attachment.status !== 'failed', attachment: attachment });
+      } catch (e) {
+        cb({ error: e.message || String(e) });
+      }
+    },
+
+    '/api/agent/attachments/list': function(body, cb) {
+      const draftId = body.draft_id || body.draftId;
+      if (!draftId) { cb({ ok: true, attachments: [] }); return; }
+      attachmentStore.listByDraft(draftId, body._auth || {}).then(function(items) {
+        cb({ ok: true, attachments: items });
+      }).catch(function(e) { cb({ error: e.message || String(e), attachments: [] }); });
+    },
+
     '/api/agent/tools/preview': function(body, cb) {
       const input = String(body.message || body.input || body.prompt || '').trim();
       const auth = body._auth || {};
@@ -6216,7 +6660,9 @@ module.exports = function createAgentRoutes(deps) {
     '/api/agent/drafts/delete': function(body, cb) {
       const id = body.id || body.draft_id || body.draftId;
       if (!id) { cb({ error: 'draft id required' }); return; }
-      draftStore.remove(id, body._auth || {}).then(function(ok) {
+      const auth = body._auth || {};
+      draftStore.remove(id, auth).then(async function(ok) {
+        if (ok) await attachmentStore.removeByDraft(id, auth);
         cb(ok ? { ok: true } : { error: 'draft not found' });
       }).catch(function(e) {
         cb({ error: e.message || String(e) });
@@ -6245,6 +6691,7 @@ module.exports._test = {
   detectGroupScope: detectGroupScope,
   asksForWorkSummary: asksForWorkSummary,
   asksForPlatformData: asksForPlatformData,
+  parseImageCommand: parseImageCommand,
   detectTask: detectTask,
   previewIntent: previewIntent
 };

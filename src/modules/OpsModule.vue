@@ -42,6 +42,53 @@
       </span>
     </div>
 
+    <section v-if="!isDepartmentView && !isDataManageView" class="strategy-board" :class="{ collapsed: !strategyExpanded }">
+      <div class="strategy-heading">
+        <div>
+          <span class="strategy-kicker">WEEKLY STRATEGY</span>
+          <strong>战略落地事项</strong>
+          <small>建议维护 2–3 项，勾选结果将同步到项目助手周报</small>
+        </div>
+        <button class="strategy-toggle" type="button" :aria-expanded="strategyExpanded" @click="strategyExpanded = !strategyExpanded">
+          <span class="strategy-progress" :class="{ done: strategyItems.length && strategyCompletedCount === strategyItems.length }">
+            {{ strategyCompletedCount }}/{{ strategyItems.length }} 已完成
+          </span>
+          <span class="strategy-toggle-icon">{{ strategyExpanded ? '收起' : '展开' }} {{ strategyExpanded ? '⌃' : '⌄' }}</span>
+        </button>
+      </div>
+      <template v-if="strategyExpanded">
+        <div v-if="!selectedMonth" class="strategy-empty">请选择具体月份后维护战略事项</div>
+        <div v-else-if="strategyLoading" class="strategy-empty">正在读取战略事项…</div>
+        <template v-else>
+        <div v-for="item in strategyItems" :key="item.id" class="strategy-item" :class="{ completed: item.completed }">
+          <label class="strategy-check" title="由负责人确认是否完成">
+            <input type="checkbox" v-model="item.completed" @change="saveStrategyItem(item)" />
+            <span></span>
+          </label>
+          <input
+            class="strategy-content"
+            v-model="item.content"
+            maxlength="300"
+            aria-label="战略事项"
+            @change="saveStrategyItem(item)"
+            @keyup.enter="$event.target.blur()"
+          />
+          <button class="strategy-delete" type="button" title="删除事项" @click="removeStrategyItem(item)">删除</button>
+        </div>
+        <div class="strategy-add">
+          <input
+            class="inp"
+            v-model.trim="newStrategyText"
+            maxlength="300"
+            placeholder="填写本月需要在周报跟进的战略事项"
+            @keyup.enter="addStrategyItem"
+          />
+          <button class="btn btn-primary btn-sm" type="button" :disabled="strategySaving || !newStrategyText" @click="addStrategyItem">添加事项</button>
+        </div>
+        </template>
+      </template>
+    </section>
+
     <section v-if="isDataManageView" class="data-manage-board">
       <div class="data-manage-toolbar">
         <div class="data-manage-title">
@@ -416,21 +463,6 @@
         </div>
       </div>
       <div class="department-target-grid">
-        <article class="department-target-card">
-          <div class="target-card-head">
-            <span>流水目标</span>
-            <strong>{{ departmentTargetSummary.revenueRate }}%</strong>
-          </div>
-          <div class="target-card-main">
-            <em>已完成 ￥{{ departmentSummary.total.toLocaleString() }}</em>
-            <label>
-              <span>月目标</span>
-              <input class="inp target-input" type="number" min="0" step="1000" v-model.number="departmentTargetDraft.revenue" @change="saveDepartmentTargets" @keyup.enter="$event.target.blur()" />
-            </label>
-          </div>
-          <div class="target-progress"><i :style="{ width: Math.min(departmentTargetSummary.revenueRate, 100) + '%' }"></i></div>
-          <small>还差 ￥{{ departmentTargetSummary.revenueGap.toLocaleString() }}</small>
-        </article>
         <article class="department-target-card">
           <div class="target-card-head">
             <span>毛利目标</span>
@@ -908,13 +940,16 @@
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import {
   addProfit,
+  deleteProfitStrategyItem,
   deleteProfit,
+  listProfitStrategyItems,
   listProfitTargets,
   listProfits,
   parseProfitFile,
   parseProfitText as parseProfitInput,
   pullProfitsFromWecom,
   saveProfitTarget as saveProfitTargetRemote,
+  saveProfitStrategyItem as saveProfitStrategyItemRemote,
   syncProfitRecords,
   updateProfit
 } from '../api/profit'
@@ -1099,6 +1134,13 @@ const selectedMonth = ref(new Date().getMonth() + 1)
 const availableYears = [currentYear, currentYear - 1, currentYear - 2]
 const profitTargets = ref(loadProfitTargets())
 const targetDraft = ref(0)
+const strategyItems = ref([])
+const strategyLoading = ref(false)
+const strategySaving = ref(false)
+const strategyExpanded = ref(false)
+const newStrategyText = ref('')
+let strategyLoadToken = 0
+const strategyCompletedCount = computed(() => strategyItems.value.filter(item => item.completed).length)
 const departmentTargetDraft = reactive({
   revenue: 0,
   margin: 0
@@ -1287,6 +1329,7 @@ function onFilterChange() {
     else loadProfitData()
   }
   onFilterChange.lastYear = selectedYear.value
+  if (!isDepartmentView.value && !isDataManageView.value) loadStrategyItems()
 }
 onFilterChange.lastYear = selectedYear.value
 
@@ -1302,6 +1345,7 @@ async function switchGroup(id) {
   activeGroup.value = id
   syncTargetDraft()
   loadProfitData({ silent: !!profitLoadedGroups[id] })
+  loadStrategyItems()
 }
 
 async function switchDataManage() {
@@ -1316,6 +1360,83 @@ function toggleDataManagePanel(panel) {
 }
 
 watch([selectedYear, selectedMonth, activeGroup], syncTargetDraft)
+
+function strategyScopePayload(extra = {}) {
+  return {
+    grp: currentGroupLabel.value,
+    year: Number(selectedYear.value),
+    month: Number(selectedMonth.value),
+    ...extra
+  }
+}
+
+async function loadStrategyItems() {
+  if (!selectedMonth.value || isDepartmentView.value || isDataManageView.value) {
+    strategyItems.value = []
+    return
+  }
+  const token = ++strategyLoadToken
+  strategyLoading.value = true
+  try {
+    const data = await listProfitStrategyItems(strategyScopePayload())
+    if (token !== strategyLoadToken) return
+    strategyItems.value = (data.items || []).map(item => ({ ...item, completed: Boolean(item.completed) }))
+  } catch (e) {
+    if (token === strategyLoadToken) showToast('战略事项读取失败：' + (e.message || e), 'error')
+  } finally {
+    if (token === strategyLoadToken) strategyLoading.value = false
+  }
+}
+
+async function addStrategyItem() {
+  const content = newStrategyText.value.trim()
+  if (!content || !selectedMonth.value || strategySaving.value) return
+  strategySaving.value = true
+  try {
+    await saveProfitStrategyItemRemote(strategyScopePayload({
+      content,
+      completed: false,
+      sortOrder: strategyItems.value.length
+    }))
+    newStrategyText.value = ''
+    await loadStrategyItems()
+  } catch (e) {
+    showToast('战略事项添加失败：' + (e.message || e), 'error')
+  } finally {
+    strategySaving.value = false
+  }
+}
+
+async function saveStrategyItem(item) {
+  const content = String(item.content || '').trim()
+  if (!content) {
+    showToast('战略事项不能为空', 'error')
+    await loadStrategyItems()
+    return
+  }
+  try {
+    await saveProfitStrategyItemRemote(strategyScopePayload({
+      id: item.id,
+      content,
+      completed: Boolean(item.completed),
+      sortOrder: item.sort_order || 0
+    }))
+    item.content = content
+  } catch (e) {
+    showToast('战略事项保存失败：' + (e.message || e), 'error')
+    await loadStrategyItems()
+  }
+}
+
+async function removeStrategyItem(item) {
+  if (!await confirmAction({ title: '删除战略事项', message: '删除后不会再出现在周报中，确认删除吗？', confirmText: '删除' })) return
+  try {
+    await deleteProfitStrategyItem(strategyScopePayload({ id: item.id }))
+    strategyItems.value = strategyItems.value.filter(row => row.id !== item.id)
+  } catch (e) {
+    showToast('战略事项删除失败：' + (e.message || e), 'error')
+  }
+}
 
 // ---- calc ----
 const calcType = ref('daizuo')
@@ -3064,6 +3185,7 @@ onMounted(() => {
   } else {
     loadProfitData()
     loadDepartmentData({ silent: true })
+    loadStrategyItems()
   }
   window.addEventListener('usagi:agent-action', handleAgentAction)
   consumePendingAgentAction()
@@ -3431,7 +3553,7 @@ async function sendAiChat() {
 .department-hero-stats strong { font-size: 16px; color: var(--text, #e0d8ff); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .department-target-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .department-target-card {
@@ -3901,6 +4023,135 @@ async function sendAiChat() {
   font-size: 12px;
   text-align: right;
 }
+.strategy-board {
+  margin-bottom: 12px;
+  padding: 14px;
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  border-radius: 12px;
+  background:
+    linear-gradient(135deg, rgba(245, 158, 11, 0.08), transparent 42%),
+    var(--surface, #1a1a2e);
+}
+.strategy-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+}
+.strategy-board.collapsed {
+  padding-block: 10px;
+}
+.strategy-board.collapsed .strategy-heading {
+  margin-bottom: 0;
+}
+.strategy-heading > div {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 3px 9px;
+}
+.strategy-heading strong { font-size: 15px; color: var(--text, #f4f0ff); }
+.strategy-heading small {
+  grid-column: 2;
+  color: var(--text-muted, #88829b);
+  font-size: 11px;
+}
+.strategy-kicker {
+  grid-row: 1 / span 2;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  padding-right: 9px;
+  border-right: 2px solid #f59e0b;
+  color: #f59e0b;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+.strategy-progress {
+  flex: none;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.13);
+  color: #fbbf24;
+  font-size: 11px;
+  font-weight: 700;
+}
+.strategy-progress.done { background: rgba(34, 197, 94, 0.14); color: #22c55e; }
+.strategy-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted, #88829b);
+  cursor: pointer;
+}
+.strategy-toggle-icon {
+  min-width: 42px;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: right;
+}
+.strategy-toggle:hover .strategy-toggle-icon { color: var(--text, #f4f0ff); }
+.strategy-item,
+.strategy-add {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 38px;
+}
+.strategy-item + .strategy-item { border-top: 1px dashed rgba(148, 163, 184, 0.13); }
+.strategy-check { flex: none; cursor: pointer; }
+.strategy-check input { position: absolute; opacity: 0; pointer-events: none; }
+.strategy-check span {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid #f59e0b;
+  border-radius: 6px;
+  transition: 0.15s ease;
+}
+.strategy-check input:checked + span { background: #22c55e; border-color: #22c55e; }
+.strategy-check input:checked + span::after {
+  content: '';
+  display: block;
+  width: 8px;
+  height: 4px;
+  margin: 4px 0 0 4px;
+  border-left: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  transform: rotate(-45deg);
+}
+.strategy-content {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 2px;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  outline: none;
+  background: transparent;
+  color: var(--text, #f4f0ff);
+  font: inherit;
+  font-size: 13px;
+}
+.strategy-content:focus { border-bottom-color: rgba(245, 158, 11, 0.55); }
+.strategy-item.completed .strategy-content { color: var(--text-muted, #88829b); text-decoration: line-through; }
+.strategy-delete {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted, #88829b);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  opacity: 0.55;
+}
+.strategy-delete:hover { color: #ef4444; opacity: 1; }
+.strategy-add { margin-top: 8px; padding-top: 10px; border-top: 1px solid rgba(245, 158, 11, 0.18); }
+.strategy-add .inp { flex: 1; min-width: 0; }
+.strategy-empty { padding: 10px 0 2px; color: var(--text-muted, #88829b); font-size: 12px; }
 .data-manage-board {
   display: flex;
   flex-direction: column;
@@ -4454,6 +4705,11 @@ async function sendAiChat() {
   .target-input {
     flex: 0 1 160px;
   }
+  .strategy-heading { align-items: flex-start; }
+  .strategy-heading > div { grid-template-columns: 1fr; }
+  .strategy-kicker { display: none; }
+  .strategy-heading small { grid-column: 1; }
+  .strategy-add { align-items: stretch; flex-direction: column; }
   .kpi-grid {
     grid-template-columns: 1fr;
   }

@@ -8,15 +8,16 @@ function applyScheduleCollaborativePreset() {
 
 module.exports = function createScheduleRoutes(deps) {
   const root = deps.root || path.join(__dirname, '..', '..');
+  const callModelText = deps.callModelText;
   const dbPath = path.join(root, 'data', 'schedule.db');
   const uploadDir = path.join(root, 'public', 'uploads', 'schedule-docs');
   const scheduleGroups = [
     { label: '内容一部', aliases: ['内容一组'], leader: '薛荐轩', members: ['薛荐轩', '廖李星', '高明镇', '林孝添', '叶子健', '许国锬', '许树杰', '林语婷', '许梦婷'], accounts: ['最游话说', '薛定谔的机', '李野王SG', '游电工厂', '硬件侠', '情风师兄', '上官北丶', '王路飞CP', '素材'] },
-    { label: '内容二组', leader: '傅思敏', members: ['傅思敏', '赵良杰', '陈乐恒', '吴恒', '李扬林', '施律彬', '罗晓棋'], accounts: ['痞仔伯爵', '暴走星号键', '雷鸭Fist', '报告砖家', '沙雕101', '网瘾少女一条', '素材'] },
+    { label: '内容二组', leader: '傅思敏', members: ['傅思敏', '赵良杰', '陈乐恒', '吴恒', '李扬林', '施律彬', '罗晓棋', '丁鸿'], accounts: ['痞仔伯爵', '暴走星号键', '雷鸭Fist', '报告砖家', '沙雕101', '网瘾少女一条', '素材'] },
     { label: '内容三组', leader: '曹媛', members: ['曹媛', '陈泓睿', '林文涛', '刘佳琳', '肖子璇'], accounts: ['策划克星阿强', '中二探长', '团子好贵', '嘿小虎', '灵梦小师妹', '跑腿的包子', '娱乐小狮酱', '甄有话说', '素材', '饭十七', '皮皮说游戏'] },
     { label: '内容四组', leader: '陈健伊', members: ['姚希', '陈健伊', '宋丽佳', '林宇辰'], accounts: ['天机妹', '花蛮楼', '麦小雯', '夏天丶Cat', '有事找学姐', '小张同学', '素材'] },
     { label: '内容五组', leader: '杨鸿霆', members: ['朱信宇', '林心语', '商光涵', '杨鸿霆', '吴楷煌'], accounts: ['游小妹', '游热娃子', '超玩教授', 'Lee小强', '木游话说', '麦冬冬', '素材'] },
-    { label: '内容六组', leader: '刘登魁', members: ['张莹珊', '刘思嫚', '吴皓轩', '邓姝', '叶进生', '叶颖', '刘登魁'], accounts: ['花无缺', '葵仔不想肝', '游戏永动机', '畅玩百晓生', '素材'] },
+    { label: '内容六组', leader: '刘登魁', members: ['张莹珊', '刘思嫚', '吴皓轩', '邓姝', '叶进生', '叶颖', '刘登魁', '陈雯淅'], accounts: ['花无缺', '葵仔不想肝', '游戏永动机', '畅玩百晓生', '素材'] },
     { label: 'MCN经纪组', aliases: ['MCN经济组', '经济组'], leader: '', members: ['张家豪', '钟文祯', '龙星羽', '吴羿玄'], accounts: ['素材'] }
   ];
   function normalizeGroupKey(value) {
@@ -38,6 +39,172 @@ module.exports = function createScheduleRoutes(deps) {
   }
 
   const validGroupNames = new Set(scheduleGroups.flatMap(group => [group.label].concat(group.aliases || [])));
+  const todoImportNoiseLines = new Set([
+    '账号池',
+    '流水看板',
+    '文案工作台',
+    '项目助手',
+    '排期看板',
+    '数据看板'
+  ]);
+
+  function cleanTodoImportBlock(block) {
+    return String(block || '')
+      .replace(/\r/g, '')
+      .split('\n')
+      .map(function(line) { return line.trim(); })
+      .filter(function(line) { return line && !todoImportNoiseLines.has(line); })
+      .join('\n')
+      .replace(/^\s*(?:[一二三四五六七八九十百]+|\d+)\s*[、.．]\s*/, '')
+      .trim()
+      .replace(/[；;。\s]+$/, '');
+  }
+
+  function extractModelJson(value) {
+    const text = String(value || '').replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
+    if (!text) throw new Error('AI returned empty content');
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (error) {
+      const arrayMatch = text.match(/\[[\s\S]*\]/);
+      const objectMatch = text.match(/\{[\s\S]*\}/);
+      const candidate = arrayMatch ? arrayMatch[0] : (objectMatch ? objectMatch[0] : '');
+      if (!candidate) throw new Error('AI did not return JSON');
+      parsed = JSON.parse(candidate);
+    }
+    return Array.isArray(parsed) ? parsed : (Array.isArray(parsed.items) ? parsed.items : []);
+  }
+
+  function todoImportDateText(date) {
+    return [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, '0'),
+      String(date.getDate()).padStart(2, '0')
+    ].join('-');
+  }
+
+  function normalizeTodoImportItem(item, blocks) {
+    const blockIndex = Number(item && item.blockIndex);
+    if (!Number.isInteger(blockIndex) || blockIndex < 0 || blockIndex >= blocks.length) return null;
+    let group = findScheduleGroupByName(item && item.groupName);
+    let assignee = String(item && item.assignee || '').trim();
+    if (group && assignee) {
+      const member = group.members.find(function(name) {
+        return name === assignee || name.endsWith(assignee) || (assignee.length >= 2 && name.includes(assignee));
+      });
+      if (member) assignee = member;
+    }
+    if (!group && assignee) {
+      group = scheduleGroups.find(function(candidate) {
+        return candidate.members.some(function(name) {
+          return name === assignee || name.endsWith(assignee) || (assignee.length >= 2 && name.includes(assignee));
+        });
+      }) || null;
+    }
+    const dueDate = String(item && item.dueDate || '').slice(0, 10);
+    const dueTime = String(item && item.dueTime || '23:00').slice(0, 5);
+    return {
+      blockIndex,
+      title: cleanTodoImportBlock(blocks[blockIndex]),
+      groupName: group ? group.label : String(item && item.groupName || '').trim(),
+      assignee,
+      sourceDeadline: String(item && item.sourceDeadline || '').trim(),
+      dueDate,
+      dueTime: /^\d{2}:\d{2}$/.test(dueTime) ? dueTime : '23:00'
+    };
+  }
+
+  function validateTodoImportItems(items, blocks) {
+    const errors = [];
+    const seenBlocks = new Set();
+    items.forEach(function(item, index) {
+      if (!item) {
+        errors.push('第 ' + (index + 1) + ' 条结构无效');
+        return;
+      }
+      seenBlocks.add(item.blockIndex);
+      const group = findScheduleGroupByName(item.groupName);
+      if (!group) errors.push('第 ' + (index + 1) + ' 条小组无效：' + item.groupName);
+      if (!item.assignee) errors.push('第 ' + (index + 1) + ' 条缺负责人');
+      if (group && item.assignee && !group.members.includes(item.assignee)) {
+        errors.push('第 ' + (index + 1) + ' 条负责人不属于 ' + group.label + '：' + item.assignee);
+      }
+      const block = String(blocks[item.blockIndex] || '');
+      const hasDeadline = /(20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}|\d{1,2}月\d{1,2}日?|明日|明天|本周[一二三四五六日天]|下周[一二三四五六日天])/.test(block);
+      if (hasDeadline && !/^\d{4}-\d{2}-\d{2}$/.test(item.dueDate)) {
+        errors.push('第 ' + (index + 1) + ' 条有时限但未解析出日期');
+      }
+    });
+    blocks.forEach(function(block, index) {
+      if (!seenBlocks.has(index)) errors.push('漏掉第 ' + (index + 1) + ' 个大项');
+    });
+    return errors;
+  }
+
+  function todoImportSystemPrompt() {
+    return [
+      '你是部门待办结构化解析器，只输出 JSON 数组，不要解释，不要 Markdown。',
+      '输入已经按顶级大项分成 blocks；每个 block 必须至少输出一条，绝不能把 block 内的 1、2、3、4 等子项拆成独立待办。',
+      '若一个大项明确分配给多个“小组+负责人”，为每组各输出一条，但 blockIndex 相同。',
+      '字段固定为 blockIndex、groupName、assignee、sourceDeadline、dueDate、dueTime。',
+      'groupName 必须从给定小组目录选择规范名称；assignee 必须是该小组成员的完整姓名。',
+      '解析“内容六组，刘登魁”“内容五组（杨鸿霆）、内容三组（陈泓睿）”等行内写法。',
+      '把明日、本周三、下周一等转换为 YYYY-MM-DD；“前/前完成”仍取当天，未写时间默认 23:00；完全没写时限则 dueDate 为空。',
+      '忽略账号池、流水看板、文案工作台、项目助手等误粘贴的导航词。'
+    ].join('\n');
+  }
+
+  async function parseScheduleTodosWithAi(source, inputBlocks) {
+    if (typeof callModelText !== 'function') throw new Error('AI model is not configured');
+    const blocks = (Array.isArray(inputBlocks) ? inputBlocks : [])
+      .map(function(block) { return String(block || '').trim(); })
+      .filter(Boolean)
+      .slice(0, 100);
+    if (!blocks.length) throw new Error('没有可解析的大项');
+    const now = new Date();
+    const directory = scheduleGroups.map(function(group) {
+      return {
+        groupName: group.label,
+        aliases: group.aliases || [],
+        members: group.members
+      };
+    });
+    const basePrompt = [
+      '当前日期：' + todoImportDateText(now) + '（Asia/Shanghai）。',
+      '小组目录：' + JSON.stringify(directory),
+      'blocks：' + JSON.stringify(blocks.map(function(text, blockIndex) { return { blockIndex, text }; }))
+    ].join('\n\n');
+    let lastOutput = '';
+    let lastErrors = [];
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const repair = attempt === 1 ? '' : [
+        '',
+        '上次输出未通过校验：' + lastErrors.join('；'),
+        '上次输出：' + String(lastOutput).slice(0, 8000),
+        '请重新输出完整 JSON 数组并修正全部问题。'
+      ].join('\n');
+      lastOutput = await callModelText(
+        todoImportSystemPrompt(),
+        basePrompt + repair,
+        { model: process.env.CHAT_MODEL || process.env.FHL_DEFAULT_MODEL || 'gpt-5.5', temperature: 0.1, maxTokens: 5000, timeoutMs: 120000 }
+      );
+      let rawItems;
+      try {
+        rawItems = extractModelJson(lastOutput);
+      } catch (error) {
+        lastErrors = [error.message];
+        continue;
+      }
+      const items = rawItems.map(function(item) {
+        return normalizeTodoImportItem(item, blocks);
+      }).filter(Boolean);
+      lastErrors = validateTodoImportItems(items, blocks);
+      if (!lastErrors.length) return { items, attempts: attempt };
+    }
+    throw new Error('AI 连续 3 次解析未通过校验：' + lastErrors.join('；'));
+  }
+
   const accountToGroups = scheduleGroups.reduce(function(map, group) {
     group.accounts.forEach(function(account) {
       if (!map[account]) map[account] = [];
@@ -94,6 +261,11 @@ module.exports = function createScheduleRoutes(deps) {
           doc_title TEXT DEFAULT '',
           doc_url TEXT DEFAULT '',
           doc_kind TEXT DEFAULT '',
+          competition_mode TEXT DEFAULT 'none',
+          competition_category TEXT DEFAULT '',
+          competition_start_date TEXT DEFAULT '',
+          competition_end_date TEXT DEFAULT '',
+          cpm_guaranteed_volume REAL DEFAULT 0,
           created_at INTEGER DEFAULT (strftime('%s', 'now'))
         )
       `);
@@ -294,6 +466,11 @@ module.exports = function createScheduleRoutes(deps) {
       database.run("ALTER TABLE schedules ADD COLUMN parallel_key TEXT DEFAULT ''", function() {});
       database.run("ALTER TABLE schedules ADD COLUMN schedule_hidden INTEGER DEFAULT 0", function() {});
       database.run("ALTER TABLE schedules ADD COLUMN linked_parent_id INTEGER DEFAULT NULL", function() {});
+      database.run("ALTER TABLE schedules ADD COLUMN competition_mode TEXT DEFAULT 'none'", function() {});
+      database.run("ALTER TABLE schedules ADD COLUMN competition_category TEXT DEFAULT ''", function() {});
+      database.run("ALTER TABLE schedules ADD COLUMN competition_start_date TEXT DEFAULT ''", function() {});
+      database.run("ALTER TABLE schedules ADD COLUMN competition_end_date TEXT DEFAULT ''", function() {});
+      database.run("ALTER TABLE schedules ADD COLUMN cpm_guaranteed_volume REAL DEFAULT 0", function() {});
     });
   }
 
@@ -387,6 +564,63 @@ module.exports = function createScheduleRoutes(deps) {
       }
     }
     return normalized;
+  }
+
+  function competitionMode(task) {
+    const mode = String(task && task.competition_mode || '').trim();
+    return mode === 'hard' || mode === 'soft' ? mode : 'none';
+  }
+
+  function competitionWindow(task) {
+    const date = String(task && task.date || '').trim();
+    const start = String(task && task.competition_start_date || date).trim();
+    const end = String(task && task.competition_end_date || start).trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return null;
+    return start <= end ? { start: start, end: end } : { start: end, end: start };
+  }
+
+  function findCompetitionConflicts(changedTasks, oldRows, deletedIds) {
+    const changedIds = new Set((changedTasks || []).map(function(task) { return normalizeTaskId(task && task.id); }).filter(Boolean));
+    const deletedIdSet = new Set((deletedIds || []).map(normalizeTaskId).filter(Boolean));
+    const allTasks = (oldRows || []).filter(function(task) {
+      const id = normalizeTaskId(task && task.id);
+      return !changedIds.has(id) && !deletedIdSet.has(id);
+    }).concat(changedTasks || []);
+    const conflicts = [];
+    (changedTasks || []).forEach(function(candidate) {
+      const candidateId = normalizeTaskId(candidate && candidate.id);
+      const candidateDate = String(candidate && candidate.date || '').trim();
+      const candidateAccount = String(candidate && candidate.account || '').trim();
+      if (!candidateDate || !candidateAccount) return;
+      allTasks.forEach(function(blocker) {
+        if (normalizeTaskId(blocker && blocker.id) === candidateId) return;
+        if (String(blocker && blocker.account || '').trim() !== candidateAccount) return;
+        const mode = competitionMode(blocker);
+        const window = competitionWindow(blocker);
+        if (mode === 'none' || !window || candidateDate < window.start || candidateDate > window.end) return;
+        const isCommercial = String(candidate && candidate.type || '').trim() === '商单';
+        if (mode === 'hard' && !isCommercial) return;
+        conflicts.push({
+          mode: mode,
+          candidate: candidate,
+          blocker: blocker,
+          window: window
+        });
+      });
+    });
+    return conflicts;
+  }
+
+  function compactCompetitionConflicts(conflicts) {
+    return (conflicts || []).slice(0, 10).map(function(conflict) {
+      return {
+        mode: conflict.mode,
+        account: conflict.blocker.account || '',
+        content: conflict.blocker.content || '',
+        start_date: conflict.window.start,
+        end_date: conflict.window.end
+      };
+    });
   }
 
   function normalizeStackCount(task) {
@@ -495,8 +729,8 @@ module.exports = function createScheduleRoutes(deps) {
     }
 
     const stmt = database.prepare(`
-      INSERT INTO schedules (id, account, person, group_name, type, content, remark, date, status, progress, workflow_stage, participants_json, activity_json, stack_count, sort_order, parallel_key, schedule_hidden, linked_parent_id, doc_title, doc_url, doc_kind)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO schedules (id, account, person, group_name, type, content, remark, date, status, progress, workflow_stage, participants_json, activity_json, stack_count, sort_order, parallel_key, schedule_hidden, linked_parent_id, doc_title, doc_url, doc_kind, competition_mode, competition_category, competition_start_date, competition_end_date, cpm_guaranteed_volume)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         account = excluded.account,
         person = excluded.person,
@@ -517,7 +751,12 @@ module.exports = function createScheduleRoutes(deps) {
         linked_parent_id = excluded.linked_parent_id,
         doc_title = excluded.doc_title,
         doc_url = excluded.doc_url,
-        doc_kind = excluded.doc_kind
+        doc_kind = excluded.doc_kind,
+        competition_mode = excluded.competition_mode,
+        competition_category = excluded.competition_category,
+        competition_start_date = excluded.competition_start_date,
+        competition_end_date = excluded.competition_end_date,
+        cpm_guaranteed_volume = excluded.cpm_guaranteed_volume
     `);
 
     for (let i = 0; i < tasks.length; i++) {
@@ -543,7 +782,12 @@ module.exports = function createScheduleRoutes(deps) {
         Number.isFinite(Number(t.linked_parent_id)) ? Number(t.linked_parent_id) : null,
         t.doc_title || '',
         t.doc_url || '',
-        t.doc_kind || ''
+        t.doc_kind || '',
+        ['hard', 'soft'].includes(t.competition_mode) ? t.competition_mode : 'none',
+        t.competition_category || '',
+        t.competition_start_date || '',
+        t.competition_end_date || '',
+        Math.max(0, Number(t.cpm_guaranteed_volume) || 0)
       ]);
     }
 
@@ -610,13 +854,49 @@ module.exports = function createScheduleRoutes(deps) {
       status: task && task.status || '',
       progress: task && task.progress || '',
       workflow_stage: task && task.workflow_stage || '',
-      stack_count: task && task.stack_count || 1
+      stack_count: task && task.stack_count || 1,
+      competition_mode: task && task.competition_mode || 'none',
+      competition_category: task && task.competition_category || '',
+      competition_start_date: task && task.competition_start_date || '',
+      competition_end_date: task && task.competition_end_date || ''
+      , cpm_guaranteed_volume: Number(task && task.cpm_guaranteed_volume) || 0
     };
   }
 
-  function collectScheduleAuditEntries(oldRows, newTasks) {
+  function scheduleTaskFingerprint(task) {
+    return JSON.stringify({
+      id: normalizeTaskId(task && task.id),
+      account: task && task.account || '',
+      person: task && task.person || '',
+      group_name: task && task.group_name || '',
+      type: task && task.type || '',
+      content: task && task.content || '',
+      remark: task && task.remark || '',
+      date: task && task.date || '',
+      status: task && task.status || '',
+      progress: task && task.progress || '',
+      workflow_stage: task && task.workflow_stage || '',
+      participants_json: task && task.participants_json || '[]',
+      activity_json: task && task.activity_json || '[]',
+      stack_count: Number(task && task.stack_count) || 1,
+      sort_order: Number(task && task.sort_order) || 0,
+      parallel_key: task && task.parallel_key || '',
+      schedule_hidden: Number(task && task.schedule_hidden) ? 1 : 0,
+      linked_parent_id: Number(task && task.linked_parent_id) || null,
+      doc_title: task && task.doc_title || '',
+      doc_url: task && task.doc_url || '',
+      doc_kind: task && task.doc_kind || '',
+      competition_mode: ['hard', 'soft'].includes(task && task.competition_mode) ? task.competition_mode : 'none',
+      competition_category: task && task.competition_category || '',
+      competition_start_date: task && task.competition_start_date || '',
+      competition_end_date: task && task.competition_end_date || ''
+      , cpm_guaranteed_volume: Number(task && task.cpm_guaranteed_volume) || 0
+    });
+  }
+
+  function collectScheduleAuditEntries(oldRows, newTasks, deletedIds) {
     const oldById = new Map((oldRows || []).filter(row => row && row.id).map(row => [Number(row.id), row]));
-    const newById = new Map((newTasks || []).filter(task => task && task.id).map(task => [Number(task.id), task]));
+    const deletedSet = new Set((deletedIds || []).map(normalizeTaskId).filter(Boolean));
     const entries = [];
 
     (newTasks || []).forEach(function(task) {
@@ -666,7 +946,7 @@ module.exports = function createScheduleRoutes(deps) {
 
     (oldRows || []).forEach(function(row) {
       const id = normalizeTaskId(row.id);
-      if (!id || newById.has(id)) return;
+      if (!id || !deletedSet.has(id)) return;
       entries.push({
         action: 'schedule.task.delete',
         target_id: id,
@@ -678,8 +958,8 @@ module.exports = function createScheduleRoutes(deps) {
     return entries.slice(0, 30);
   }
 
-  function logScheduleTaskDiff(body, oldRows, newTasks) {
-    const entries = collectScheduleAuditEntries(oldRows, newTasks);
+  function logScheduleTaskDiff(body, oldRows, newTasks, deletedIds) {
+    const entries = collectScheduleAuditEntries(oldRows, newTasks, deletedIds);
     if (!entries.length) return;
     entries.forEach(function(entry) {
       logScheduleOperation(body, Object.assign({
@@ -777,13 +1057,23 @@ module.exports = function createScheduleRoutes(deps) {
         const normalizedTasks = tasks
           .map(function(task) { return normalizeTask(task, fallbackGroup); })
           .filter(function(task) { return allowedSet.has(task.group_name); });
-        const groupsToReplace = Array.from(new Set(
-          normalizedTasks
-            .map(function(task) { return task.group_name; })
-            .filter(function(groupName) { return allowedSet.has(groupName); })
+        const requestedDeletedIds = Array.from(new Set(
+          (Array.isArray(body.deletedIds) ? body.deletedIds : [])
+            .map(normalizeTaskId)
+            .filter(function(id) { return id && id > 0; })
         ));
+        const clientKnownIds = new Set(
+          (Array.isArray(body.knownIds) ? body.knownIds : [])
+            .map(normalizeTaskId)
+            .filter(function(id) { return id && id > 0; })
+        );
+        const baseTasksById = new Map(
+          (Array.isArray(body.baseTasks) ? body.baseTasks : [])
+            .map(function(task) { return [normalizeTaskId(task && task.id), task]; })
+            .filter(function(entry) { return entry[0] && entry[0] > 0; })
+        );
 
-        if (!groupsToReplace.length) {
+        if (!normalizedTasks.length && !requestedDeletedIds.length) {
           respond({ ok: true, count: 0 });
           return;
         }
@@ -796,7 +1086,8 @@ module.exports = function createScheduleRoutes(deps) {
             respond({ ok: false, error: revisionErr.message });
             return;
           }
-          if (hasBaseRevision && baseRevision !== currentMeta.revision) {
+          const revisionMismatched = hasBaseRevision && baseRevision !== currentMeta.revision;
+          if (revisionMismatched && body.mode !== 'patch') {
             respond({
               ok: false,
               code: 'schedule_conflict',
@@ -808,29 +1099,120 @@ module.exports = function createScheduleRoutes(deps) {
           }
 
           database.serialize(function() {
-            const scopedDelete = buildScopedDelete(auth, groupsToReplace);
+            const scopedDelete = buildScopedDelete(auth, allowedGroups);
             database.all(scopedDelete.sql.replace(/^DELETE FROM schedules WHERE /, 'SELECT * FROM schedules WHERE '), scopedDelete.params, function(readErr, oldRows) {
               if (readErr) {
                 respond({ ok: false, error: readErr.message });
                 return;
               }
-              database.run(scopedDelete.sql, scopedDelete.params, function(err) {
-                if (err) {
-                  respond({ ok: false, error: err.message });
+              database.all('SELECT * FROM schedules', [], function(allIdsErr, allIdRows) {
+                if (allIdsErr) {
+                  respond({ ok: false, error: allIdsErr.message });
                   return;
                 }
-                persistTasks(database, normalizedTasks, function(result) {
-                  if (!result || result.ok === false) {
-                    respond(result || { ok: false, error: 'save schedule failed' });
+                const authorizedIds = new Set((oldRows || []).map(function(row) { return normalizeTaskId(row.id); }).filter(Boolean));
+                const oldRowsById = new Map((oldRows || []).map(function(row) { return [normalizeTaskId(row.id), row]; }));
+                if (revisionMismatched && body.mode === 'patch') {
+                  const conflictIds = [];
+                  normalizedTasks.forEach(function(task) {
+                    const id = normalizeTaskId(task.id);
+                    const previous = oldRowsById.get(id);
+                    if (!previous) return;
+                    const baseTask = baseTasksById.get(id);
+                    if (!baseTask || scheduleTaskFingerprint(previous) !== scheduleTaskFingerprint(baseTask)) conflictIds.push(id);
+                  });
+                  requestedDeletedIds.forEach(function(id) {
+                    const previous = oldRowsById.get(id);
+                    if (!previous) return;
+                    const baseTask = baseTasksById.get(id);
+                    if (!baseTask || scheduleTaskFingerprint(previous) !== scheduleTaskFingerprint(baseTask)) conflictIds.push(id);
+                  });
+                  if (conflictIds.length) {
+                    respond({
+                      ok: false,
+                      code: 'schedule_conflict',
+                      error: '同一张排期卡片已被其他人修改，请确认最新内容后再保存',
+                      conflictIds: Array.from(new Set(conflictIds)),
+                      revision: currentMeta.revision,
+                      updated_at: currentMeta.updated_at
+                    });
                     return;
                   }
-                  bumpScheduleRevision(database, function(bumpErr, nextMeta) {
-                    if (bumpErr) {
-                      respond({ ok: false, error: bumpErr.message });
+                }
+                const globalIds = new Set((allIdRows || []).map(function(row) { return normalizeTaskId(row.id); }).filter(Boolean));
+                let nextId = Math.max(0, ...globalIds);
+                const idMap = {};
+                const remappedTasks = normalizedTasks.map(function(task) {
+                  const id = normalizeTaskId(task.id);
+                  if (!id || !globalIds.has(id) || (authorizedIds.has(id) && (!clientKnownIds.size || clientKnownIds.has(id)))) {
+                    if (id) globalIds.add(id);
+                    return task;
+                  }
+                  do { nextId += 1; } while (globalIds.has(nextId));
+                  globalIds.add(nextId);
+                  idMap[String(id)] = nextId;
+                  return Object.assign({}, task, { id: nextId });
+                });
+                const deleteIds = requestedDeletedIds.filter(function(id) { return authorizedIds.has(id); });
+                const deleteSet = new Set(deleteIds);
+                const tasksToPersist = remappedTasks.filter(function(task) {
+                  const id = normalizeTaskId(task.id);
+                  return !id || !deleteSet.has(id);
+                });
+                const competitionConflicts = findCompetitionConflicts(tasksToPersist, allIdRows, deleteIds);
+                const hardConflicts = competitionConflicts.filter(function(conflict) { return conflict.mode === 'hard'; });
+                if (hardConflicts.length) {
+                  respond({
+                    ok: false,
+                    code: 'competition_hard_conflict',
+                    error: '硬排竞时间内不允许新增商单',
+                    conflicts: compactCompetitionConflicts(hardConflicts)
+                  });
+                  return;
+                }
+                const softConflicts = competitionConflicts.filter(function(conflict) { return conflict.mode === 'soft'; });
+                if (softConflicts.length && !body.confirmSoftCompetition) {
+                  respond({
+                    ok: false,
+                    code: 'competition_soft_confirm',
+                    error: '软排竞时间内创建任务需要确认',
+                    conflicts: compactCompetitionConflicts(softConflicts)
+                  });
+                  return;
+                }
+                const deleteSql = deleteIds.length
+                  ? 'DELETE FROM schedules WHERE id IN (' + deleteIds.map(function() { return '?'; }).join(',') + ')'
+                  : 'DELETE FROM schedules WHERE 1=0';
+                database.run(deleteSql, deleteIds, function(err) {
+                  if (err) {
+                    respond({ ok: false, error: err.message });
+                    return;
+                  }
+                  persistTasks(database, tasksToPersist, function(result) {
+                    if (!result || result.ok === false) {
+                      respond(result || { ok: false, error: 'save schedule failed' });
                       return;
                     }
-                    logScheduleTaskDiff(body, oldRows || [], normalizedTasks);
-                    respond(Object.assign({}, result, { revision: nextMeta.revision, updated_at: nextMeta.updated_at }));
+                    bumpScheduleRevision(database, function(bumpErr, nextMeta) {
+                      if (bumpErr) {
+                        respond({ ok: false, error: bumpErr.message });
+                        return;
+                      }
+                      logScheduleTaskDiff(body, oldRows || [], tasksToPersist, deleteIds);
+                      if (typeof deps.onScheduleChange === 'function') {
+                        deps.onScheduleChange({
+                          type: 'tasks',
+                          revision: nextMeta.revision,
+                          updated_at: nextMeta.updated_at
+                        });
+                      }
+                      respond(Object.assign({}, result, {
+                        deleted: deleteIds.length,
+                        idMap,
+                        revision: nextMeta.revision,
+                        updated_at: nextMeta.updated_at
+                      }));
+                    });
                   });
                 });
               });
@@ -895,6 +1277,19 @@ module.exports = function createScheduleRoutes(deps) {
           cb({ ok: true, todos: rows || [] });
         }
       );
+    },
+
+    '/api/schedule/todos/parse': function(body, cb) {
+      const source = String(body.source || '').trim().slice(0, 50000);
+      if (!source) {
+        cb({ ok: false, error: 'source required' });
+        return;
+      }
+      parseScheduleTodosWithAi(source, body.blocks).then(function(result) {
+        cb({ ok: true, items: result.items, attempts: result.attempts, parser: 'ai' });
+      }).catch(function(error) {
+        cb({ ok: false, error: error.message || String(error) });
+      });
     },
 
     '/api/schedule/todos/save': function(body, cb) {

@@ -1,6 +1,6 @@
 ﻿const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const {
   accountDataPlatformCollectEnabled,
   chromeProfileDirectoryMap,
@@ -9,6 +9,11 @@ const {
   publishAccountCatalog,
   publishVolumeExcluded
 } = require('../lib/accountCatalog.cjs');
+const { requireProductionChrome } = require('../lib/productionChrome.cjs');
+const {
+  reserveBrowserCollection,
+  releaseBrowserCollection
+} = require('../lib/browserCollectionReservation.cjs');
 
 let XLSX = null;
 try { XLSX = require('xlsx'); } catch (e) { XLSX = null; }
@@ -31,9 +36,20 @@ module.exports = function createAccountDataRoutes(deps) {
     path.join(process.env.APPDATA || path.join(process.env.USERPROFILE || '', 'AppData', 'Roaming'), 'npm', 'node_modules', '@jackwener', 'opencli', 'dist', 'src', 'main.js');
   const openCliExtensionDir = process.env.OPENCLI_EXTENSION_DIR
     || path.join(process.env.USERPROFILE || '', '.opencli', 'chrome-extension', 'opencli-webstore-unpacked');
-  const scheduledHours = parseScheduledHours(process.env.ACCOUNT_DATA_SCHEDULE_HOURS) || [8, 16];
+  const scheduledHours = parseScheduledHours(process.env.ACCOUNT_DATA_SCHEDULE_HOURS) || [12];
+  const scheduledCollectEnabled = process.env.ACCOUNT_DATA_SCHEDULE_ENABLED !== 'false';
+  const collectAutoResumeEnabled = process.env.ACCOUNT_DATA_AUTO_RESUME_ENABLED === 'true';
+  const collectAutoResumeDelayMs = Math.max(
+    60 * 1000,
+    Number(process.env.ACCOUNT_DATA_AUTO_RESUME_DELAY_MS || 2 * 60 * 1000) || 2 * 60 * 1000
+  );
+  const collectAutoResumeMaxAttempts = Math.max(
+    0,
+    Number(process.env.ACCOUNT_DATA_AUTO_RESUME_MAX_ATTEMPTS || 2) || 0
+  );
   let collectProcess = null;
   let collectScheduler = null;
+  let collectRecoveryTimer = null;
   let lastScheduleSlot = '';
   let collectIndexCache = null;
   let activeLoginWindow = null;
@@ -41,6 +57,8 @@ module.exports = function createAccountDataRoutes(deps) {
   let dashboardCache = null;
   let dashboardRefreshPromise = null;
   let dashboardMaterializedCache = null;
+  let lastObservedCollectRunning = null;
+  let lastDashboardRefreshFinishedAt = '';
   const DASHBOARD_PREWARM_DELAY_MS = Number(process.env.ACCOUNT_DATA_DASHBOARD_PREWARM_DELAY_MS || 2500);
 
   const profileMeta = dashboardProfileMeta();
@@ -134,12 +152,7 @@ module.exports = function createAccountDataRoutes(deps) {
   }
 
   function chromeBin() {
-    const candidates = [
-      process.env.CHROME_BIN,
-      path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe'),
-      path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Google', 'Chrome', 'Application', 'chrome.exe')
-    ].filter(Boolean);
-    return candidates.find(item => fs.existsSync(item)) || candidates[0] || 'chrome.exe';
+    return requireProductionChrome([process.env.ACCOUNT_DATA_CHROME_BIN, process.env.CHROME_BIN]);
   }
 
   function chromeUserDataDir() {
@@ -227,6 +240,33 @@ module.exports = function createAccountDataRoutes(deps) {
       reason: reason || '',
       killedPids: String(result.stdout || '').trim().split(/\s+/).filter(Boolean),
       stderr: String(result.stderr || '').trim()
+    };
+  }
+
+  function closeAllChromeBeforeCollection() {
+    const script = [
+      "$items=@(Get-Process chrome -ErrorAction SilentlyContinue);",
+      "$ids=@($items | Select-Object -ExpandProperty Id);",
+      "foreach($item in $items){ try { if($item.MainWindowHandle -ne 0){ $null=$item.CloseMainWindow() } } catch {} }",
+      "Start-Sleep -Milliseconds 1500;",
+      "foreach($id in $ids){ $item=Get-Process -Id $id -ErrorAction SilentlyContinue; if($item){ Stop-Process -Id $id -Force -ErrorAction SilentlyContinue } }",
+      "$remaining=@(Get-Process chrome -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id);",
+      "[pscustomobject]@{ closed=$ids; remaining=$remaining } | ConvertTo-Json -Compress"
+    ].join(' ');
+    const result = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script], {
+      cwd: repoRoot,
+      windowsHide: true,
+      encoding: 'utf8',
+      timeout: 15000
+    });
+    let details = {};
+    try { details = JSON.parse(String(result.stdout || '').trim() || '{}'); } catch (e) {}
+    const remaining = Array.isArray(details.remaining) ? details.remaining : (details.remaining ? [details.remaining] : []);
+    return {
+      ok: !result.error && result.status === 0 && remaining.length === 0,
+      closedPids: Array.isArray(details.closed) ? details.closed : (details.closed ? [details.closed] : []),
+      remainingPids: remaining,
+      error: result.error ? result.error.message : String(result.stderr || '').trim()
     };
   }
 
@@ -331,6 +371,7 @@ module.exports = function createAccountDataRoutes(deps) {
       `--profile-directory=${profileDirectory}`
     ];
     if (fs.existsSync(path.join(openCliExtensionDir, 'manifest.json'))) {
+      launchArgs.push(`--disable-extensions-except=${openCliExtensionDir}`);
       launchArgs.push(`--load-extension=${openCliExtensionDir}`);
     }
     launchArgs.push(url || 'about:blank');
@@ -840,6 +881,17 @@ module.exports = function createAccountDataRoutes(deps) {
 
   function readCollectIndex(options) {
     const force = Boolean(options && options.force);
+    if (!force && readCollectState().running) {
+      if (collectIndexCache && collectIndexCache.index) return collectIndexCache.index;
+      const frozen = safeReadJson(collectIndexFile);
+      if (frozen) {
+        collectIndexCache = {
+          digest: String(frozen && frozen.sourceStats && frozen.sourceStats.digest || 'collecting'),
+          index: frozen
+        };
+        return frozen;
+      }
+    }
     const snapshot = collectSourceSnapshot();
     if (!force && collectIndexCache && collectIndexCache.digest === snapshot.digest) return collectIndexCache.index;
     const existing = force ? null : safeReadJson(collectIndexFile);
@@ -1286,8 +1338,10 @@ module.exports = function createAccountDataRoutes(deps) {
       value.historyStore = { enabled: true, ok: false, error: error && error.message ? error.message : String(error || 'history store failed') };
     }
     dashboardCache = { key, value, at: Date.now() };
-    const persistedSnapshot = readDashboardSnapshot(key);
-    if (!persistedSnapshot || !persistedSnapshot.sourceDigest) writeDashboardSnapshot(key, value);
+    // A platform binding or catalog rule can change without changing any
+    // collection artifact. Persist every explicit rebuild so the page does not
+    // keep serving a snapshot created with stale account/platform bindings.
+    writeDashboardSnapshot(key, value);
     return value;
   }
 
@@ -1306,6 +1360,19 @@ module.exports = function createAccountDataRoutes(deps) {
   }
 
   async function readDashboard(options = {}) {
+    const collectState = readCollectState();
+    if (collectState.running) {
+      const frozen = readDashboardSnapshot('', { allowStale: true });
+      if (frozen && frozen.dashboard) {
+        dashboardCache = {
+          key: `collecting:${frozen.key || frozen.sourceDigest || 'snapshot'}`,
+          value: frozen.dashboard,
+          at: Number(frozen.generatedAtMs) || Date.now()
+        };
+        return dashboardCache.value;
+      }
+      if (dashboardCache && dashboardCache.value) return dashboardCache.value;
+    }
     const snapshot = collectSourceSnapshot();
     const key = dashboardCacheKey(snapshot);
     const forceRefresh = Boolean(options.forceRefresh);
@@ -1325,6 +1392,10 @@ module.exports = function createAccountDataRoutes(deps) {
   function prewarmDashboardCache() {
     if (!XLSX) return;
     try {
+      if (readCollectState().running) {
+        readDashboardSnapshot('', { allowStale: true });
+        return;
+      }
       const key = dashboardCacheKey(collectSourceSnapshot());
       refreshDashboardCache(key).catch(error => {
         console.warn('[account-data] dashboard prewarm failed', error && error.stack || error);
@@ -1437,8 +1508,11 @@ module.exports = function createAccountDataRoutes(deps) {
         const accountId = String(work.accountId || '').trim();
         const platform = includePlatform ? String(work.platform || '').trim() : '';
         const key = [date, accountId, platform].join('|');
-        const current = map.get(key) || { date, accountId, platform, count: 0 };
+        const current = map.get(key) || { date, accountId, platform, count: 0, maxViews: 0, hitCount: 0 };
         current.count += 1;
+        const views = Number(work.views) || 0;
+        current.maxViews = Math.max(current.maxViews, views);
+        if (views > 300000) current.hitCount += 1;
         map.set(key, current);
       });
       return Array.from(map.values());
@@ -1492,14 +1566,16 @@ module.exports = function createAccountDataRoutes(deps) {
     }
   }
 
-  function readDashboardSnapshot(key) {
+  function readDashboardSnapshot(key, options = {}) {
+    const allowStale = Boolean(options.allowStale);
     if (dashboardMaterializedCache) {
+      if (allowStale) return dashboardMaterializedCache;
       if (dashboardMaterializedCache.key === key) return dashboardMaterializedCache;
       if (dashboardMaterializedCache.sourceDigest === collectSourceSnapshot().digest) return dashboardMaterializedCache;
     }
     const snapshot = safeReadJson(dashboardSnapshotFile);
     if (!snapshot || snapshot.version !== 2 || !snapshot.dashboard) return null;
-    if (snapshot.key !== key) {
+    if (!allowStale && snapshot.key !== key) {
       const sourceDigest = collectSourceSnapshot().digest;
       if (!snapshot.sourceDigest || snapshot.sourceDigest !== sourceDigest) return null;
     }
@@ -1509,6 +1585,9 @@ module.exports = function createAccountDataRoutes(deps) {
 
   function currentDashboardSnapshot() {
     try {
+      if (readCollectState().running) {
+        return readDashboardSnapshot('', { allowStale: true });
+      }
       return readDashboardSnapshot(dashboardCacheKey(collectSourceSnapshot()));
     } catch (error) {
       return null;
@@ -1787,6 +1866,7 @@ module.exports = function createAccountDataRoutes(deps) {
     if (/Fatal process out of memory|out of memory|JavaScript heap|Zone/i.test(raw)) return '浏览器采集进程内存不足，已中断；关闭多余浏览器窗口后再重试';
     if (/Browser connection dropped|Target closed|browser has been closed|WebSocket.*closed|Session closed|Page crashed|command_result_unknown|chrome-error:\/\/|RESULT_CODE_KILLED|页面崩溃|标签页已崩溃/i.test(raw)) return '浏览器连接中断或页面崩溃，稍后重试';
     if (/not connected|profile not connected|Browser profile/i.test(raw)) return '浏览器 Profile 未连接，需要重新绑定或启动浏览器扩展';
+    if (/timeout:.*opencli.*(?:\bbrowser\b|\btab\b|\beval\b|\bclick\b)/i.test(raw)) return '浏览器桥接没有响应，已标记为可自动补采';
     if (/login|unauthorized|forbidden|cookie|\u672a\u767b\u5f55|\u767b\u5f55|401|403/i.test(raw)) return '登录态失效或权限不足，需要复查平台登录';
     if (/timeout|\u8d85\u65f6|ETIMEDOUT/i.test(raw)) return `${label}采集超时，需要复查平台页面或网络`;
     if (/ERR_|Failed to fetch|network|ECONNRESET|ENOTFOUND|EAI_AGAIN/i.test(raw)) return '网络连接异常，采集没有完成';
@@ -1795,7 +1875,12 @@ module.exports = function createAccountDataRoutes(deps) {
   }
 
   function isLoginCollectError(error) {
-    return /not connected|profile not connected|Browser profile|login|unauthorized|forbidden|cookie|\u672a\u767b\u5f55|\u767b\u5f55|401|403/i.test(String(error || ''));
+    return /login|unauthorized|forbidden|cookie|\u672a\u767b\u5f55|\u767b\u5f55|401|403/i.test(String(error || ''));
+  }
+
+  function isBridgeCollectError(error) {
+    return /not connected|profile not connected|Browser profile|Browser Bridge|detached_mid_command|Detached while handling command/i.test(String(error || ''))
+      || /timeout:.*opencli.*(?:\bbrowser\b|\btab\b|\beval\b|\bclick\b)/i.test(String(error || ''));
   }
 
   function buildCollectionFailures(limit) {
@@ -1817,6 +1902,9 @@ module.exports = function createAccountDataRoutes(deps) {
           message: collectFailureMessage(summary.profileState.error, 'profile'),
           error: summary.profileState.error || '',
           needsLogin: isLoginCollectError(summary.profileState.error),
+          retryable: isBridgeCollectError(summary.profileState.error),
+          category: summary.failure && summary.failure.kind || (isBridgeCollectError(summary.profileState.error) ? 'browser_bridge_disconnected' : 'profile_error'),
+          diagnostics: summary.failure || null,
           collectedAt: summary.finishedAt || summary.startedAt || '',
           summaryFile: item.full
         });
@@ -1835,13 +1923,15 @@ module.exports = function createAccountDataRoutes(deps) {
           message: collectFailureMessage(dataset.error, dataset.dataset),
           error: dataset.error || '',
           needsLogin: isLoginCollectError(dataset.error),
+          retryable: isBridgeCollectError(dataset.error),
+          category: isBridgeCollectError(dataset.error) ? 'browser_bridge_disconnected' : 'dataset_error',
           collectedAt: summary.finishedAt || summary.startedAt || '',
           summaryFile: item.full
         });
       }
     }
     const seen = new Set();
-    return failures.filter(item => item.needsLogin).filter(item => {
+    return failures.filter(item => item.needsLogin || item.retryable).filter(item => {
       const key = [item.account, item.platform, item.dataset, item.message].join('|');
       if (seen.has(key)) return false;
       seen.add(key);
@@ -1869,6 +1959,173 @@ module.exports = function createAccountDataRoutes(deps) {
     return state;
   }
 
+  function remainingCollectTargets(state) {
+    const resumeTargets = state && state.autoResume && Array.isArray(state.autoResume.remainingTargets)
+      ? state.autoResume.remainingTargets
+      : [];
+    const useResumeTargets = /resume/i.test(String(state && state.trigger || '')) && resumeTargets.length;
+    const rawTargets = useResumeTargets ? resumeTargets : (Array.isArray(state && state.targets) ? state.targets : []);
+    const source = rawTargets.map(item => String(item || '').trim()).filter(Boolean);
+    const completed = new Set(Array.isArray(state && state.completedTargets)
+      ? state.completedTargets.map(item => String(item || '').trim()).filter(Boolean)
+      : []);
+    const blocked = new Set(Array.isArray(state && state.blockedTargets)
+      ? state.blockedTargets.map(item => String(item || '').trim()).filter(Boolean)
+      : []);
+    return source.filter(target => !completed.has(target) && !blocked.has(target));
+  }
+
+  function writeAutoResumeState(state, patch) {
+    return writeCollectState({
+      autoResume: Object.assign({}, state && state.autoResume || {}, patch || {}, {
+        enabled: collectAutoResumeEnabled,
+        delayMs: collectAutoResumeDelayMs,
+        updatedAt: new Date().toISOString()
+      })
+    });
+  }
+
+  function scheduleCollectRecovery(inputState, reason, preserveSchedule) {
+    if (!collectAutoResumeEnabled) return null;
+    const state = inputState || normalizedCollectState();
+    if (collectProcess || (state.running && state.collectorPid && isProcessAlive(state.collectorPid))) return null;
+    const remainingTargets = remainingCollectTargets(state);
+    if (!remainingTargets.length) {
+      if (state.autoResume && ['scheduled', 'running'].includes(state.autoResume.status)) {
+        return writeAutoResumeState(state, {
+          status: 'completed',
+          scheduledFor: '',
+          remainingCount: 0,
+          reason: '没有剩余采集目标'
+        });
+      }
+      return null;
+    }
+    const previousAttempts = Number(state.autoResume && state.autoResume.attempt || 0);
+    if (previousAttempts >= collectAutoResumeMaxAttempts) {
+      return writeAutoResumeState(state, {
+        status: 'needs_attention',
+        reason: `${reason || state.error || '采集异常'}；已达到自动续采上限`,
+        scheduledFor: '',
+        remainingCount: remainingTargets.length,
+        remainingTargets,
+        exhaustedAt: new Date().toISOString()
+      });
+    }
+    if (collectRecoveryTimer) return state;
+
+    const previousSchedule = Date.parse(state.autoResume && state.autoResume.scheduledFor || '');
+    const scheduledAt = preserveSchedule && Number.isFinite(previousSchedule)
+      ? previousSchedule
+      : Date.now() + collectAutoResumeDelayMs;
+    const delay = Math.max(0, scheduledAt - Date.now());
+    const nextState = writeAutoResumeState(state, {
+      status: 'scheduled',
+      reason: reason || state.error || '采集异常中断',
+      scheduledFor: new Date(scheduledAt).toISOString(),
+      remainingCount: remainingTargets.length,
+      remainingTargets,
+      sourceStartedAt: state.startedAt || '',
+      attempt: Number(state.autoResume && state.autoResume.attempt || 0)
+    });
+
+    collectRecoveryTimer = setTimeout(() => {
+      collectRecoveryTimer = null;
+      const latest = normalizedCollectState();
+      if (collectProcess || (latest.running && latest.collectorPid && isProcessAlive(latest.collectorPid))) {
+        scheduleCollectRecovery(latest, '已有采集任务运行，延后自动续采', false);
+        return;
+      }
+      const recoveryState = latest.autoResume && Array.isArray(latest.autoResume.remainingTargets)
+        ? Object.assign({}, latest, {
+          targets: latest.autoResume.remainingTargets,
+          completedTargets: []
+        })
+        : latest;
+      const targets = remainingCollectTargets(recoveryState);
+      if (!targets.length) {
+        writeAutoResumeState(latest, { status: 'completed', scheduledFor: '', remainingCount: 0 });
+        return;
+      }
+      const result = runCollectJob({
+        trigger: 'auto_resume',
+        targets: targets.join(','),
+        platforms: latest.platforms,
+        datasets: latest.datasets,
+        closeProfile: latest.closeProfile !== false
+      });
+      const afterStart = readCollectState();
+      if (result && result.ok) {
+        writeAutoResumeState(afterStart, {
+          status: 'running',
+          scheduledFor: '',
+          remainingCount: targets.length,
+          remainingTargets: targets,
+          attempt: Number(latest.autoResume && latest.autoResume.attempt || 0) + 1,
+          startedAt: new Date().toISOString()
+        });
+      } else {
+        scheduleCollectRecovery(afterStart, result && result.message || '自动续采启动失败', false);
+      }
+    }, delay);
+    if (collectRecoveryTimer.unref) collectRecoveryTimer.unref();
+    return nextState;
+  }
+
+  function checkCollectRecovery() {
+    if (!collectAutoResumeEnabled || collectRecoveryTimer) return;
+    const state = normalizedCollectState();
+    if (state.running) return;
+    if (state.autoResume && state.autoResume.status === 'scheduled') {
+      scheduleCollectRecovery(state, state.autoResume.reason, true);
+      return;
+    }
+    if (state.recoverable || state.error === '采集进程已中断') {
+      scheduleCollectRecovery(state, state.error || '采集异常中断', false);
+    }
+  }
+
+  function refreshDashboardAfterCollect(state, reason) {
+    const finishedAt = String(state && (state.finishedAt || state.updatedAt) || '');
+    if (finishedAt && finishedAt === lastDashboardRefreshFinishedAt) return;
+    lastDashboardRefreshFinishedAt = finishedAt;
+    dashboardCache = null;
+    dashboardMaterializedCache = null;
+    collectIndexCache = null;
+    try {
+      readCollectIndex({ force: true });
+    } catch (error) {
+      console.warn('[account-data] post-collection index refresh failed', error && error.stack || error);
+    }
+    const nextDashboardKey = dashboardCacheKey(collectSourceSnapshot());
+    refreshDashboardCache(nextDashboardKey).catch(error => {
+      console.warn('[account-data] post-collection dashboard snapshot failed', {
+        reason: reason || 'collection_finished',
+        error: error && (error.stack || error.message) || String(error)
+      });
+    });
+  }
+
+  function checkCollectDashboardRefresh() {
+    const state = normalizedCollectState();
+    const running = Boolean(state.running);
+    if (lastObservedCollectRunning === null) {
+      lastObservedCollectRunning = running;
+      return;
+    }
+    if (running) {
+      lastObservedCollectRunning = true;
+      return;
+    }
+    if (!lastObservedCollectRunning) return;
+    lastObservedCollectRunning = false;
+    const progress = state.batchProgress || {};
+    const completed = Number(progress.completed) || 0;
+    const total = Number(progress.total) || 0;
+    const fullyCompleted = state.ok !== false && (!total || completed >= total);
+    if (fullyCompleted) refreshDashboardAfterCollect(state, 'collection_state_completed');
+  }
+
   function runCollectJob(options) {
     options = options || {};
     const existingState = normalizedCollectState();
@@ -1890,11 +2147,12 @@ module.exports = function createAccountDataRoutes(deps) {
     const platforms = String(options.platforms || process.env.ACCOUNT_DATA_COLLECT_PLATFORMS || 'douyin,kuaishou,bilibili');
     const datasets = String(options.datasets || process.env.ACCOUNT_DATA_COLLECT_DATASETS || 'fans,works');
     const sessionPrefix = `account-data-${trigger}-${startedMs}`;
+    const browserCollectionOwner = `account-data:${startedMs}`;
     const stdoutLog = path.join(exportDir, `${sessionPrefix}.stdout.log`);
     const stderrLog = path.join(exportDir, `${sessionPrefix}.stderr.log`);
     const batchSize = '1';
     const batchPauseMs = String(options.batchPauseMs || process.env.ACCOUNT_DATA_BATCH_PAUSE_MS || 2000);
-    const abortAfterInfrastructureFailures = String(options.abortAfterInfrastructureFailures || process.env.ACCOUNT_DATA_ABORT_AFTER_INFRA_FAILURES || 5);
+    const abortAfterInfrastructureFailures = String(options.abortAfterInfrastructureFailures || process.env.ACCOUNT_DATA_ABORT_AFTER_INFRA_FAILURES || 2);
     const childNodeOptions = mergeNodeOptions(process.env.NODE_OPTIONS || '', process.env.ACCOUNT_DATA_CHILD_NODE_OPTIONS || '--max-old-space-size=4096');
     const closeProfile = options.closeProfile === undefined || options.closeProfile === null
       ? true
@@ -1928,7 +2186,7 @@ module.exports = function createAccountDataRoutes(deps) {
     }
     if (options.launchProfile === false || options.launchProfile === 'false') argv.push('--launchProfile', 'false');
     if (closeProfile) argv.push('--closeProfile', 'true');
-    argv.push('--profileConnectTimeoutMs', String(process.env.ACCOUNT_DATA_PROFILE_CONNECT_TIMEOUT_MS || 90000));
+    argv.push('--profileConnectTimeoutMs', String(process.env.ACCOUNT_DATA_PROFILE_CONNECT_TIMEOUT_MS || 15000));
     argv.push('--browserOpenTimeoutMs', String(process.env.ACCOUNT_DATA_BROWSER_OPEN_TIMEOUT_MS || 120000));
     argv.push('--browserEvalTimeoutMs', String(process.env.ACCOUNT_DATA_BROWSER_EVAL_TIMEOUT_MS || 120000));
     argv.push('--browserClickTimeoutMs', String(process.env.ACCOUNT_DATA_BROWSER_CLICK_TIMEOUT_MS || 60000));
@@ -1942,8 +2200,33 @@ module.exports = function createAccountDataRoutes(deps) {
       argv.push('--batchSize', batchSize);
       argv.push('--batchPauseMs', batchPauseMs);
       argv.push('--abortAfterInfrastructureFailures', abortAfterInfrastructureFailures);
+      argv.push('--bridgeRetries', String(process.env.ACCOUNT_DATA_BRIDGE_RETRIES || 0));
+      argv.push('--bridgeRetryDelayMs', String(process.env.ACCOUNT_DATA_BRIDGE_RETRY_DELAY_MS || 5000));
     }
 
+    const browserReservation = reserveBrowserCollection(root, {
+      owner: browserCollectionOwner,
+      label: '数据看板采集专用时间',
+      startedAt: new Date(startedMs).toISOString()
+    });
+    if (!browserReservation.ok) {
+      const holder = browserReservation.reservation || {};
+      const message = `浏览器采集资源正被占用：${holder.label || holder.owner || '未知任务'}`;
+      const failed = writeCollectState({ ok: false, running: false, error: message });
+      return { ok: false, error: message, state: failed };
+    }
+    const preCollectionBrowserCleanup = closeAllChromeBeforeCollection();
+    if (!preCollectionBrowserCleanup.ok) {
+      releaseBrowserCollection(root, browserCollectionOwner);
+      const message = `采集启动前未能关闭全部 Chrome：${preCollectionBrowserCleanup.remainingPids.join(',') || preCollectionBrowserCleanup.error || '未知原因'}`;
+      const failed = writeCollectState({
+        ok: false,
+        running: false,
+        error: message,
+        preCollectionBrowserCleanup
+      });
+      return { ok: false, error: message, state: failed };
+    }
     const state = writeCollectState({
       ok: true,
       running: true,
@@ -1957,6 +2240,8 @@ module.exports = function createAccountDataRoutes(deps) {
       platforms,
       datasets,
       closeProfile,
+      browserCollectionOwner,
+      preCollectionBrowserCleanup,
       batchSize: useBatch ? Number(batchSize) || 1 : 1,
       batchPauseMs: useBatch ? Number(batchPauseMs) || 0 : 0,
       abortAfterInfrastructureFailures: useBatch ? Number(abortAfterInfrastructureFailures) || 0 : 0,
@@ -1964,6 +2249,11 @@ module.exports = function createAccountDataRoutes(deps) {
       stdoutLog,
       stderrLog,
       error: '',
+      completedTargets: [],
+      blockedTargets: [],
+      loginRequiredTargets: [],
+      recoverable: false,
+      failures: [],
       stdoutTail: '',
       stderrTail: ''
     });
@@ -1994,6 +2284,13 @@ module.exports = function createAccountDataRoutes(deps) {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: collectEnv
     });
+    reserveBrowserCollection(root, {
+      owner: browserCollectionOwner,
+      label: '数据看板采集专用时间',
+      pid: collectProcess.pid || 0,
+      startedAt: new Date(startedMs).toISOString()
+    });
+    lastObservedCollectRunning = true;
     writeCollectState({ collectorPid: collectProcess.pid || 0 });
     collectProcess.stdout.on('data', chunk => {
       const text = chunk.toString('utf8');
@@ -2007,8 +2304,9 @@ module.exports = function createAccountDataRoutes(deps) {
     });
     collectProcess.on('error', err => {
       collectProcess = null;
+      releaseBrowserCollection(root, browserCollectionOwner);
       cleanupCollectProfiles('account data collection process error');
-      writeCollectState({
+      const failedState = writeCollectState({
         ok: false,
         running: false,
         collectorPid: 0,
@@ -2019,9 +2317,11 @@ module.exports = function createAccountDataRoutes(deps) {
         stdoutTail: tailText(stdout, 4000),
         stderrTail: tailText(stderr, 4000)
       });
+      scheduleCollectRecovery(failedState, err.message || '采集进程启动异常', false);
     });
     collectProcess.on('close', code => {
       collectProcess = null;
+      releaseBrowserCollection(root, browserCollectionOwner);
       cleanupCollectProfiles('account data collection finished');
       const latest = latestSummaryAfter(startedMs);
       const summary = latest ? safeReadJson(latest.full) : null;
@@ -2051,14 +2351,19 @@ module.exports = function createAccountDataRoutes(deps) {
       } catch (e) {
         patch.indexError = e && e.message ? e.message : String(e || 'index refresh failed');
       }
-      writeCollectState(patch);
+      const finishedState = writeCollectState(patch);
       if (patch.ok) {
-        dashboardCache = null;
-        dashboardMaterializedCache = null;
-        const nextDashboardKey = dashboardCacheKey(collectSourceSnapshot());
-        refreshDashboardCache(nextDashboardKey).catch(error => {
-          console.warn('[account-data] post-collection dashboard snapshot failed', error && error.stack || error);
+        writeAutoResumeState(finishedState, {
+          status: 'completed',
+          scheduledFor: '',
+          remainingCount: 0,
+          remainingTargets: [],
+          finishedAt: new Date().toISOString()
         });
+        lastObservedCollectRunning = false;
+        refreshDashboardAfterCollect(finishedState, 'managed_collection_completed');
+      } else if (finishedState.recoverable && remainingCollectTargets(finishedState).length) {
+        scheduleCollectRecovery(finishedState, patch.error || '采集未完成', false);
       }
     });
     return { ok: true, running: true, state };
@@ -2075,6 +2380,13 @@ module.exports = function createAccountDataRoutes(deps) {
 
   function checkCollectSchedule() {
     const now = new Date();
+    const today = [
+      now.getFullYear(),
+      String(now.getMonth() + 1).padStart(2, '0'),
+      String(now.getDate()).padStart(2, '0')
+    ].join('-');
+    const schedulerState = readCollectState().scheduler || {};
+    if (String(schedulerState.pausedDate || '') === today) return;
     if (!scheduledHours.includes(now.getHours()) || now.getMinutes() > 5) return;
     const slot = scheduleSlot(now);
     if (lastScheduleSlot === slot) return;
@@ -2084,10 +2396,29 @@ module.exports = function createAccountDataRoutes(deps) {
 
   function startCollectScheduler() {
     if (collectScheduler) return;
-    writeCollectState({ scheduler: { ok: true, hours: scheduledHours, startedAt: new Date().toISOString() } });
-    collectScheduler = setInterval(checkCollectSchedule, 60 * 1000);
+    const schedulerState = readCollectState().scheduler || {};
+    if (!scheduledCollectEnabled) {
+      writeCollectState({ scheduler: Object.assign({}, schedulerState, { ok: true, enabled: false, hours: scheduledHours, pausedAt: new Date().toISOString() }) });
+      return;
+    }
+    writeCollectState({ scheduler: Object.assign({}, schedulerState, {
+      ok: true,
+      enabled: true,
+      hours: scheduledHours,
+      startedAt: new Date().toISOString(),
+      pausedDate: '',
+      pauseReason: '',
+      resumedAt: new Date().toISOString()
+    }) });
+    collectScheduler = setInterval(() => {
+      checkCollectSchedule();
+      checkCollectRecovery();
+      checkCollectDashboardRefresh();
+    }, 60 * 1000);
     if (collectScheduler.unref) collectScheduler.unref();
     checkCollectSchedule();
+    checkCollectRecovery();
+    checkCollectDashboardRefresh();
   }
   function buildCollectedDatasets() {
     const index = readCollectIndex();
@@ -2362,6 +2693,70 @@ module.exports = function createAccountDataRoutes(deps) {
     await ensureAccountDataHistoryDb();
     const rows = await sqliteAll(historyDbFile, 'SELECT * FROM account_data_works WHERE publish_month=? ORDER BY publish_date DESC, views DESC', [month]);
     return rows.map(historyWorkFromDb);
+  }
+
+  // A historical month is a complete dashboard view, not merely a replacement
+  // for the work list.  Keep the account cards, rankings and KPIs on the same
+  // month as the displayed works so current-month counters never leak in.
+  function buildHistoryAccounts(currentAccounts, historyWorks, month) {
+    const byAccount = new Map();
+    (historyWorks || []).forEach(work => {
+      // Historical rows persist the dashboard account id already in the form
+      // "platform-canonical-account". Do not add the platform a second time.
+      const key = String(work && work.accountId || '').trim()
+        || [String(work && work.platform || ''), String(work && work.profile || '')].join('-');
+      if (!key || key === '-') return;
+      const rows = byAccount.get(key) || [];
+      rows.push(work);
+      byAccount.set(key, rows);
+    });
+    const endOfMonth = new Date(`${month}-01T00:00:00`);
+    endOfMonth.setMonth(endOfMonth.getMonth() + 1);
+    endOfMonth.setDate(0);
+
+    return (currentAccounts || []).map(account => {
+      const workRows = byAccount.get(String(account && account.id || '')) || [];
+      const publishExcluded = Boolean(account && account.publishVolumeExcluded);
+      const visibleRows = publishExcluded ? [] : workRows.filter(row => !row.hiddenByZeroViews);
+      const hiddenRows = publishExcluded ? [] : workRows.filter(row => row.hiddenByZeroViews);
+      const totalViews = workRows.reduce((sum, row) => sum + (Number(row.views) || 0), 0);
+      const totalLikes = workRows.reduce((sum, row) => sum + (Number(row.likes) || 0), 0);
+      const comments = workRows.reduce((sum, row) => sum + (Number(row.comments) || 0), 0);
+      const favorites = workRows.reduce((sum, row) => sum + (Number(row.favorites) || 0), 0);
+      const shares = workRows.reduce((sum, row) => sum + (Number(row.shares) || 0), 0);
+      const followerDelta = workRows.reduce((sum, row) => sum + (Number(row.fanGain) || 0), 0);
+      const completionValues = workRows.map(row => Number(row.completionRate) || 0).filter(Boolean);
+      const trend = valuesByRecentDates(workRows, 'views', 8);
+      const likeTrend = valuesByRecentDates(workRows, 'likes', 8);
+      return Object.assign({}, account, {
+        collectStatus: workRows.length ? `历史数据 ${month}` : `历史月份 ${month} 无作品`,
+        collectStatusReason: '历史月份仅按该月已归档作品统计，不触发采集。',
+        lastCollectedAt: workRows.map(row => row.collectedAt).filter(Boolean).sort().pop() || '',
+        totalViews,
+        yesterdayViews: trend[trend.length - 1] || 0,
+        totalLikes,
+        yesterdayLikes: likeTrend[likeTrend.length - 1] || 0,
+        // 粉丝快照没有按月归档，历史视图不混用今天的粉丝数。
+        followers: 0,
+        followerDelta,
+        comments,
+        favorites,
+        shares,
+        hitWorks: visibleRows.filter(row => (Number(row.views) || 0) >= 10000 || (Number(row.likes) || 0) >= 1000).length,
+        postTotal: visibleRows.length,
+        hiddenTotal: hiddenRows.length,
+        growthScore: Math.round((trend[trend.length - 1] || 0) * 0.72 + followerDelta * 18 + (likeTrend[likeTrend.length - 1] || 0) * 5),
+        completionValue: completionValues.length
+          ? Math.round(completionValues.reduce((sum, value) => sum + value, 0) / completionValues.length)
+          : 0,
+        trend,
+        likeTrend,
+        fanTrend: Array(8).fill(0),
+        latestWorkDate: workRows.map(row => row.publishDate).filter(Boolean).sort().pop() || '',
+        metricsByRange: buildMetricsByRange(workRows, [], 0, endOfMonth),
+        scopeLabel: `历史作品：${month}`
+      });
+    });
   }
 
   function normalizeWorkRow(platform, row, index, account, businessContext) {
@@ -2745,6 +3140,7 @@ module.exports = function createAccountDataRoutes(deps) {
               historyMode: true,
               historyMonth: month,
               works: historyWorks,
+              accounts: buildHistoryAccounts(result.accounts, historyWorks, month),
               historyStore: Object.assign({}, result.historyStore || {}, { enabled: true, month, rows: historyWorks.length })
             }), 'all');
           } else {

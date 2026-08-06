@@ -45,6 +45,7 @@ function cleanEnv() {
   if (fs.existsSync(larkCliBin)) env.LARK_CLI_BIN = env.LARK_CLI_BIN || larkCliBin;
   env.DOUYIN_DOWNLOADER_ROOT = env.DOUYIN_DOWNLOADER_ROOT || path.join(root, 'tools', 'douyin-downloader');
   env.BILIBILI_CLI_ROOT = env.BILIBILI_CLI_ROOT || path.join(root, 'tools', 'bilibili-cli');
+  if (/chrome-for-testing/i.test(String(env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || ''))) delete env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
   env.PLAYWRIGHT_CHROMIUM_EXECUTABLE = env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
   if (isWindows && env.Path && env.PATH && env.Path !== env.PATH) {
     delete env.Path;

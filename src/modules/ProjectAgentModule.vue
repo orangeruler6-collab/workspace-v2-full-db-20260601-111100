@@ -8,7 +8,7 @@
         <div class="module-page-copy">
           <div class="module-page-kicker">USAGI AGENT</div>
           <h2>项目助手</h2>
-          <p>一个自由聊天入口，可以转写链接、读取飞书、查资料、做 BF 分析、日报、周报和项目复盘。</p>
+          <p>像网页 AI 一样对话：读 Excel 和文档、连续追问、查站内数据，也可以直接生图。</p>
         </div>
       </div>
       <div class="agent-header-status">
@@ -78,6 +78,22 @@
                 <span>AI工作台开发</span>
                 <textarea v-model="weeklyForm.workbenchText" class="inp" rows="3" placeholder="一行一条，会写入新版周会材料的 AI工作台开发 区块。"></textarea>
               </label>
+              <label class="weekly-field">
+                <span>项目进度补充</span>
+                <textarea v-model="weeklyForm.projectText" class="inp" rows="3" placeholder="可空。每行格式：产品｜营销标的｜参与角色｜负责人｜合同金额｜项目进度说明"></textarea>
+              </label>
+              <label class="weekly-field">
+                <span>项目跟进计划</span>
+                <textarea v-model="weeklyForm.projectPlansText" class="inp" rows="2" placeholder="可空，一行一条；不填则根据本月非一口价项目生成。"></textarea>
+              </label>
+              <label class="weekly-field">
+                <span>工作台下周计划</span>
+                <textarea v-model="weeklyForm.workbenchPlansText" class="inp" rows="2" placeholder="可空，一行一条；与上面的本周开发成果分开。"></textarea>
+              </label>
+              <label class="weekly-field">
+                <span>工时与特殊情况</span>
+                <textarea v-model="weeklyForm.workHoursText" class="inp" rows="4" placeholder="可空。每行格式：姓名｜工时｜特殊情况说明"></textarea>
+              </label>
             </details>
             <div v-if="weeklyJob?.status === 'failed'" class="weekly-inline-error">
               {{ weeklyJob.error || weeklyJob.message || '周报生成失败' }}
@@ -132,7 +148,7 @@
                   <small v-if="item.error">{{ item.error }}</small>
                 </div>
               </div>
-              <pre v-if="weeklyJob.report?.text" class="weekly-preview">{{ displayAgentContent(weeklyJob.report.text) }}</pre>
+              <div v-if="weeklyJob.report?.text" class="weekly-preview agent-markdown" v-html="renderAgentMarkdown(weeklyJob.report.text)"></div>
             </div>
           </div>
         </section>
@@ -144,7 +160,7 @@
             </div>
             <div class="agent-bubble">
               <strong>乌萨奇在岗，今天先拆哪一团？</strong>
-              <p>直接贴抖音、B站、飞书链接，或者说“内容四组写日报”或“按内容二组格式生成本周周报并给我飞书”。我会自己调工具、写飞书，最后把链接和数据源交代清楚。</p>
+              <p>可以直接拖入 Excel、PDF、Word 或图片持续追问；输入“生图：你的需求”会立即生成图片。需要流水、排期、账号等站内数据时，我再按需读取。</p>
             </div>
           </article>
 
@@ -163,7 +179,7 @@
                 <span></span><span></span><span></span>
                 <em>{{ runningLabel }}</em>
               </div>
-              <div v-else class="agent-markdown">{{ displayAgentContent(message.content) }}</div>
+              <div v-else class="agent-markdown" v-html="renderAgentMarkdown(message.content)"></div>
               <div v-if="!message.pending && message.images?.length" class="agent-image-list">
                 <figure
                   v-for="image in message.images"
@@ -224,7 +240,7 @@
               :key="file.id"
               class="agent-attachment"
               :class="{ parsing: file.status === 'parsing', failed: file.status === 'failed' }">
-              <span class="attachment-icon">{{ file.kind === 'image' ? '图' : '文' }}</span>
+              <span class="attachment-icon">{{ file.kind === 'image' ? '图' : (file.kind === 'spreadsheet' ? '表' : '文') }}</span>
               <span class="attachment-main">
                 <strong>{{ file.name }}</strong>
                 <small>{{ attachmentMeta(file) }}</small>
@@ -237,7 +253,7 @@
             v-model="input"
             class="agent-input"
             rows="4"
-            placeholder="贴链接，或者输入：内容四组写日报 / 读取这个飞书 BF 并分析 / 按内容二组格式生成本周周报"
+            placeholder="直接提问，或拖入 Excel / PDF / Word；生图请输入：生图：一张……"
             @keydown.enter.exact.prevent="sendMessage"></textarea>
           <input ref="attachmentInputRef" class="agent-file-input" type="file" multiple :accept="acceptedAttachmentTypes" @change="handleAttachmentSelect" />
           <div class="agent-composer-actions">
@@ -246,50 +262,55 @@
             </button>
             <button v-if="running" class="btn btn-ghost btn-sm" type="button" @click="stopStreaming">停止</button>
             <button class="btn btn-primary" type="button" @click="sendMessage" :disabled="running || preparingSend || !canSend">
-              {{ preparingSend ? '载入图片...' : (running ? '运行中...' : '发送') }}
+              {{ preparingSend ? '载入附件...' : (running ? '运行中...' : '发送') }}
             </button>
           </div>
           <div v-if="attachmentDragging" class="agent-drop-overlay">
             <strong>松手导入文件或图片</strong>
-            <span>支持 PDF / DOCX / PNG / JPG / WEBP，解析后会作为本轮对话上下文</span>
+            <span>支持 XLSX / XLS / CSV / PDF / Word / 图片，上传一次后可在当前会话持续追问</span>
           </div>
         </footer>
       </main>
 
       <aside class="agent-side">
-        <section class="agent-panel">
+        <section class="agent-panel agent-trace-panel">
           <div class="agent-panel-head">
-            <strong>任务状态</strong>
+            <strong>任务与来源</strong>
             <span>{{ currentTaskLabel }}</span>
           </div>
-          <label class="agent-site-context-toggle" title="开启时会读取流水、排期、账号数据、素材库、站内知识库等内部信息；关闭时只使用本次输入、附件和外部链接。">
-            <input v-model="useSiteContext" type="checkbox" />
-            <span>使用站内信息</span>
-          </label>
-          <div v-if="!toolSteps.length" class="agent-empty">还没有调用工具</div>
-          <div v-else class="tool-list">
-            <div v-for="tool in toolSteps" :key="tool.id + tool.label" class="tool-row" :class="tool.status">
-              <span class="tool-status">{{ statusIcon(tool.status) }}</span>
-              <div>
-                <strong>{{ tool.label }}</strong>
-                <small>{{ tool.detail || statusText(tool.status) }}</small>
+          <div class="agent-trace-tabs" role="tablist" aria-label="任务状态与引用数据">
+            <button type="button" role="tab" :aria-selected="tracePanelTab === 'tasks'" :class="{ active: tracePanelTab === 'tasks' }" @click="tracePanelTab = 'tasks'">
+              任务状态 <b>{{ toolSteps.length }}</b>
+            </button>
+            <button type="button" role="tab" :aria-selected="tracePanelTab === 'sources'" :class="{ active: tracePanelTab === 'sources' }" @click="tracePanelTab = 'sources'">
+              引用数据 <b>{{ sources.length }}</b>
+            </button>
+          </div>
+          <template v-if="tracePanelTab === 'tasks'">
+            <label class="agent-site-context-toggle" title="开启时会读取流水、排期、账号数据、素材库、站内知识库等内部信息；关闭时只使用本次输入、附件和外部链接。">
+              <input v-model="useSiteContext" type="checkbox" />
+              <span>使用站内信息</span>
+            </label>
+            <div v-if="!toolSteps.length" class="agent-empty">还没有调用工具</div>
+            <div v-else class="tool-list">
+              <div v-for="tool in toolSteps" :key="tool.id + tool.label" class="tool-row" :class="tool.status">
+                <span class="tool-status">{{ statusIcon(tool.status) }}</span>
+                <div>
+                  <strong>{{ tool.label }}</strong>
+                  <small>{{ tool.detail || statusText(tool.status) }}</small>
+                </div>
               </div>
             </div>
-          </div>
-        </section>
-
-        <section class="agent-panel">
-          <div class="agent-panel-head">
-            <strong>引用数据源</strong>
-            <span>{{ sources.length }}</span>
-          </div>
-          <div v-if="!sources.length" class="agent-empty">生成时会显示来源</div>
-          <div v-else class="source-list">
-            <div v-for="source in sources" :key="source.route + source.label" class="source-row">
-              <span>{{ source.label }}</span>
-              <small>{{ source.summary }}</small>
+          </template>
+          <template v-else>
+            <div v-if="!sources.length" class="agent-empty">生成时会显示来源</div>
+            <div v-else class="source-list">
+              <div v-for="source in sources" :key="source.route + source.label" class="source-row">
+                <span>{{ source.label }}</span>
+                <small>{{ source.summary }}</small>
+              </div>
             </div>
-          </div>
+          </template>
         </section>
 
         <section class="agent-panel draft-panel">
@@ -345,7 +366,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { chatAgentStream, deleteAgentDraft, getWeeklyReport, getWeeklyReportJob, listAgentDrafts, listWeeklyReports, saveAgentDraft, startWeeklyReport, updateAgentDraft, writeAgentFeishu } from '../api/agent'
+import { chatAgentStream, deleteAgentDraft, getWeeklyReport, getWeeklyReportJob, listAgentAttachments, listAgentDrafts, listWeeklyReports, saveAgentDraft, startWeeklyReport, updateAgentDraft, uploadAgentAttachment, writeAgentFeishu } from '../api/agent'
 import { getCurrentAuthUser } from '../api/client'
 import { normalizeImageUrl } from '../api/imagegen'
 import { parseWorkflowDocument } from '../api/tools'
@@ -374,6 +395,7 @@ const running = ref(false)
 const runningLabel = ref('正在理解需求')
 const toolSteps = ref([])
 const sources = ref([])
+const tracePanelTab = ref('tasks')
 const drafts = ref([])
 const lastDraft = ref(null)
 const lastReply = ref('')
@@ -392,7 +414,7 @@ const attachments = ref([])
 const attachmentDragging = ref(false)
 const attachmentDragDepth = ref(0)
 const attachmentError = ref('')
-const acceptedAttachmentTypes = '.pdf,.docx,.doc,.png,.jpg,.jpeg,.webp,.gif,.bmp,image/*,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+const acceptedAttachmentTypes = '.xlsx,.xls,.xlsm,.csv,.pdf,.docx,.doc,.txt,.md,.png,.jpg,.jpeg,.webp,.gif,.bmp,image/*,text/csv,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 const weeklyOpen = ref(false)
 const weeklyRunning = ref(false)
 const weeklyJob = ref(null)
@@ -405,11 +427,11 @@ const previewImageUrl = ref('')
 const weeklyGroups = ['内容一部', '内容二组', '内容三组', '内容四组', '内容五组', '内容六组', 'MCN经纪组']
 const weeklyGroupMembers = {
   '内容一部': ['薛荐轩', '廖李星', '高明镇', '林孝添', '叶子健', '许国锬', '许树杰', '林语婷', '许梦婷'],
-  '内容二组': ['傅思敏', '赵良杰', '陈乐恒', '吴恒', '李扬林', '施律彬', '罗晓棋'],
+  '内容二组': ['傅思敏', '赵良杰', '陈乐恒', '吴恒', '李扬林', '施律彬', '罗晓棋', '丁鸿'],
   '内容三组': ['曹媛', '陈泓睿', '陈鸿睿', '林文涛', '刘佳琳', '肖子璇'],
   '内容四组': ['姚希', '陈健伊', '宋丽佳', '林宇辰'],
   '内容五组': ['朱信宇', '林心语', '商光涵', '杨鸿霆', '吴楷煌'],
-  '内容六组': ['张莹珊', '刘思嫚', '吴皓轩', '邓姝', '叶进生', '叶颖', '刘登魁'],
+  '内容六组': ['张莹珊', '刘思嫚', '吴皓轩', '邓姝', '叶进生', '叶颖', '刘登魁', '陈雯淅'],
   'MCN经纪组': ['张家豪', '钟文祯', '龙星羽', '吴羿玄']
 }
 const weeklyGroupIds = {
@@ -435,7 +457,11 @@ const weeklyForm = ref({
   strategyStatusText: '',
   summaryText: '',
   nextPlansText: '',
-  workbenchText: ''
+  workbenchText: '',
+  projectText: '',
+  projectPlansText: '',
+  workbenchPlansText: '',
+  workHoursText: ''
 })
 function currentAuthSignature() {
   const user = getCurrentAuthUser() || {}
@@ -466,7 +492,7 @@ const currentTaskLabel = computed(() => currentTask.value === 'outline_writing' 
 const conversationCount = computed(() => messages.value.filter(item => item.role === 'user' || item.role === 'assistant').length)
 const currentSessionMeta = computed(() => draftSessionMeta(lastDraft.value, conversationCount.value))
 const attachmentParsing = computed(() => attachments.value.some(item => item.status === 'parsing' && item.kind !== 'image'))
-const readyAttachments = computed(() => attachments.value.filter(item => item.status === 'ready' && (item.text || (item.kind === 'image' && item.imageBase64) || (item.kind === 'document' && item.fileBase64))))
+const readyAttachments = computed(() => attachments.value.filter(item => item.status === 'ready' && (item.attachmentId || item.text || (item.kind === 'image' && item.imageBase64) || (item.kind === 'document' && item.fileBase64))))
 const imageAttachmentsLoading = computed(() => attachments.value.some(item => item.kind === 'image' && item.status === 'loading'))
 const canSend = computed(() => Boolean(input.value.trim() || readyAttachments.value.length || imageAttachmentsLoading.value))
 const weeklyStatusTitle = computed(() => {
@@ -512,17 +538,134 @@ function formatDailyReportText(text) {
     .replace(/```\s*$/i, '')
     .trim()
   if (!source || !looksLikeDailyReportText(source)) return source
-  return source
+  source = source
     .replace(/^\s*-\s*$/gm, '')
+    .replace(/[\uff08(]\s*[\uff09)]\s*(\u5546\u5355\u5f85\u5ba1\u6838|\u5f85\u5ba1\u6838|\u5ef6\u671f|\u5f85\u53d1\u5e03)/g, '\uff08$1\uff09')
+    .replace(/[\uff08(]\s*[\uff09)]/g, '')
     .replace(/^\s*-\s+(?=(?:\u65e5\u5e38|\u5546\u5355|\u7d20\u6750\u4ee3\u505a|\u4ee3\u505a)-)/gm, '')
-    .replace(/-\s*\n(?:\s*\n)*\s*(\u65e5\u5e38|\u5546\u5355|\u7d20\u6750\u4ee3\u505a)-/g, '- $1-')
-    .replace(/([^\s\n-]+-[^\s\n-]+)-\s*(\u65e5\u5e38|\u5546\u5355|\u7d20\u6750\u4ee3\u505a)-/g, '$1- $2-')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
+    .replace(/([^\n]*-)\s*\n\s*(?:-\s*\n\s*)*(?:-\s*)?(\u65e5\u5e38|\u5546\u5355|\u7d20\u6750\u4ee3\u505a|\u4ee3\u505a)-/g, '$1$2-')
+    .replace(/([^\s\n-]+-[^\s\n-]+)-\s*(\u65e5\u5e38|\u5546\u5355|\u7d20\u6750\u4ee3\u505a|\u4ee3\u505a)-/g, '$1- $2-')
+  const compact = source.split('\n').map(line => line.trim()).filter(Boolean).map(line => {
+    if (/^(?:\d+[.\u3001\uff0e]\s*)?\u8d26\u53f7\u6570\u636e\uff08/.test(line)) return line.replace(/^(?:\d+[.\u3001\uff0e]\s*)?/, '2.')
+    if (/^\d+[.\u3001\uff0e]\s*\u9879\u76ee\u6267\u884c/.test(line)) return line.replace(/^\d+[.\u3001\uff0e]\s*/, '3.')
+    if (/^\d+[.\u3001\uff0e]\s*(?:\u622a\u6b62\u5f53\u6708\u7684\u8425\u6536\u60c5\u51b5|\u9884\u8bbe\u5f53\u6708\u7684\u7f51\u683c\u60c5\u51b5\u5df2\u9501\u6863)/.test(line)) return line.replace(/^\d+[.\u3001\uff0e]\s*/, '4.')
+    if (/^\d+[.\u3001\uff0e]\s*\u6b21\u65e5\u5de5\u4f5c\u8ba1\u5212/.test(line)) return line.replace(/^\d+[.\u3001\uff0e]\s*/, '5.')
+    return line
+  })
+  const output = []
+  compact.forEach((line, index) => {
+    if (index > 0 && /^\d+[.\u3001\uff0e]/.test(line) && output[output.length - 1] !== '') output.push('')
+    output.push(line)
+  })
+  return output.join('\n').trim()
 }
 
 function displayAgentContent(text) {
   return formatDailyReportText(text)
+}
+
+function escapeAgentHtml(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function renderAgentInline(value) {
+  return escapeAgentHtml(value)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/__([^_]+)__/g, '<strong>$1</strong>')
+    .replace(/(^|[\s(>])((?:https?:\/\/)[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noreferrer">$2</a>')
+}
+
+function markdownTableCells(line) {
+  return String(line || '').trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim())
+}
+
+function isMarkdownTableDivider(line) {
+  const cells = markdownTableCells(line)
+  return cells.length > 1 && cells.every(cell => /^:?-{3,}:?$/.test(cell))
+}
+
+function renderAgentMarkdown(text) {
+  const lines = displayAgentContent(text).replace(/\r/g, '').split('\n')
+  const blocks = []
+  let paragraph = []
+  const flushParagraph = () => {
+    if (!paragraph.length) return
+    blocks.push(`<p>${paragraph.map(renderAgentInline).join('<br>')}</p>`)
+    paragraph = []
+  }
+  for (let index = 0; index < lines.length;) {
+    const line = lines[index]
+    const trimmed = line.trim()
+    if (!trimmed) {
+      flushParagraph()
+      index += 1
+      continue
+    }
+    if (index + 1 < lines.length && trimmed.includes('|') && isMarkdownTableDivider(lines[index + 1])) {
+      flushParagraph()
+      const headers = markdownTableCells(line)
+      const rows = []
+      index += 2
+      while (index < lines.length && lines[index].trim().includes('|')) {
+        rows.push(markdownTableCells(lines[index]))
+        index += 1
+      }
+      const headHtml = headers.map(cell => `<th>${renderAgentInline(cell)}</th>`).join('')
+      const bodyHtml = rows.map(row => `<tr>${headers.map((_, cellIndex) => `<td>${renderAgentInline(row[cellIndex] || '')}</td>`).join('')}</tr>`).join('')
+      blocks.push(`<div class="agent-table-scroll"><table><thead><tr>${headHtml}</tr></thead><tbody>${bodyHtml}</tbody></table></div>`)
+      continue
+    }
+    const heading = trimmed.match(/^(#{1,4})\s+(.+)$/)
+    if (heading) {
+      flushParagraph()
+      const level = Math.min(4, heading[1].length + 1)
+      blocks.push(`<h${level}>${renderAgentInline(heading[2])}</h${level}>`)
+      index += 1
+      continue
+    }
+    if (/^[-*_]{3,}$/.test(trimmed)) {
+      flushParagraph()
+      blocks.push('<hr>')
+      index += 1
+      continue
+    }
+    if (/^[-*+]\s+/.test(trimmed)) {
+      flushParagraph()
+      const items = []
+      while (index < lines.length && /^[-*+]\s+/.test(lines[index].trim())) {
+        items.push(lines[index].trim().replace(/^[-*+]\s+/, ''))
+        index += 1
+      }
+      blocks.push(`<ul>${items.map(item => `<li>${renderAgentInline(item)}</li>`).join('')}</ul>`)
+      continue
+    }
+    if (/^\d+[.、]\s+/.test(trimmed)) {
+      flushParagraph()
+      const items = []
+      while (index < lines.length && /^\d+[.、]\s+/.test(lines[index].trim())) {
+        items.push(lines[index].trim().replace(/^\d+[.、]\s+/, ''))
+        index += 1
+      }
+      blocks.push(`<ol>${items.map(item => `<li>${renderAgentInline(item)}</li>`).join('')}</ol>`)
+      continue
+    }
+    if (/^>\s?/.test(trimmed)) {
+      flushParagraph()
+      blocks.push(`<blockquote>${renderAgentInline(trimmed.replace(/^>\s?/, ''))}</blockquote>`)
+      index += 1
+      continue
+    }
+    paragraph.push(line)
+    index += 1
+  }
+  flushParagraph()
+  return blocks.join('')
 }
 
 function draftSessionMeta(draft, visibleCount) {
@@ -591,7 +734,7 @@ function handleAttachmentDrop(event) {
 function isSupportedAttachment(file) {
   const name = String(file?.name || '')
   const type = String(file?.type || '')
-  return /^(image\/)/i.test(type) || /\.(pdf|docx|doc|png|jpe?g|webp|gif|bmp)$/i.test(name)
+  return /^(image\/)/i.test(type) || /\.(xlsx|xls|xlsm|csv|pdf|docx|doc|txt|md|png|jpe?g|webp|gif|bmp)$/i.test(name)
 }
 
 function isImageAttachment(file) {
@@ -650,138 +793,118 @@ function parseWorkflowDocumentWithTimeout(payload, timeoutMs = ATTACHMENT_PARSE_
     })
 }
 
+async function ensureAttachmentDraft(firstName = '') {
+  if (lastDraft.value?.id) return lastDraft.value.id
+  const seed = await saveAgentDraft({
+    task_type: 'free_writing',
+    input: '',
+    output: '',
+    title: buildSessionTitle(input.value || firstName || '\u9644\u4ef6\u4f1a\u8bdd'),
+    tools: [],
+    sources: [],
+    messages: []
+  })
+  lastDraft.value = seed.draft || seed
+  rememberCurrentDraft(lastDraft.value)
+  sessionTitle.value = lastDraft.value?.title || sessionTitle.value
+  loadDrafts()
+  return lastDraft.value?.id || null
+}
+
+function normalizeAttachmentName(value) {
+  const source = String(value || 'attachment')
+  if (!/[\u00c0-\u00ff]/.test(source)) return source
+  try {
+    const bytes = Uint8Array.from(source, char => char.charCodeAt(0) & 0xff)
+    const repaired = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    const sourceCjk = (source.match(/[\u3400-\u9fff]/g) || []).length
+    const repairedCjk = (repaired.match(/[\u3400-\u9fff]/g) || []).length
+    return repairedCjk > sourceCjk ? repaired : source
+  } catch (error) {
+    return source
+  }
+}
+
 async function importAttachments(files) {
   const picked = files.filter(Boolean).slice(0, 6)
   if (!picked.length) return
   attachmentError.value = ''
+  let draftId = null
+  try {
+    draftId = await ensureAttachmentDraft(picked[0]?.name)
+  } catch (error) {
+    attachmentError.value = `\u521b\u5efa\u9644\u4ef6\u4f1a\u8bdd\u5931\u8d25\uff1a${error.message || error}`
+    return
+  }
   for (const file of picked) {
     if (!isSupportedAttachment(file)) {
-      attachmentError.value = '仅支持 PDF / Word / 图片文件'
+      attachmentError.value = '\u4ec5\u652f\u6301 Excel\u3001CSV\u3001PDF\u3001Word\u3001\u6587\u672c\u548c\u56fe\u7247\u6587\u4ef6'
       continue
     }
+    if (Number(file.size) > 25 * 1024 * 1024) {
+      attachmentError.value = `${file.name} \u8d85\u8fc7 25MB \u4e0a\u9650`
+      continue
+    }
+    const localId = `${Date.now()}-${Math.random().toString(16).slice(2)}`
     const item = {
-      id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
-      name: file.name || 'attachment',
+      id: localId,
+      name: normalizeAttachmentName(file.name),
       size: file.size || 0,
       mime: file.type || '',
       kind: isImageAttachment(file) ? 'image' : 'document',
-      status: 'loading',
+      status: 'uploading',
+      progress: 0,
       text: '',
       error: ''
     }
     attachments.value.push(item)
     toolSteps.value = [
-      { id: item.id, label: `添加附件：${item.name}`, status: 'running', detail: item.kind === 'image' ? '正在载入图片' : '正在读取文件' },
+      { id: localId, label: `\u4e0a\u4f20\u9644\u4ef6\uff1a${item.name}`, status: 'running', detail: '\u6b63\u5728\u4e0a\u4f20 0%' },
       ...toolSteps.value
     ]
-    let fileData = ''
     try {
-      if (item.kind === 'image') {
-        item.loadPromise = readFileAsBase64(file)
-        fileData = await item.loadPromise
-        item.loadPromise = null
-        item.imageBase64 = fileData
-        item.originalSize = file.size || 0
-        item.size = file.size || 0
-        item.mime = file.type || ''
-        item.compressed = false
-        item.status = 'ready'
-        item.title = item.name.replace(/\.[^.]+$/, '')
-        item.text = ''
-        toolSteps.value = toolSteps.value.map(step => step.id === item.id
-          ? { ...step, status: 'done', detail: item.compressed ? `已压缩并载入图片参考：${formatFileSize(item.originalSize)} → ${formatFileSize(item.size)}` : '已载入图片参考，发送后再看图/改图' }
+      const result = await uploadAgentAttachment(file, { draft_id: draftId }, progress => {
+        item.progress = progress
+        if (progress >= 100) item.status = 'parsing'
+        toolSteps.value = toolSteps.value.map(step => step.id === localId
+          ? { ...step, detail: progress >= 100 ? '\u4e0a\u4f20\u5b8c\u6210\uff0c\u6b63\u5728\u89e3\u6790' : `\u6b63\u5728\u4e0a\u4f20 ${progress}%` }
           : step)
-        sources.value = [
-          { route: 'attachment', label: item.name, summary: item.compressed ? `图片参考 · 已压缩 ${formatFileSize(item.originalSize)} → ${formatFileSize(item.size)}` : '图片参考 · 可用于看图、图生图或改图' },
-          ...sources.value.filter(source => source.label !== item.name)
-        ]
-        continue
-      }
-      fileData = await readFileAsBase64(file)
-      item.fileBase64 = fileData
-      item.status = 'ready'
-      item.pendingParse = true
+      })
+      const uploaded = result.attachment || {}
+      item.attachmentId = uploaded.id
+      item.name = normalizeAttachmentName(uploaded.filename || uploaded.name || item.name)
+      item.size = uploaded.size || item.size
+      item.mime = uploaded.mime || item.mime
+      item.kind = uploaded.kind || item.kind
+      item.status = uploaded.status === 'failed' ? 'failed' : 'ready'
+      item.summary = uploaded.summary || ''
+      item.metadata = uploaded.metadata || {}
+      item.error = uploaded.error || ''
+      item.progress = 100
       item.title = item.name.replace(/\.[^.]+$/, '')
-      toolSteps.value = toolSteps.value.map(step => step.id === item.id
-        ? { ...step, status: 'done', detail: '已添加文件，后台解析中；可直接发送' }
+      toolSteps.value = toolSteps.value.map(step => step.id === localId
+        ? {
+            ...step,
+            status: item.status === 'ready' ? 'done' : 'failed',
+            detail: item.status === 'ready'
+              ? (item.metadata?.sheetCount ? `\u5df2\u89e3\u6790 ${item.metadata.sheetCount} \u4e2a\u5de5\u4f5c\u8868` : '\u9644\u4ef6\u89e3\u6790\u5b8c\u6210')
+              : item.error
+          }
         : step)
       sources.value = [
-        { route: 'attachment', label: item.name, summary: '文件已添加 · 可直接发送，后台解析中' },
+        { route: 'attachment', label: item.name, summary: item.summary || '\u9644\u4ef6\u5df2\u4e0a\u4f20\u5e76\u89e3\u6790' },
         ...sources.value.filter(source => source.label !== item.name)
       ]
-      parseWorkflowDocumentWithTimeout({ filename: item.name, size: item.size, mime: item.mime, file_data: fileData })
-        .then(data => {
-          if (!attachments.value.some(entry => entry.id === item.id)) return
-          const text = cleanAttachmentText(data.text || '')
-          if (!text) throw new Error(data.error || '没有提取到可用内容')
-          item.pendingParse = false
-          item.error = ''
-          item.title = data.title || item.title
-          item.text = text
-          toolSteps.value = toolSteps.value.map(step => step.id === item.id
-            ? { ...step, status: 'done', detail: `已提取 ${text.length} 字` }
-            : step)
-          sources.value = [
-            { route: 'attachment', label: item.name, summary: `文档解析 · ${text.length} 字` },
-            ...sources.value.filter(source => source.label !== item.name)
-          ]
-        })
-        .catch(error => {
-          if (!attachments.value.some(entry => entry.id === item.id)) return
-          item.pendingParse = true
-          item.error = error.message || String(error)
-          toolSteps.value = toolSteps.value.map(step => step.id === item.id
-            ? { ...step, status: 'done', detail: '后台解析未完成，发送后由 AI 继续处理' }
-            : step)
-          sources.value = [
-            { route: 'attachment', label: item.name, summary: '文件已添加 · 发送后继续解析' },
-            ...sources.value.filter(source => source.label !== item.name)
-          ]
-        })
-      continue
-    } catch (e) {
-      item.loadPromise = null
-      if (item.kind === 'image' && (item.imageBase64 || fileData)) {
-        item.imageBase64 = item.imageBase64 || fileData
-        item.status = 'ready'
-        item.title = item.name.replace(/\.[^.]+$/, '')
-        item.text = ''
-        item.error = e.message || String(e)
-        toolSteps.value = toolSteps.value.map(step => step.id === item.id
-          ? { ...step, status: 'done', detail: '已保留为图片参考，OCR 未提取到文字' }
-          : step)
-        sources.value = [
-          { route: 'attachment', label: item.name, summary: '图片参考 · 可用于看图、图生图或改图' },
-          ...sources.value.filter(source => source.label !== item.name)
-        ]
-        continue
-      }
-      if (item.kind === 'document' && (item.fileBase64 || fileData)) {
-        item.fileBase64 = item.fileBase64 || fileData
-        item.status = 'ready'
-        item.pendingParse = true
-        item.title = item.name.replace(/\.[^.]+$/, '')
-        item.text = ''
-        item.error = e.message || String(e)
-        toolSteps.value = toolSteps.value.map(step => step.id === item.id
-          ? { ...step, status: 'done', detail: '已上传文件，发送消息后再交给后端解析' }
-          : step)
-        sources.value = [
-          { route: 'attachment', label: item.name, summary: '文件已上传 · 发送后解析正文' },
-          ...sources.value.filter(source => source.label !== item.name)
-        ]
-        continue
-      }
+    } catch (error) {
       item.status = 'failed'
-      item.error = e.message || String(e)
-      attachmentError.value = `${item.name} 解析失败：${item.error}`
-      toolSteps.value = toolSteps.value.map(step => step.id === item.id
+      item.error = error.message || String(error)
+      attachmentError.value = `${item.name} \u4e0a\u4f20\u5931\u8d25\uff1a${item.error}`
+      toolSteps.value = toolSteps.value.map(step => step.id === localId
         ? { ...step, status: 'failed', detail: item.error }
         : step)
     }
   }
 }
-
 /*
 async function importAttachmentsLegacyCorrupt(files) {
   const picked = files.filter(Boolean).slice(0, 6)
@@ -846,12 +969,13 @@ function removeAttachment(id) {
 }
 
 function attachmentMeta(file) {
-  if (file.status === 'loading') return file.kind === 'image' ? '正在载入图片...' : '正在读取文件...'
-  if (file.status === 'parsing') return '正在解析...'
-  if (file.status === 'failed') return file.error || '解析失败'
-  if (file.kind === 'image' && !file.text) return `图片参考 · ${formatFileSize(file.size)}`
-  if (file.kind === 'document' && !file.text) return `文件已上传 · ${formatFileSize(file.size)} · 发送后解析`
-  return `${file.kind === 'image' ? '图片识别' : '文档解析'} · ${formatFileSize(file.size)} · ${file.text.length} 字`
+  if (file.status === 'uploading') return `\u6b63\u5728\u4e0a\u4f20 ${file.progress || 0}%`
+  if (file.status === 'loading') return '\u6b63\u5728\u8bfb\u53d6\u6587\u4ef6...'
+  if (file.status === 'parsing') return '\u4e0a\u4f20\u5b8c\u6210\uff0c\u6b63\u5728\u89e3\u6790...'
+  if (file.status === 'failed') return file.error || '\u89e3\u6790\u5931\u8d25'
+  if (file.metadata?.sheetCount) return `${file.metadata.sheetCount} \u4e2a\u5de5\u4f5c\u8868 \u00b7 ${formatFileSize(file.size)}`
+  if (file.kind === 'image') return `\u56fe\u7247\u9644\u4ef6 \u00b7 ${formatFileSize(file.size)}`
+  return `${file.summary || '\u9644\u4ef6\u5df2\u89e3\u6790'} \u00b7 ${formatFileSize(file.size)}`
 }
 
 function formatFileSize(size) {
@@ -870,31 +994,19 @@ function delay(ms) {
 }
 
 async function waitForImageAttachmentsReady() {
-  const pending = attachments.value.filter(item => item.kind === 'image' && item.status === 'loading')
+  const pending = attachments.value.filter(item => item.status === 'uploading' || item.status === 'parsing' || item.status === 'loading')
   if (!pending.length) return
-  attachmentError.value = '图片正在载入，马上发送...'
-  await Promise.allSettled(pending.map(item => item.loadPromise || delay(80)))
-  const failed = pending.filter(item => item.status !== 'ready' || !item.imageBase64)
-  if (failed.length) {
-    const names = failed.map(item => item.name).join('、')
-    throw new Error(`${names} 没有载入成功，请重新上传图片`)
-  }
-  attachmentError.value = ''
+  throw new Error('\u9644\u4ef6\u4ecd\u5728\u4e0a\u4f20\u6216\u89e3\u6790\uff0c\u8bf7\u7b49\u5f85\u5b8c\u6210\u540e\u518d\u53d1\u9001')
 }
 
 function buildAttachmentContext() {
   const list = readyAttachments.value
   if (!list.length) return ''
   return list.map((file, index) => [
-    `【附件 ${index + 1}】${file.name}`,
-    `类型：${file.kind === 'image' ? '图片参考 / OCR' : '文档解析'}`,
-    '内容：',
-    file.text
-      ? file.text.slice(0, 18000)
-      : (file.kind === 'image'
-          ? '这是一张图片附件；若需要请结合随请求上传的图片本体进行视觉理解或图生图。'
-          : '这个文件已上传但尚未完成正文解析；发送后请后端继续解析原文件并基于正文回答。')
-  ].join('\n')).join('\n\n---\n\n')
+    `\u3010\u9644\u4ef6 ${index + 1}\u3011${file.name}`,
+    `\u7c7b\u578b\uff1a${file.kind === 'spreadsheet' ? 'Excel \u8868\u683c' : (file.kind === 'image' ? '\u56fe\u7247' : '\u6587\u6863')}`,
+    file.summary ? `\u89e3\u6790\u6458\u8981\uff1a${file.summary}` : '\u9644\u4ef6\u6b63\u6587\u5df2\u7531\u670d\u52a1\u7aef\u89e3\u6790\uff0c\u5c06\u6309\u5f53\u524d\u95ee\u9898\u8bfb\u53d6\u3002'
+  ].join('\n')).join('\n\n')
 }
 
 function pendingDocumentPayloads(list = readyAttachments.value) {
@@ -947,7 +1059,7 @@ function attachmentMessageImages(list = readyAttachments.value) {
 
 function attachmentMessageFiles(list = readyAttachments.value) {
   return list
-    .filter(item => item.kind === 'document')
+    .filter(item => item.kind !== 'image')
     .map(item => ({
       id: item.id,
       name: item.name,
@@ -1041,6 +1153,11 @@ function clearWeeklySupplement() {
   weeklyForm.value.strategyStatusText = ''
   weeklyForm.value.summaryText = ''
   weeklyForm.value.nextPlansText = ''
+  weeklyForm.value.workbenchText = ''
+  weeklyForm.value.projectText = ''
+  weeklyForm.value.projectPlansText = ''
+  weeklyForm.value.workbenchPlansText = ''
+  weeklyForm.value.workHoursText = ''
 }
 
 function stopWeeklyPolling() {
@@ -1111,7 +1228,11 @@ async function startWeekly() {
       strategyStatusText: weeklyForm.value.strategyStatusText,
       summaryText: weeklyForm.value.summaryText,
       nextPlansText: weeklyForm.value.nextPlansText,
-      workbenchText: weeklyForm.value.workbenchText
+      workbenchText: weeklyForm.value.workbenchText,
+      projectText: weeklyForm.value.projectText,
+      projectPlansText: weeklyForm.value.projectPlansText,
+      workbenchPlansText: weeklyForm.value.workbenchPlansText,
+      workHoursText: weeklyForm.value.workHoursText
     })
     weeklyJob.value = data.job || data
     if (!weeklyJob.value?.id) throw new Error('后端没有返回周报任务编号')
@@ -1422,6 +1543,11 @@ async function openWeeklyRecord(record) {
     weeklyJob.value.report.feishu_url = detail.feishu_url || weeklyJob.value.report.feishu_url || ''
     weeklyForm.value.strategyText = (weeklyJob.value.report.strategy_items || []).join('\n')
     weeklyForm.value.strategyStatusText = weeklyJob.value.report.strategy_status || weeklyJob.value.report.strategyStatus || ''
+    weeklyForm.value.workbenchText = weeklyJob.value.report.manual?.workbenchText || ''
+    weeklyForm.value.projectText = weeklyJob.value.report.manual?.projectText || ''
+    weeklyForm.value.projectPlansText = weeklyJob.value.report.manual?.projectPlansText || ''
+    weeklyForm.value.workbenchPlansText = weeklyJob.value.report.manual?.workbenchPlansText || ''
+    weeklyForm.value.workHoursText = weeklyJob.value.report.manual?.workHoursText || ''
   } catch (e) {
     weeklyJob.value = {
       status: 'failed',
@@ -1481,6 +1607,9 @@ async function sendMessage() {
   }
   const assistantMessage = { id: baseId + '-a', role: 'assistant', content: '', pending: true }
   messages.value.push(userMessage, assistantMessage)
+  const sentAttachmentIds = new Set(readySnapshot.map(item => item.id))
+  attachments.value = attachments.value.filter(item => !sentAttachmentIds.has(item.id))
+  attachmentError.value = ''
   input.value = ''
   running.value = true
   runningLabel.value = '正在调度工具'
@@ -1531,6 +1660,7 @@ async function sendMessage() {
         .filter(item => item.id !== assistantMessage.id)
         .slice(-10)
         .map(item => ({ role: item.role, content: item.content })),
+      attachment_ids: readySnapshot.map(item => item.attachmentId).filter(Boolean),
       images: imageAttachmentPayloads(readySnapshot),
       documents: pendingDocumentPayloads(readySnapshot)
     }, {
@@ -1626,7 +1756,6 @@ async function sendMessage() {
       lastReply.value = assistantMessage.content
     }
 
-    attachments.value = attachments.value.filter(item => item.status !== 'ready')
     loadDrafts()
   } catch (e) {
     const aborted = e?.name === 'AbortError' || /abort|aborted|cancel/i.test(String(e?.message || ''))
@@ -1703,7 +1832,42 @@ function openDraft(draft, remember = true) {
       ]
     : mapped
   autoScroll.value = true
+  restoreDraftAttachments(draft.id)
   scrollToBottom()
+}
+
+async function restoreDraftAttachments(draftId) {
+  if (!draftId) {
+    attachments.value = []
+    return
+  }
+  try {
+    const data = await listAgentAttachments(draftId)
+    if (String(lastDraft.value?.id || '') !== String(draftId)) return
+    const restoredKeys = new Set()
+    const restoredItems = (data.attachments || []).slice().reverse().filter(item => {
+      const key = `${normalizeAttachmentName(item.filename || item.name).toLowerCase()}|${Number(item.size) || 0}`
+      if (restoredKeys.has(key)) return false
+      restoredKeys.add(key)
+      return true
+    }).reverse()
+    attachments.value = restoredItems.map(item => ({
+      id: item.id,
+      attachmentId: item.id,
+      name: normalizeAttachmentName(item.filename || item.name || 'attachment'),
+      size: Number(item.size) || 0,
+      mime: item.mime || '',
+      kind: item.kind || 'document',
+      status: item.status || 'ready',
+      progress: item.status === 'ready' ? 100 : 0,
+      summary: item.summary || '',
+      metadata: item.metadata || {},
+      error: item.error || '',
+      title: normalizeAttachmentName(item.filename || item.name || '').replace(/\.[^.]+$/, '')
+    }))
+  } catch (error) {
+    console.warn('[project-agent] restore attachments failed', error)
+  }
 }
 
 function newConversation() {
@@ -1717,6 +1881,8 @@ function newConversation() {
   sources.value = []
   currentTask.value = ''
   input.value = ''
+  attachments.value = []
+  attachmentError.value = ''
   autoScroll.value = true
 }
 
@@ -2337,6 +2503,129 @@ onBeforeUnmount(() => {
   color: var(--text-muted);
 }
 
+.agent-markdown {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.agent-markdown :deep(p),
+.agent-markdown :deep(ul),
+.agent-markdown :deep(ol),
+.agent-markdown :deep(blockquote) {
+  margin: 0 0 10px;
+}
+
+.agent-markdown :deep(p:last-child),
+.agent-markdown :deep(ul:last-child),
+.agent-markdown :deep(ol:last-child),
+.agent-markdown :deep(blockquote:last-child) {
+  margin-bottom: 0;
+}
+
+.agent-markdown :deep(h2),
+.agent-markdown :deep(h3),
+.agent-markdown :deep(h4),
+.agent-markdown :deep(h5) {
+  margin: 15px 0 7px;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.agent-markdown :deep(h2:first-child),
+.agent-markdown :deep(h3:first-child),
+.agent-markdown :deep(h4:first-child),
+.agent-markdown :deep(h5:first-child) {
+  margin-top: 0;
+}
+
+.agent-markdown :deep(ul),
+.agent-markdown :deep(ol) {
+  padding-left: 22px;
+}
+
+.agent-markdown :deep(li + li) {
+  margin-top: 4px;
+}
+
+.agent-markdown :deep(code) {
+  padding: 2px 5px;
+  border: 1px solid var(--chip-border);
+  border-radius: 5px;
+  background: var(--chip-bg);
+  color: var(--text);
+  font-size: .92em;
+}
+
+.agent-markdown :deep(a) {
+  color: var(--primary);
+  text-decoration: none;
+}
+
+.agent-markdown :deep(a:hover) {
+  text-decoration: underline;
+}
+
+.agent-markdown :deep(blockquote) {
+  padding: 8px 11px;
+  border-left: 3px solid var(--primary);
+  border-radius: 0 8px 8px 0;
+  background: var(--chip-bg);
+  color: var(--text-dim);
+}
+
+.agent-markdown :deep(hr) {
+  margin: 13px 0;
+  border: 0;
+  border-top: 1px solid var(--card-border);
+}
+
+.agent-markdown :deep(.agent-table-scroll) {
+  width: 100%;
+  margin: 10px 0 12px;
+  overflow-x: auto;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.agent-markdown :deep(table) {
+  width: 100%;
+  min-width: 560px;
+  border-collapse: collapse;
+  white-space: normal;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.agent-markdown :deep(th),
+.agent-markdown :deep(td) {
+  padding: 8px 10px;
+  border-right: 1px solid var(--card-border);
+  border-bottom: 1px solid var(--card-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.agent-markdown :deep(th:last-child),
+.agent-markdown :deep(td:last-child) {
+  border-right: 0;
+}
+
+.agent-markdown :deep(tbody tr:last-child td) {
+  border-bottom: 0;
+}
+
+.agent-markdown :deep(th) {
+  background: var(--surface2);
+  color: var(--text);
+  font-weight: 750;
+}
+
+.agent-markdown :deep(tbody tr:nth-child(even)) {
+  background: color-mix(in srgb, var(--surface2) 55%, transparent);
+}
+
 .agent-file-list {
   display: grid;
   gap: 8px;
@@ -2695,9 +2984,56 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: minmax(150px, .42fr) minmax(0, 1fr);
   gap: 12px;
   overflow: hidden;
+}
+
+.agent-trace-panel {
+  overflow: hidden;
+}
+
+.agent-trace-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-bottom: 9px;
+  padding: 3px;
+  border: 1px solid var(--chip-border);
+  border-radius: 10px;
+  background: var(--input-bg);
+}
+
+.agent-trace-tabs button {
+  min-width: 0;
+  min-height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.agent-trace-tabs button.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.agent-trace-tabs b {
+  display: inline-grid;
+  min-width: 18px;
+  height: 18px;
+  place-items: center;
+  margin-left: 3px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+  font-size: 10px;
 }
 
 .agent-panel {
@@ -2916,7 +3252,7 @@ onBeforeUnmount(() => {
     grid-template-columns: 1fr;
   }
   .agent-side {
-    grid-template-rows: auto auto minmax(280px, 1fr);
+    grid-template-rows: minmax(150px, auto) minmax(280px, 1fr);
   }
 }
 
@@ -2933,9 +3269,7 @@ onBeforeUnmount(() => {
     flex-direction: row;
   }
   .agent-side {
-    grid-template-rows: auto auto minmax(260px, 1fr);
+    grid-template-rows: minmax(150px, auto) minmax(260px, 1fr);
   }
 }
 </style>
-
-

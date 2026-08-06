@@ -218,7 +218,7 @@
               class="download-result-row">
               <div class="download-file-meta">
                 <span class="file-name">{{ file.name || '视频文件' }}</span>
-                <span class="file-size">{{ formatFileSize(file.size) }}</span>
+                <span class="file-size">{{ [file.resolution, formatFileSize(file.size)].filter(Boolean).join(' · ') }}</span>
               </div>
               <a class="btn btn-ghost btn-sm" :href="file.download_url || file.url" :download="file.name || true" target="_blank">下载</a>
             </div>
@@ -740,7 +740,8 @@ function normalizeResultFiles(result) {
 }
 
 function fileMetaText(file) {
-  return [file?.type, formatFileSize(file?.size)].filter(Boolean).join(' · ')
+  const resolution = file?.resolution || (file?.width && file?.height ? `${file.width}×${file.height}` : '')
+  return [file?.type, resolution, formatFileSize(file?.size)].filter(Boolean).join(' · ')
 }
 
 function mediaActionLabel(actionId) {
@@ -924,7 +925,10 @@ async function downloadVideoSource(url, task) {
     files,
     caption,
     title: rawTitle && rawTitle !== caption ? rawTitle : '',
-    platform
+    platform,
+    warning: compactMediaText(result.warning || '', 180),
+    qualityFallback: Boolean(result.qualityFallback),
+    actualResolution: result.actualResolution || null
   }
 }
 
@@ -1153,6 +1157,7 @@ async function runMediaAction(actionId) {
     }
 
     let doneCount = 0
+    let downloadWarning = ''
     const rawMediaInput = mediaInput.value
     for (const link of links) {
       const pastedCaption = extractPastedCaption(rawMediaInput, link)
@@ -1163,11 +1168,12 @@ async function runMediaAction(actionId) {
           const download = await downloadVideoSource(link, task)
           updateMediaTask(task, {
             status: 'done',
-            statusText: '已保存',
+            statusText: download.warning || '已保存',
             title: download.title || task.title,
             caption: download.caption || task.caption,
             files: download.files
           })
+          if (download.warning) downloadWarning = download.warning
         } else if (detectDownloadPlatform(link)) {
           const download = await downloadVideoSource(link, task)
           if (download.title || download.caption) {
@@ -1192,7 +1198,10 @@ async function runMediaAction(actionId) {
       }
     }
     if (!doneCount) throw new Error('队列任务全部失败')
-    showToast(links.length > 1 ? `队列完成 ${doneCount}/${links.length}` : '处理完成', 'success')
+    showToast(
+      downloadWarning || (links.length > 1 ? `队列完成 ${doneCount}/${links.length}` : '处理完成'),
+      downloadWarning ? 'warn' : 'success'
+    )
   } catch (e) {
     mediaError.value = e.message || '处理失败'
     showToast(mediaError.value, 'error')
@@ -1270,7 +1279,7 @@ async function downloadPlatformVideo(platform) {
     })
     state.files = Array.isArray(result.files) ? result.files : []
     if (!result.ok || !state.files.length) throw new Error(result.error || '视频下载失败')
-    showToast('视频下载完成', 'success')
+    showToast(result.warning || '视频下载完成', result.warning ? 'warn' : 'success')
   } catch (e) {
     state.error = e.message || '视频下载失败'
     showToast(state.error, 'error')

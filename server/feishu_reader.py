@@ -12,6 +12,7 @@ import urllib.request
 
 FEISHU_APP_ID = os.environ.get('FEISHU_APP_ID', '')
 FEISHU_APP_SECRET = os.environ.get('FEISHU_APP_SECRET', '')
+FEISHU_PROXY_URL = os.environ.get('FEISHU_PROXY_URL', '')
 
 if not FEISHU_APP_ID:
     try:
@@ -35,6 +36,16 @@ LARK_CLI = (
 )
 
 
+def open_request(req, timeout):
+    if FEISHU_PROXY_URL:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({
+            'http': FEISHU_PROXY_URL,
+            'https': FEISHU_PROXY_URL,
+        }))
+        return opener.open(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
 def get_tenant_token():
     global TOKEN_CACHE, TOKEN_EXPIRES_AT
     if TOKEN_CACHE and time.time() < TOKEN_EXPIRES_AT - 60:
@@ -44,7 +55,7 @@ def get_tenant_token():
     payload = json.dumps({'app_id': FEISHU_APP_ID, 'app_secret': FEISHU_APP_SECRET}).encode('utf-8')
     req = urllib.request.Request(url, data=payload, headers={'Content-Type': 'application/json'}, method='POST')
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with open_request(req, timeout=15) as resp:
             result = json.loads(resp.read().decode('utf-8'))
         if result.get('code') == 0:
             TOKEN_CACHE = result['tenant_access_token']
@@ -59,7 +70,7 @@ def feishu_get(path, token):
     url = 'https://open.feishu.cn/open-apis' + path
     req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + token}, method='GET')
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        with open_request(req, timeout=20) as resp:
             return json.loads(resp.read().decode('utf-8'))
     except Exception as e:
         return {'code': -1, 'msg': str(e)}
@@ -262,7 +273,9 @@ def main(params):
 
     token = get_tenant_token()
     if not token or isinstance(token, dict):
-        cli_result = read_with_lark_cli(doc_id)
+        cli_result = read_url_with_lark_cli(url) if url else read_with_lark_cli(doc_id)
+        if not cli_result.get('text') and url:
+            cli_result = read_with_lark_cli(doc_id)
         if cli_result.get('text'):
             cli_result['fallback_reason'] = 'tenant token failed'
             return cli_result

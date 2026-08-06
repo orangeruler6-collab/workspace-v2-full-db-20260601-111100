@@ -49,6 +49,8 @@ const USERS = [
   { name: '张莹珊', group: '内容六组', type: '正式员工', onJob: true },
   { name: '刘思嫚', group: '内容六组', type: '正式员工', onJob: true },
   { name: '邓姝', group: '内容六组', type: '正式员工', onJob: true },
+  { name: '陈雯淅', group: '内容六组', type: '正式员工', onJob: true },
+  { name: '丁鸿', group: '内容二组', type: '正式员工', onJob: true },
   { name: '吴楷煌', group: '内容五组', type: '实习生', onJob: true },
   { name: '张家豪', group: 'MCN经纪组', type: '正式员工', onJob: true },
   { name: '钟文祯', group: 'MCN经纪组', type: '正式员工', onJob: true },

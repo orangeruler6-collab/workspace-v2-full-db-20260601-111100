@@ -13,14 +13,19 @@
     "watchdog:stop": "node scripts/service-watchdog.cjs stop",
     "watchdog:status": "node scripts/service-watchdog.cjs status",
     "watchdog:check": "node scripts/service-watchdog.cjs check",
+    "prod:start": "node scripts/production-supervisor.cjs start",
+    "prod:status": "node scripts/production-supervisor.cjs status",
+    "prod:check": "node scripts/production-supervisor.cjs check",
     "collect:account-data": "node scripts/collect-account-data-batch.cjs",
+    "refresh:hotspot-radar": "node scripts/refresh-hotspot-radar.cjs",
     "build": "vite build --outDir dist-web",
     "check:backend": "node scripts/check-backend.cjs",
     "check:encoding": "node scripts/check-encoding.cjs",
     "smoke:api": "node scripts/smoke-api.cjs",
     "preview": "vite preview",
     "check:library": "node scripts/check-style-library-consistency.mjs",
-    "test:collect-target": "node scripts/test-style-collect-target.cjs"
+    "test:collect-target": "node scripts/test-style-collect-target.cjs",
+    "test:ideas-weekly": "node --test server/lib/ideaWeekly.test.cjs server/routes/ideas.integration.test.cjs"
   },
   "dependencies": {
     "@liangdi/wecom-pro": "^0.1.7",
