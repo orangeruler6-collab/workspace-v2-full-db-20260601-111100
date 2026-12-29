@@ -1,0 +1,47 @@
+{
+  "entry": "f2f964c9d8154e90bbb94e7d9976af03c681d547d838ac04cdfb8c0895dd06c8",
+  "artifacts": 442,
+  "independentBuildMatches": true,
+  "sourceTests": {
+    "tests": 330,
+    "passed": 325,
+    "existingFailures": 5
+  },
+  "frontendCheck": {
+    "existingFindings": 4,
+    "existingWarnings": 1
+  },
+  "browserChecks": {
+    "workspaceThemes": 4,
+    "desktopWidths": [
+      1120,
+      1280,
+      1440,
+      1600
+    ],
+    "scheduleWritesInTests": 0,
+    "restrictedScheduleRequests": 0,
+    "previewModes": [
+      "home",
+      "full",
+      "lite"
+    ],
+    "recovery": [
+      "full",
+      "lite",
+      "home",
+      "schedule"
+    ],
+    "dashboardViews": 50,
+    "testedStates": [
+      "rank drill-down",
+      "single-account search and sort",
+      "empty and retry",
+      "period filter",
+      "history shortcuts",
+      "latest query wins",
+      "ad bar proportion",
+      "multi-theme layout"
+    ]
+  }
+}

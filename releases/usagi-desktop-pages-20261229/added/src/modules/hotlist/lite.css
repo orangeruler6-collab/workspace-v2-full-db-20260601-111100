@@ -1,0 +1,145 @@
+/* Desktop list and compact cards share filters, ranks and the same data. */
+@media (min-width: 881px) {
+  html[data-workspace-theme] .module .lite-board.style-workbench-native {
+    container: lite / inline-size;
+    .page.douyin-hotlist-page { gap:14px; padding:0; }
+    .hotlist-page-header {
+      padding:0 15px; min-height:56px; gap:8px; border:1px solid var(--border); align-items:center;
+      background:var(--bg-card); box-shadow:var(--shadow); border-radius:14px;
+    }
+    .hotlist-header-right,.page-header-meta,.hotlist-board-tabs { display:flex; align-items:center; gap:8px; }
+    .hotlist-header-right { align-self:center; }
+    .hotlist-board-tabs button {
+      display:inline-flex; align-items:center; gap:6px; padding:0 9px; height:54px; position:relative; border:none;
+      background:none; font-size:14px; color:var(--text-dim); box-shadow:none; font-weight:510; white-space:nowrap; border-radius:0;
+    }
+    .hotlist-board-tabs button:hover,.hotlist-board-tabs button.active { color:var(--primary); background:none; }
+    .hotlist-board-tabs button.active { font-weight:680; }
+    .hotlist-board-tabs button.active::after { content:""; position:absolute; height:3px; background:var(--accent-mark); border-radius:3px; bottom:0; inset-inline:8px; }
+    .hotlist-board-tabs button b { font-size:12px; background:var(--surface2); color:var(--text-dim); padding:2px 6px; border-radius:8px; }
+    .hotlist-board-tabs button.active b { color:var(--primary); background:var(--active-bg); }
+    .hotlist-header-right .btn { height:32px; min-height:32px; padding:0 11px; gap:6px; font-size:13px; border-radius:9px; box-shadow:none; }
+    .hotlist-header-right .btn:not(.primary),.douyin-hotlist-double-toggle { border:1px solid var(--border); background:var(--bg-card); color:var(--text-dim); }
+    :is(.douyin-hotlist-window-filter,.hotlist-version-switch) { display:inline-flex; gap:2px; height:32px; padding:3px; border-radius:9px; background:var(--surface2); border:0; }
+    :is(.douyin-hotlist-window-filter,.hotlist-version-switch) button {
+      min-height:0; height:26px; padding:0 10px; margin:0; font-size:13px; font-weight:520; border:0; border-radius:7px;
+      color:var(--text-dim); background:none; box-shadow:none; white-space:nowrap;
+    }
+    :is(.douyin-hotlist-window-filter,.hotlist-version-switch) button.active { color:var(--primary); font-weight:650; background:var(--bg-card); box-shadow:0 1px 4px #20223814; }
+    .douyin-hotlist-rank-pane { padding:0; gap:0; background:var(--bg-card); border:1px solid var(--border); border-radius:15px; box-shadow:var(--shadow); overflow:hidden; }
+    .douyin-hotlist-control-panel { display:flex; flex-direction:column; padding:0; gap:0; border-bottom:1px solid var(--divider); background:var(--bg-card); }
+    .douyin-hotlist-pane-heading { min-height:48px; padding:10px 18px; gap:12px; }
+    .lite-title { display:flex; gap:14px; align-items:baseline; min-width:0; }
+    .lite-title h2 { font-size:16px; color:var(--text); line-height:1.4; margin:0; font-weight:680; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .lite-title .pane-subtitle { flex:none; }
+    .lite-title .pane-subtitle { color:var(--text-muted); font-size:12px; margin:0; }
+    .douyin-hotlist-double-toggle { display:flex; align-items:center; gap:5px; }
+    .douyin-hotlist-filterbar { order:-1; display:flex; align-items:center; gap:10px; border:0; border-bottom:1px solid var(--divider); border-radius:0; padding:10px 16px; background:var(--panel-bg-soft); }
+    .douyin-hotlist-filter-select { display:flex; flex:none; border:1px solid var(--border); border-radius:8px; padding:0 9px; min-width:0; width:auto; height:32px; gap:6px; background:var(--bg-card); }
+    .douyin-hotlist-filter-select > span { color:var(--text-muted); font-size:12px; letter-spacing:0; font-weight:450; padding:0; }
+    .douyin-hotlist-filter-select select { height:29px; margin:0; padding:0 15px 0 0; min-width:0; max-width:125px; width:auto; border:0; box-shadow:none; border-radius:0; color:var(--text); font-size:13px; font-weight:510; background-color:transparent; }
+    .douyin-hotlist-filter-select:last-child { margin-left:0; }
+    .douyin-hotlist-filterbar .ranking-search { max-width:unset; margin-right:auto; }
+    .douyin-hotlist-breakout-toggle { border-radius:8px; min-height:32px; padding:0 10px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-dim); gap:5px; font-size:13px; }
+    .douyin-hotlist-breakout-toggle :is(svg,strong) { color:var(--danger-text); }
+    .douyin-hotlist-breakout-toggle strong { background:var(--danger-bg); font-weight:630; font-size:11px; border-radius:5px; }
+    .douyin-hotlist-breakout-toggle.active { background:var(--danger-bg); border-color:var(--danger-border); color:var(--danger-text); }
+    .douyin-hotlist-list { padding:0 14px 14px; gap:0; background:var(--bg-card); scrollbar-width:thin; }
+    .douyin-hotlist-item {
+      --rank-ink:var(--text-muted); --rank-fill:var(--panel-bg-soft);
+      --cover:100px; display:grid; flex:none; grid-template-columns:36px minmax(0,1fr); align-items:center;
+      padding:13px 5px; gap:13px; border:0; border-radius:0; box-shadow:none; background:var(--bg-card);
+    }
+    .douyin-hotlist-item + .douyin-hotlist-item { border-top:1px solid var(--divider); }
+    .douyin-hotlist-item:hover { border-color:var(--divider); background:var(--row-bg-hover); transform:none; }
+    .douyin-hotlist-item::before { display:none; }
+    .douyin-hotlist-item.rank-one { --rank-ink:var(--danger-text); --rank-fill:var(--danger-bg); }
+    .douyin-hotlist-item.rank-two { --rank-ink:var(--warning-text); --rank-fill:var(--warning-bg); }
+    .douyin-hotlist-item.rank-three { --rank-ink:var(--success-text); --rank-fill:var(--success-bg); }
+    .douyin-hotlist-rank {
+      display:grid; justify-items:center; align-content:center; align-self:center; background:none; min-height:0; padding:0;
+      border:none; box-shadow:none; width:36px; gap:4px;
+    }
+    .douyin-hotlist-rank strong {
+      min-width:30px; height:30px; font-size:15px; line-height:30px; text-align:center; padding:0 3px; border-radius:10px;
+      color:var(--rank-ink); background:var(--rank-fill); font-weight:680; font-variant-numeric:tabular-nums;
+    }
+    .douyin-hotlist-rank span { color:var(--text-muted); font-size:10px; line-height:1.3; }
+    .douyin-hotlist-list .douyin-hotlist-item-content {
+      display:grid; align-items:center; gap:0 15px; min-width:0;
+      grid-template-columns:var(--cover) minmax(0,1fr) minmax(252px,27%) minmax(108px,11%) auto;
+      grid-template-areas:"cover copy metrics heat actions";
+    }
+    .douyin-hotlist-item.has-cover .douyin-hotlist-item-head,.douyin-hotlist-item-data { display:contents; }
+    .douyin-hotlist-item-main { grid-area:copy; display:grid; align-content:center; min-width:0; gap:6px; }
+    .douyin-hotlist-item-main h3 { padding:0; margin:0; font-size:15px; line-height:1.44; min-width:0; }
+    .douyin-hotlist-item-main h3 > span { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+    .douyin-hotlist-video-title-link {
+      font-size:15px; font-weight:650; line-height:1.42; color:var(--text); display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    }
+    .douyin-hotlist-cover { grid-area:cover; position:relative; height:72px; width:var(--cover); border-radius:10px; border:0; background:var(--surface2); }
+    .douyin-hotlist-cover img { position:absolute; width:100%; height:100%; object-fit:cover; inset:0; transition:transform .18s; }
+    .douyin-hotlist-cover:hover img { transform:scale(1.04); }
+    .douyin-hotlist-item-meta { gap:9px; padding:0; margin:0; }
+    .douyin-hotlist-source-avatar { display:none; }
+    .douyin-hotlist-platform-badge { font-size:11px; padding:1px 5px; background:var(--surface2); border:none; border-radius:5px; color:var(--text-dim); }
+    .douyin-hotlist-account-name,.douyin-hotlist-publish-time { color:var(--text-muted); font-size:12px; font-weight:450; }
+    .douyin-hotlist-signal-row { gap:6px; margin:0; }
+    .douyin-hotlist-signal { max-width:100%; font-size:12px; color:var(--success-text); padding:0; border:none; background:none; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; font-weight:480; }
+    .douyin-hotlist-signal svg { vertical-align:-2px; margin-right:5px; }
+    .douyin-hotlist-card-actions { grid-area:actions; display:flex; flex-flow:row nowrap; gap:5px; }
+    .douyin-hotlist-card-actions .btn { display:inline-flex; gap:5px; align-items:center; justify-content:center; height:30px; width:30px; padding:0; min-width:0; color:var(--text-muted); background:none; border:1px solid var(--border); box-shadow:none; border-radius:8px; }
+    .douyin-hotlist-card-actions .btn.lite-write { width:auto; padding:0 9px; border-color:transparent; background:var(--active-bg); color:var(--primary); font-size:13px; font-weight:580; }
+    .douyin-hotlist-card-actions .btn:hover { border-color:var(--border-bright); color:var(--primary); }
+    .douyin-hotlist-list .douyin-hotlist-metrics { grid-area:metrics; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0; align-items:center; }
+    .douyin-hotlist-list .douyin-hotlist-metric,.douyin-hotlist-heat { background:none; border:none; box-shadow:none; padding:0; border-radius:0; }
+    .douyin-hotlist-list .douyin-hotlist-metric { display:grid; gap:6px; text-align:center; justify-items:center; }
+    .douyin-hotlist-metric strong,.douyin-hotlist-score strong { line-height:1.35; font-variant-numeric:tabular-nums; letter-spacing:0; white-space:nowrap; }
+    .douyin-hotlist-metric strong { font-size:14px; font-weight:580; }
+    .douyin-hotlist-heat { grid-area:heat; display:grid; gap:5px; align-content:center; }
+    .douyin-hotlist-score { display:grid; gap:2px; }
+    .douyin-hotlist-score strong { font-size:15px; color:var(--primary); }
+    .douyin-hotlist-heat-track { height:4px; border-radius:5px; background:var(--surface2); }
+    .douyin-hotlist-heat-track span { background:linear-gradient(90deg,var(--accent-mark),var(--primary-light)); }
+    .douyin-hotlist-heat > small { display:none; }
+    .lite-loading { display:grid; gap:12px; grid-column:1/-1; }
+    .lite-loading i { height:70px; border-radius:10px; background:linear-gradient(100deg,var(--surface2),var(--panel-bg-soft) 65%,transparent); }
+  }
+  @container lite (max-width: 1090px) {
+    html[data-workspace-theme] .module .lite-board.style-workbench-native {
+      .hotlist-board-tabs { gap:2px; }
+      .hotlist-board-tabs button { gap:3px; padding-inline:5px; font-size:13px; }
+      .hotlist-board-tabs button:not(.active) b { display:none; }
+      .hotlist-header-right,.page-header-meta,.douyin-hotlist-filterbar { gap:6px; }
+      .hotlist-header-right .btn,.douyin-hotlist-filter-select { padding-inline:7px; }
+      .douyin-hotlist-filter-select select { max-width:100px; }
+      .douyin-hotlist-window-filter button { padding-inline:8px; }
+      .douyin-hotlist-filter-select > span { display:none; }
+      .douyin-hotlist-item { --cover:80px; grid-template-columns:30px minmax(0,1fr); gap:9px; }
+      .douyin-hotlist-list .douyin-hotlist-item-content { gap:0 10px; grid-template-columns:var(--cover) minmax(0,1fr) 228px 95px auto; }
+      .douyin-hotlist-item .douyin-hotlist-video-title-link { font-size:14px; }
+      .douyin-hotlist-card-actions .lite-write svg { display:none; }
+      .douyin-hotlist-card-actions { gap:3px; }
+      .douyin-hotlist-metric strong,.douyin-hotlist-score strong { font-size:13px; }
+      .douyin-hotlist-list .douyin-hotlist-cover { height:67px; }
+    }
+  }
+}
+@media (min-width:1181px) {
+  html[data-workspace-theme] .module .lite-board.style-workbench-native .douyin-hotlist-list.is-double-col {
+    gap:12px; padding:14px; background:var(--panel-bg-soft); grid-auto-rows:max-content;
+    .douyin-hotlist-item {
+      --cover:83px; position:relative; display:block; padding:14px; border:1px solid var(--border); border-radius:12px; min-width:0;
+    }
+    .douyin-hotlist-rank { position:absolute; z-index:4; top:7px; left:6px; pointer-events:none; }
+    .douyin-hotlist-rank strong { border:2px solid var(--bg-card); line-height:26px; }
+    .douyin-hotlist-rank span { display:none; }
+    .douyin-hotlist-item-content { grid-template-columns:83px minmax(0,1fr) auto; grid-template-areas:"cover copy actions" "metrics metrics heat"; gap:12px; }
+    .douyin-hotlist-metrics { border-top:1px solid var(--divider); padding-top:10px; }
+    .douyin-hotlist-heat { min-width:110px; border-top:1px solid var(--divider); padding-top:9px; }
+    .douyin-hotlist-card-actions { display:grid; grid-template-columns:repeat(2,30px); justify-content:end; }
+    .douyin-hotlist-card-actions .lite-write { grid-column:1/-1; }
+    .douyin-hotlist-video-title-link { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+    .douyin-hotlist-metric { padding:0; gap:4px; }
+  }
+}
