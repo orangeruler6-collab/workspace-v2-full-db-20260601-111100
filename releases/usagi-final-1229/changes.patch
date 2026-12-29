@@ -1,0 +1,75 @@
+diff --git a/src/modules/hotlist/topics.css b/src/modules/hotlist/topics.css
+index 8db63936a0e3193cd9ff092573a3c11acaeb980b..6f83934eb91e14e54ced106dc17b5919d8879dbb 100644
+--- a/src/modules/hotlist/topics.css
++++ b/src/modules/hotlist/topics.css
+@@ -12,6 +12,6 @@
+     .hr-dpill.active { background:var(--active-bg); color:var(--primary); font-weight:650; }
+     .hr-dpill.active b { color:inherit; }
+-    .hr-btn.hr-btn-primary { background:var(--accent-mark); color:var(--text); border-color:color-mix(in srgb,var(--primary) 12%,transparent); }
+-    .hr-btn.hr-btn-primary:hover:not(:disabled) { background:var(--primary); color:var(--on-primary); }
++    .hr-btn.hr-btn-primary { background:var(--butter); color:var(--butter-ink); border-color:var(--butter-edge); }
++    .hr-btn.hr-btn-primary:hover:not(:disabled) { background:var(--butter-hover); color:var(--butter-ink); }
+     .hr-meta-pill, .hr-noise-note { white-space:nowrap; }
+     .hr-btn,.hr-select,.hr-search,.hr-layout { border-radius:9px; }
+diff --git a/src/modules/project-agent/studio/WorkBrief.vue b/src/modules/project-agent/studio/WorkBrief.vue
+index 7c22869b7ed2748cb62c6e49bdc0599e8426cb8d..c50f5061101bf591a0f1c1c4fb8fb8f9cef61317 100644
+--- a/src/modules/project-agent/studio/WorkBrief.vue
++++ b/src/modules/project-agent/studio/WorkBrief.vue
+@@ -3,5 +3,5 @@
+     <template v-if="p.kind==='copy'">
+       <label class="uw-field"><span>选题 <small>写下你希望观众记住的事</small></span>
+-        <input :value="p.topic" :disabled="busy" maxlength="140" placeholder="比如，双人海岛生存挑战" aria-label="文案选题" @change="changeCopyTopic(p,$event.target.value)"/>
++        <input v-model="topicDraft" :disabled="busy" maxlength="140" placeholder="比如，双人海岛生存挑战" aria-label="文案选题" @change="commitTopic"/>
+       </label>
+       <label class="uw-field"><span>切入点</span>
+@@ -35,11 +35,11 @@
+         <label class="uw-check"><input type="checkbox" v-model="p.searchFirst" :disabled="busy"/>先搜抖音同行</label>
+         <p class="uw-small">只把公开选题用于搜索。选中样片后再提取口播。</p>
+-        <div v-if="picked" class="uw-inset uw-stack">
++        <div v-if="picked&&!topicChanged" class="uw-inset uw-stack">
+           <div class="uw-row"><span class="uw-label">框架参考</span><span class="uw-small">{{ picked.analysis?.spoken?'有口播依据':'仅标题与发布文案' }}</span></div>
+           <button class="uw-play-pill" @click="emit('play',picked)"><Play fill="currentColor"/><span>{{ picked.title }}</span></button>
+         </div>
+         <div class="uw-row uw-wrap">
+-          <button class="uw-plain" @click="p.tab='samples'"><Link2/>{{ p.research?'查看样片':'粘贴参考链接' }}</button>
+-          <button v-if="p.searchFirst" class="uw-btn is-primary uw-right" :disabled="busy" @click="emit('run','search',{keyword:p.topic})"><Search/>{{ p.research?'重新搜索':'搜抖音样片' }}</button>
++          <button class="uw-plain" @click="p.tab='samples'"><Link2/>{{ p.research&&!topicChanged?'查看样片':'粘贴参考链接' }}</button>
++          <button v-if="p.searchFirst" class="uw-btn is-primary uw-right" :disabled="busy" @click="emit('run','search',{keyword:p.topic})"><Search/>{{ p.research&&!topicChanged?'重新搜索':'搜抖音样片' }}</button>
+           <button v-else class="uw-btn is-primary uw-right" :disabled="busy" @click="emit('run','outline')"><Network/>整理框架</button>
+         </div>
+@@ -89,5 +89,5 @@
+       </div>
+     </template>
+-    <section v-if="p.sections.length" class="uw-structure">
++    <section v-if="p.sections.length&&!topicChanged" class="uw-structure">
+       <div class="uw-blockhead"><h3>{{ p.kind==='plan'?'大纲骨架':'文案框架' }}</h3><button class="uw-plain" @click="p.tab='map'"><Network/>在脑图编辑</button></div>
+       <button v-for="(section,i) of p.sections" :key="section.id" class="uw-structure-row" @click="p.focus=section.id;p.tab='map'">
+@@ -98,5 +98,5 @@
+ </template>
+ <script setup>
+-import {computed,ref} from 'vue'
++import {computed,ref,watch} from 'vue'
+ import { ChevronRight, Link2, ListTree, MessagesSquare, Network, Paperclip, Play, RefreshCw, ScrollText, Search } from 'lucide-vue-next'
+ import { changeCopyTopic, videoLink } from './model.mjs'
+@@ -104,4 +104,12 @@ import { updateCommentLink } from './workflow.mjs'
+ const props=defineProps({p:Object,styles:Array,styleCard:Object,stylesLoading:Boolean,stylesError:String,busy:Boolean,picked:Object})
+ const emit=defineEmits(['run','refresh','play'])
++// Keep unfinished input across style refreshes. Only archive the previous project state once, on change.
++const topicDraft=ref(props.p.topic)
++const topicChanged=computed(()=>props.p.kind==='copy'&&topicDraft.value.trim()!==props.p.topic)
++watch([()=>props.p.id,()=>props.p.topic],()=>{topicDraft.value=props.p.topic})
++function commitTopic(){
++  changeCopyTopic(props.p,topicDraft.value)
++  topicDraft.value=props.p.topic
++}
+ const styleQuery=ref('')
+ const style=computed(()=>props.styleCard)
+diff --git a/src/styles/studio/content.css b/src/styles/studio/content.css
+index 07f4a6c39121f2bddda9ba2c35109a82ad6d1466..d3674dd0d13093fba5533b37de680687c510a882 100644
+--- a/src/styles/studio/content.css
++++ b/src/styles/studio/content.css
+@@ -1,2 +1,4 @@
++@import './writing.css';
++
+ /* Browsing and reviewing content on a desktop. */
+ @media (min-width: 769px) {

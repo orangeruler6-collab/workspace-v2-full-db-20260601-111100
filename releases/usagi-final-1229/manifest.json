@@ -1,0 +1,47 @@
+{
+  "name": "usagi-final-1229",
+  "before": {
+    "indexSHA256": "a05c310ec5982b7277b004c68202ff70c173cbff10999343e9934dfa5e3c2a2b",
+    "sourceSHA256": "82fe0b548c4212b058f5ce0a01471eaddbf7c58093bf7b323f47f7b065ab3e79",
+    "numFiles": 461
+  },
+  "after": {
+    "indexSHA256": "5b6135e862d3fd8fd1b6a78b73dba5a6669acd4e30896e53a9a2227891328b40",
+    "sourceSHA256": "85a1a3f3090fa8e65e76892b8754d9b09994dc9ee204f85e3260d6808ae44671",
+    "numFiles": 462
+  },
+  "patchSHA256": "385531312c0f44ebe1bbd3c76fd2f52e4eecbb1eff51586d75560abe219c3112",
+  "files": [
+    {
+      "path": "src/modules/hotlist/topics.css",
+      "before": "d59dfe2523f2b6dc37ccc97af58b5569585dd4066ad1e7c718b8b3d0fa7a9baf",
+      "after": "d484916775b6c791dfc8996ca978307fe8986e9653d8d2793864667ecf9d0087",
+      "rawSHA256": "0757388c1ff4cc83aa6410d1f47688c597a2f1c5e76c6da07c53cc0cc6f7f52b",
+      "crlf": true,
+      "crlfLines": [
+        146
+      ]
+    },
+    {
+      "path": "src/modules/project-agent/studio/WorkBrief.vue",
+      "before": "8bf1bac3f49a5eaba262808e1dd284f0706c8e0b9c54b448728fa6649df0e152",
+      "after": "c0c4d71a4713521028f032520416019be7ef9e9773cbedd5d01b43e7e61e8400",
+      "rawSHA256": "c0c4d71a4713521028f032520416019be7ef9e9773cbedd5d01b43e7e61e8400",
+      "crlf": false
+    },
+    {
+      "path": "src/styles/studio/content.css",
+      "before": "4adabd725a8a51faa56d479ac65793c481b4f5146f3b5f2ba14ece5ae385a89d",
+      "after": "2b903e4c16dafd7bb2614f7c33df90e27960c7e142ee4eb576b229c620590985",
+      "rawSHA256": "2b903e4c16dafd7bb2614f7c33df90e27960c7e142ee4eb576b229c620590985",
+      "crlf": false
+    },
+    {
+      "path": "src/styles/studio/writing.css",
+      "before": null,
+      "after": "aacd06947d0102bd0603922a7f2db5193752fb5ce87388848f9ab14532601aca",
+      "rawSHA256": "aacd06947d0102bd0603922a7f2db5193752fb5ce87388848f9ab14532601aca",
+      "crlf": false
+    }
+  ]
+}

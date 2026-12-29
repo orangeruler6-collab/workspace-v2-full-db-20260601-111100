@@ -1,0 +1,244 @@
+/* The conversation writer opens history in a popover, so both panes can
+   share the entire workspace even when history is closed. */
+@media (min-width: 961px) {
+  html[data-workspace-theme] .module[data-module=styleWriter] .style-workbench-native {
+    --workspace-page-height: 100%;
+    --accent-strong: var(--primary);
+    --amber-strong: var(--warning-text);
+    --control-primary-text: var(--on-primary);
+    .page.writer-page {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+      min-height: 0;
+      height: 100%;
+      padding-bottom: 0;
+    }
+    .writer-history-actionbar { flex: none; gap: 8px; }
+    .writer-history-top-trigger { box-shadow: none; font-size: 13px; }
+    .writer-page > .writer-workbench {
+      position: relative;
+      display: flex;
+      flex: 1 1 0;
+      min-height: 0;
+      min-width: 0;
+      width: 100%;
+      gap: 0;
+    }
+    .writer-workbench > .writer-history-popover {
+      position: absolute;
+      inset: 0 0 auto auto;
+      width: min(360px, 48%);
+      height: min(100%, 700px);
+      border-radius: 15px;
+      border: 1px solid var(--border-mid);
+      box-shadow: var(--shadow-lg);
+      grid-template-rows: minmax(0, 1fr);
+    }
+    .writer-history-popover .writer-history-header { min-height: 64px; padding: 12px 16px; }
+    .writer-history-popover .writer-history-kicker { display: none; }
+    .writer-main {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      border-radius: 16px;
+      box-shadow: var(--shadow-sm);
+    }
+    .writer-main > :not(.writer-content-grid) { flex: none; }
+    .writer-refbar {
+      grid-template-columns: minmax(0, .95fr) minmax(504px, 1fr);
+      align-items: stretch;
+      gap: 14px;
+      padding: 12px 16px;
+      background: var(--panel-raised);
+      border-bottom: 0;
+    }
+    .writer-scene-switch {
+      gap: 4px;
+      padding: 4px;
+      border-radius: 12px;
+      background: var(--panel-bg-soft);
+    }
+    .writer-scene-tab {
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 9px;
+      text-align: left;
+    }
+    .writer-scene-tab > i, .writer-select-prefix { display: none; }
+    .writer-scene-tab.active {
+      color: var(--primary);
+      background: var(--active-bg);
+      border-color: transparent;
+      box-shadow: none;
+    }
+    .writer-scene-tab strong { font-size: 14px; color: inherit; }
+    .writer-scene-tab small { font-size: 12px; color: var(--text-dim); }
+    .writer-scene-icon { width: 28px; height: 28px; border-radius: 8px; font-size: 13px; }
+    .writer-scene-tab.active .writer-scene-icon { background: var(--primary); color: var(--on-primary); }
+    .writer-context-stage {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 10px;
+      padding: 0;
+      border: none;
+      border-radius: 0;
+      background: transparent;
+      align-items: center;
+    }
+    .writer-context-control { gap: 4px; }
+    .writer-context-control > span:first-child { font-size: 12px; letter-spacing: 0; }
+    .writer-account-ref-selects { grid-template-columns: minmax(104px, .58fr) minmax(0, 1fr); }
+    .writer-select-shell { min-width: 0; border-radius: 9px; }
+    .writer-ref-trigger {
+      gap: 4px;
+      padding: 0 10px;
+      grid-template-columns: minmax(0, 1fr) 14px;
+      min-height: 36px;
+      font-size: 13px;
+    }
+    .writer-ref-menu { z-index: 15; min-width: 204px; }
+    .writer-ref-menu:empty::after {
+      content: '暂无可选项';
+      display: block;
+      color: var(--text-muted);
+      font-size: 13px;
+      padding: 8px;
+    }
+    .writer-context-actions { align-self: end; gap: 8px; padding-bottom: 1px; }
+    .writer-free-context-note { padding: 8px 12px; color: var(--text-dim); line-height: 1.6; }
+    .is-free .writer-context-actions { align-self: center; }
+    .writer-save-toggle, .writer-context-actions .writer-style-trigger {
+      min-width: 0;
+      min-height: 36px;
+      padding-inline: 10px;
+      font-size: 13px;
+      white-space: nowrap;
+      flex: none;
+    }
+    .writer-engine-bar { background: var(--panel-bg-soft); padding: 8px 16px; }
+    .writer-engine-pill, .writer-engine-more-trigger, .writer-engine-bar-label { font-size: 13px; }
+    .writer-engine-pill.active { color: var(--primary); background: var(--active-bg); border-color: transparent; }
+    .writer-engine-pill.active i { font-size: 12px; color: var(--text-dim); background: var(--bg-card); }
+    .writer-content-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: minmax(0, 1fr);
+      min-height: 0;
+      flex: 1 1 0;
+      height: auto;
+    }
+    .writer-task, .writer-result {
+      min-width: 0;
+      min-height: 0;
+      padding: 16px;
+      gap: 12px;
+      overflow: auto;
+      scrollbar-width: thin;
+      overscroll-behavior: contain;
+    }
+    .writer-task { border-bottom: none; border-right: 1px solid var(--line); }
+    .writer-task.writer-agy-panel, .writer-result { display: flex; flex-direction: column; }
+    .writer-task.writer-agy-panel > :not(.writer-agy-messages), .writer-result > :not(.result-box) { flex: none; }
+    .writer-agy-messages, .writer-result > .result-box {
+      flex: 1 1 0;
+      width: 100%;
+      min-height: 150px;
+      max-height: none;
+      height: auto;
+      border-radius: 12px;
+      scrollbar-width: thin;
+    }
+    .writer-agy-messages { background: var(--panel-bg-soft); }
+    .writer-agy-empty, .writer-result-empty { font-size: 14px; line-height: 1.75; }
+    .writer-agy-empty strong, .writer-result-empty strong { font-size: 16px; }
+    /* The single-pass flow has three numbered steps. Chat has no step two
+       and uses Send instead of the single-pass "Generate" button. */
+    .writer-content-grid:has(.writer-agy-panel) {
+      .writer-section-heading > span, .writer-result-empty small { display: none; }
+      .writer-section-heading h2 { font-size: 16px; line-height: 1.4; }
+    }
+    .writer-agy-composer textarea {
+      min-height: 76px;
+      max-height: 30vh;
+      font-size: 14px;
+      line-height: 1.6;
+      padding: 11px 13px;
+    }
+    .writer-agy-composer-bar small { font-size: 12px; }
+    .writer-agy-top-actions .btn, .writer-agy-chip-toggle, .writer-preset-btn { font-size: 12px; }
+    .writer-agy-chip-toggle.active, .writer-save-toggle.active {
+      color: var(--primary);
+      background: var(--active-bg);
+      border-color: transparent;
+    }
+    .writer-result-heading-group, .writer-agy-top-actions { gap: 8px; }
+    .writer-result .section-title-row { flex-wrap: wrap; row-gap: 6px; }
+    .writer-section-heading p, .writer-result-empty small { font-size: 12px; }
+    .writer-copy-platform-switch { width: auto; min-width: 0; }
+    .writer-copy-platform-option { min-width: 0; padding-inline: 12px; }
+    .writer-copy-platform-option.douyin.active { color: #b82655; }
+    .writer-copy-platform-option.bilibili.active { color: #096c99; }
+    .writer-result > .writer-result-editor { min-height: 230px; line-height: 1.85; font-size: 15px; }
+    .writer-main :is(button, textarea, input):focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; box-shadow: none; }
+  }
+  html[data-workspace-theme=violet] .module[data-module=styleWriter] .writer-main {
+    .writer-copy-platform-option.douyin.active { color: #ffabc4; }
+    .writer-copy-platform-option.bilibili.active { color: #99dafa; }
+    .writer-agy-composer .btn.primary, .writer-actionbar .btn.primary { background: var(--primary); color: var(--on-primary); }
+  }
+  @container workspace (max-width: 1240px) {
+    html[data-workspace-theme] .module[data-module=styleWriter] .writer-main .writer-scene-tab {
+      display: flex;
+      justify-content: center;
+      padding-inline: 6px;
+      small { display: none; }
+    }
+  }
+  @container workspace (max-width: 1050px) {
+    html[data-workspace-theme] .module[data-module=styleWriter] .style-workbench-native {
+      .writer-scene-tab .writer-scene-icon, .writer-section-heading p, .writer-copy-platform-label { display: none; }
+      .writer-copy-platform-option { padding-inline: 8px; }
+      .writer-copy-platform-switch { max-width: 194px; }
+      .writer-refbar { padding: 10px 12px; gap: 10px; grid-template-columns: minmax(0,.75fr) minmax(478px,1fr); }
+      .writer-task, .writer-result { gap: 10px; padding: 12px; }
+      .writer-agy-panel .section-title-row { flex-wrap: wrap; gap: 6px; }
+      .writer-agy-composer textarea { height: 76px; }
+      .writer-agy-messages { min-height: 128px; }
+    }
+  }
+  @container workspace (max-width: 824px) {
+    html[data-workspace-theme] .module[data-module=styleWriter] .style-workbench-native {
+      .writer-refbar { grid-template-columns: 1fr; gap: 6px; }
+      .writer-scene-tab { min-height: 32px; padding-block: 3px; }
+      .writer-result-heading-group { min-width: 0; }
+      .writer-copy-platform-switch { max-width: 176px; }
+    }
+  }
+}
+
+@media (min-width: 881px) {
+  html[data-workspace-theme] .module[data-module=nshCopyWorkbench] .nsh-chat-studio {
+    .feed-pill.active { color: var(--success-text); background: var(--success-bg); border-color: var(--success-border); }
+    .feed-pill { font-size: 12px; }
+    .mini.primary-mini, .send-btn { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+    .mini.primary-mini:hover:not(:disabled), .send-btn:hover:not(:disabled) {
+      background: var(--butter-hover);
+      color: var(--butter-ink);
+      border-color: var(--butter-edge);
+    }
+  }
+  /* The menu is teleported to body. Limit its palette to the active writer. */
+  html[data-workspace-theme] :is(.module[data-module=nshCopyWorkbench] .warm-select, body:has(.nsh-chat-studio .warm-select.open) > .ws-menu) {
+    --wb-border: var(--border);
+    --wb-border-strong: var(--border-mid);
+    --wb-surface: var(--input-bg);
+    --wb-text: var(--text);
+    --wb-muted: var(--text-dim);
+    --wb-accent: var(--primary);
+    --wb-accent-hover: var(--primary);
+    --wb-accent-soft: var(--active-bg);
+    --wb-hover: var(--accent-soft);
+  }
+}
