@@ -1,0 +1,260 @@
+{
+  "entry": "1ce2edb13a67352915055ffd8493927d9062d2a99495a43b4c3ff9e1fd12c2ad",
+  "artifacts": 441,
+  "independentBuildMatches": true,
+  "sourceTests": {
+    "tests": 356,
+    "passed": 355,
+    "existingFailures": 1
+  },
+  "frontendCheck": {
+    "existingFindings": 4,
+    "existingWarnings": 1
+  },
+  "browserChecks": {
+    "workspaceThemes": 4,
+    "desktopWidths": [
+      1120,
+      1280,
+      1440,
+      1600
+    ],
+    "scheduleWritesInTests": 0,
+    "restrictedScheduleRequests": 0,
+    "previewModes": [
+      "home",
+      "full",
+      "lite"
+    ],
+    "recovery": [
+      "full",
+      "lite",
+      "home",
+      "schedule"
+    ],
+    "dashboardViews": 50,
+    "assistantTestThemes": [
+      "studio",
+      "violet"
+    ],
+    "assistantWorkspace": {
+      "topic": true,
+      "discard": true,
+      "conflict": true,
+      "account": true,
+      "lateResponse": true
+    },
+    "assistantFeatures": [
+      "writing",
+      "original video playback",
+      "selection",
+      "mind map",
+      "versions",
+      "plans",
+      "materials",
+      "skills",
+      "comment suggestions",
+      "stop and retry",
+      "image request stub"
+    ],
+    "filesVerified": [
+      "DOCX",
+      "SVG",
+      "Markdown"
+    ],
+    "oneConversation": {
+      "method": "Isolated replay with discussion and revision responses stubbed",
+      "results": [
+        {
+          "style": "studio",
+          "seen": [
+            "06",
+            "11"
+          ],
+          "chosen": 6,
+          "calls": [
+            "search",
+            "rank",
+            "alternate",
+            "compare",
+            "transcribe",
+            "analysis",
+            "discuss",
+            "draft",
+            "revise"
+          ],
+          "editedOutlineUsed": true,
+          "revisionRestored": true
+        },
+        {
+          "style": "violet",
+          "seen": [
+            "06",
+            "11"
+          ],
+          "chosen": 6,
+          "calls": [
+            "search",
+            "rank",
+            "alternate",
+            "compare",
+            "transcribe",
+            "analysis",
+            "discuss",
+            "draft",
+            "revise"
+          ],
+          "editedOutlineUsed": true,
+          "revisionRestored": true
+        }
+      ]
+    },
+    "editorRegression": {
+      "routesPerTheme": 31,
+      "writerThemes": [
+        "studio",
+        "violet",
+        "usagi",
+        "apple"
+      ],
+      "recoveryFlow": [
+        {
+          "style": "studio",
+          "privateTopicBlocked": true,
+          "loginRetry": true,
+          "protectedNewTopic": true,
+          "manualUrl": true,
+          "keywordChanged": true,
+          "linkChanged": true
+        },
+        {
+          "style": "violet",
+          "privateTopicBlocked": true,
+          "loginRetry": true,
+          "protectedNewTopic": true,
+          "manualUrl": true,
+          "keywordChanged": true,
+          "linkChanged": true
+        }
+      ],
+      "switchThemeDuringEdit": [
+        {
+          "style": "studio",
+          "userThemeKept": true,
+          "compositionKept": true,
+          "projectSwitch": true,
+          "reload": true,
+          "isolatedSearch": true
+        },
+        {
+          "style": "violet",
+          "userThemeKept": true,
+          "compositionKept": true,
+          "projectSwitch": true,
+          "reload": true,
+          "isolatedSearch": true
+        },
+        {
+          "style": "usagi",
+          "userThemeKept": true,
+          "compositionKept": true,
+          "projectSwitch": true,
+          "reload": true,
+          "isolatedSearch": true
+        },
+        {
+          "style": "apple",
+          "userThemeKept": true,
+          "compositionKept": true,
+          "projectSwitch": true,
+          "reload": true,
+          "isolatedSearch": true
+        }
+      ],
+      "topicInput": [
+        {
+          "style": "studio",
+          "delayedStyleRefresh": true,
+          "blurAndClick": true,
+          "draftRestored": true,
+          "cleanTopic": true,
+          "sidebarIme": true,
+          "exactSequence": true
+        },
+        {
+          "style": "violet",
+          "delayedStyleRefresh": true,
+          "blurAndClick": true,
+          "draftRestored": true,
+          "cleanTopic": true,
+          "sidebarIme": true,
+          "exactSequence": true
+        }
+      ],
+      "writerWidths": [
+        980,
+        1120,
+        1280,
+        1366,
+        1440,
+        1600,
+        1920
+      ],
+      "totalGroups": 33,
+      "inputTrials": 14,
+      "editUndoAndTransfer": 20,
+      "firstInputAndPaste": true,
+      "compositionAndPersistence": [
+        {
+          "style": "studio",
+          "ime": [
+            "chat",
+            "topic",
+            "draft"
+          ],
+          "modeSwitch": true,
+          "topicSent": true,
+          "pasteRestoredAfterReload": true
+        },
+        {
+          "style": "violet",
+          "ime": [
+            "chat",
+            "topic",
+            "draft"
+          ],
+          "modeSwitch": true,
+          "topicSent": true,
+          "pasteRestoredAfterReload": true
+        }
+      ],
+      "replayedSample": [
+        720,
+        1280
+      ],
+      "replayedAlternative": 11,
+      "dashboardViews": 50
+    }
+  },
+  "api": {
+    "testsPassed": 10,
+    "manifestSHA256": "867b63ac9317d2e424d76b163128fe8d479977a86cbd3079b302bdf2397116c4",
+    "workflowTests": 20,
+    "sampleRun": {
+      "search": 12,
+      "matched": true,
+      "advice": 6,
+      "transcriptLength": 912,
+      "nodes": 2,
+      "quoteMatches": 3,
+      "words": 277,
+      "warnings": 0,
+      "queueIdle": true
+    },
+    "browserPlayback": [
+      720,
+      1280
+    ],
+    "sampleDataInBrowser": "Replay of service results with cached original video and isolated test identity"
+  }
+}

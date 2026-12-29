@@ -1,0 +1,30 @@
+{
+  "name": "usagi-retry-1229",
+  "before": {
+    "indexSHA256": "5b6135e862d3fd8fd1b6a78b73dba5a6669acd4e30896e53a9a2227891328b40",
+    "sourceSHA256": "85a1a3f3090fa8e65e76892b8754d9b09994dc9ee204f85e3260d6808ae44671",
+    "numFiles": 462
+  },
+  "after": {
+    "indexSHA256": "1ce2edb13a67352915055ffd8493927d9062d2a99495a43b4c3ff9e1fd12c2ad",
+    "sourceSHA256": "56e2915d4a830cbe3b16025b8c597f3c89277cf15b03b11a444c7bbc9cc4acec",
+    "numFiles": 462
+  },
+  "patchSHA256": "602315346995aff1b17c9eac8e4e564982961522a18ac6784fff1ba1299c6aab",
+  "files": [
+    {
+      "path": "src/modules/project-agent/studio/useAuthoring.js",
+      "before": "77b519592e3121162bbca23862c034f3d09a7256bbeb3824e71dd7298bdf4c03",
+      "after": "5940e00ee0933002b1f025679dc906f10b7d63931fab015f4cf2b993487891b9",
+      "rawSHA256": "5940e00ee0933002b1f025679dc906f10b7d63931fab015f4cf2b993487891b9",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/project-agent/studio/WorkStudio.vue",
+      "before": "445a45cc0572ce92702bf783ba290057808ec1a77d67b3cf0487dd30cd1c8440",
+      "after": "f5db66dda24eac35b705621b1caa6733d7b4fdd35d6a81700aa035a9ed310678",
+      "rawSHA256": "f5db66dda24eac35b705621b1caa6733d7b4fdd35d6a81700aa035a9ed310678",
+      "crlf": false
+    }
+  ]
+}

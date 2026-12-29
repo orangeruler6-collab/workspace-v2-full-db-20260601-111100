@@ -1,0 +1,34 @@
+diff --git a/src/modules/project-agent/studio/WorkStudio.vue b/src/modules/project-agent/studio/WorkStudio.vue
+index 8cde745310f00915728eaf333a1322078130d006..64827c7556895fadc8b86f8bdaa722049f64567a 100644
+--- a/src/modules/project-agent/studio/WorkStudio.vue
++++ b/src/modules/project-agent/studio/WorkStudio.vue
+@@ -65,5 +65,5 @@
+               <button v-if="matchRow(m)" class="uw-plain" @click="play(matchRow(m))"><Play/>回看原片</button>
+             </div>
+-            <div v-if="index===p.thread.length-1&&!busy&&m.role==='assistant'" class="uw-follow uw-row uw-wrap">
++            <div v-if="index===p.thread.length-1&&!busy&&m.role==='assistant'&&(m.contextId||'')===(p.contextId||'')" class="uw-follow uw-row uw-wrap">
+               <template v-if="m.error&&lastError?.id===m.id">
+                 <button class="uw-btn" @click="perform(lastError.action,lastError)"><RefreshCw/>重试</button>
+diff --git a/src/modules/project-agent/studio/useAuthoring.js b/src/modules/project-agent/studio/useAuthoring.js
+index 9961a035f2c6cadcdea0182298aa4f4803bfa316..1860e73ec191a5f8b2e279f302845fd41df24502 100644
+--- a/src/modules/project-agent/studio/useAuthoring.js
++++ b/src/modules/project-agent/studio/useAuthoring.js
+@@ -38,5 +38,5 @@ export function useAuthoring(props) {
+   async function perform(action='',options={}) {
+     const p=project.value
+-    if(active.value)return
++    if(active.value || (options.retry && options.id!==lastError.value?.id))return
+     if(!valid(p)){showToast('登录状态已变化，请刷新页面。','warning');return}
+     const message=options.message??(!action?p.text.trim():'')
+@@ -161,4 +161,11 @@ export function useAuthoring(props) {
+   }
+   watch(()=>project.value.id,()=>{lastError.value=null;if(active.value)stop(true)})
++  // A retry retains the original request, including its explicit keyword or pasted link.
++  watch([
++    ()=>project.value.contextId, ()=>project.value.topic,
++    ()=>project.value.keyword, ()=>project.value.manualUrl
++  ],()=>{
++    if(project.value.kind==='copy')lastError.value=null
++  },{flush:'sync'})
+   onBeforeUnmount(()=>stop(true))
+   return {mode,projects,project,selected,style,activeSection,chosen,busy,progress,lastError,result,
