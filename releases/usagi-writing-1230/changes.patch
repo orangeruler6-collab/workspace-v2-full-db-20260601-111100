@@ -1,0 +1,1524 @@
+diff --git a/src/App.vue b/src/App.vue
+index bfa2ff1371710d0a589ddefbe598030d63a3d4f7..7353917ad9fd6a93d7fd8e28ffe8a416c2470511 100644
+--- a/src/App.vue
++++ b/src/App.vue
+@@ -272,7 +272,5 @@
+             <template v-if="isNavSectionOpen(section)">
+             <template v-for="item in section.items" :key="item.id">
+-              <component
+-                :is="desktop && item.id === 'projectAgent' ? 'a' : 'button'"
+-                v-bind="desktop && item.id === 'projectAgent' ? assistantLink : { type: 'button' }"
++              <button type="button"
+                 class="nav-item hover-spring click-press"
+                 :data-nav-id="item.id"
+@@ -283,10 +281,9 @@
+                 @mouseleave="cancelNavPrefetch"
+                 @focus="prefetchNavItem(item)"
+-                @click="!(desktop && item.id === 'projectAgent') && handleNavItemClick(item)">
++                @click="handleNavItemClick(item)">
+                 <span class="nav-icon"><NavIcon :outline="desktop && activeUiStyle === 'apple'" :name="item.id" /></span>
+                 <span class="nav-label">{{ item.label }}</span>
+                 <ChevronRight v-if="item.children" class="nav-chevron" :size="14" />
+-                <ArrowUpRight v-else-if="desktop && item.id === 'projectAgent'" class="nav-launch" :size="15" aria-hidden="true" />
+-              </component>
++              </button>
+               <div v-if="item.children && isNavGroupOpen(item.id)" class="nav-children">
+                 <button
+@@ -327,5 +324,5 @@
+       <!-- Main Content -->
+       <main ref="mainContent" class="main-content">
+-        <section v-if="!assistantPage && activeModule !== 'home'" class="workspace-context-bar" aria-label="当前工作区">
++        <section v-if="!inAssistant && activeModule !== 'home'" class="workspace-context-bar" aria-label="当前工作区">
+           <div class="workspace-context-title">
+             <UsagiSticker :pose="activeStickerPose" :size="50" />
+@@ -356,5 +353,5 @@
+ 
+     <!-- Chat Bubble -->
+-    <ChatBubble :desktop="desktop" v-if="!assistantPage && authReady && isLoggedIn && authUser?.role !== 'guest'" :compact="!floatingPet" :active-module="activeModule" :current-user="authUser" />
++    <ChatBubble :desktop="desktop" v-if="!inAssistant && authReady && isLoggedIn && authUser?.role !== 'guest'" :compact="!floatingPet" :active-module="activeModule" :current-user="authUser" />
+     <BaseConfirmDialog
+       :show="confirmState.show"
+@@ -394,5 +391,5 @@
+ <script setup>
+ import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent, nextTick, provide } from 'vue'
+-import { ArrowUpRight, Bot, Check, ChevronRight, Gift, LogOut, Menu, Palette, PanelLeftClose, PanelLeftOpen, Search, Sparkles } from 'lucide-vue-next'
++import { Bot, Check, ChevronRight, Gift, LogOut, Menu, Palette, PanelLeftClose, PanelLeftOpen, Search, Sparkles } from 'lucide-vue-next'
+ import NavIcon from './components/NavIcon.vue'
+ import SpringTrim from './components/SpringTrim.vue'
+@@ -605,6 +602,6 @@ const { activeModule, visibleNavItems, visibleLeafItems, ensureActiveModule, set
+ const desktop = useDeskLayout()
+ const canOpenAssistant = computed(() => AUTH_DISABLED || canAccessModule(authUser.value, 'projectAgent'))
+-const assistantPage = computed(() => desktop.value && activeModule.value === 'projectAgent' && canOpenAssistant.value)
+-const assistantLink = { href: ASSISTANT_PATH, target: '_blank', rel: 'noopener', title: '在新标签页打开乌萨奇助手' }
++const inAssistant = computed(() => desktop.value && activeModule.value === 'projectAgent' && canOpenAssistant.value)
++const assistantPage = computed(() => inAssistant.value && window.location.pathname.replace(/\/$/, '') === ASSISTANT_PATH)
+ const expandedNavGroups = ref(new Set())
+ const expandedNavSections = ref(new Set())
+@@ -641,9 +638,5 @@ function closeMobileDrawer() {
+ function selectMobileOrDesktopModule(moduleId) {
+   mobileDrawerOpen.value = false
+-  if (desktop.value && moduleId === 'projectAgent') {
+-    if (!canOpenAssistant.value) return
+-    if (!assistantPage.value) window.open(ASSISTANT_PATH, '_blank', 'noopener')
+-    return
+-  }
++  if (moduleId === 'projectAgent' && !canOpenAssistant.value) return
+   if (assistantPage.value) {
+     if (moduleId === 'home' || workspaceEntries.value.some(item => item.id === moduleId)) {
+@@ -1195,6 +1188,7 @@ function syncWindowTheme(event) {
+ applyUiStyle(activeUiStyle.value)
+ 
+-const assistantBindings = computed(() => assistantPage.value ? {
++const assistantBindings = computed(() => inAssistant.value ? {
+   standalone: true,
++  embedded: !assistantPage.value,
+   themes: uiStyles,
+   activeTheme: activeUiStyle.value,
+diff --git a/src/composables/p0Resilience.test.mjs b/src/composables/p0Resilience.test.mjs
+index df01394d8a92836d326e43634d22b01a7c186be3..e3ac1bb25498b2f28bb972459966f12107e0cc89 100644
+--- a/src/composables/p0Resilience.test.mjs
++++ b/src/composables/p0Resilience.test.mjs
+@@ -478,5 +478,5 @@ async function mountAssistantNavigation(href, user, desktop = true) {
+ }
+ 
+-test('assistant bookmarks and old module links share a desktop destination', async () => {
++test('assistant bookmarks open a dedicated page and workspace links remain embedded', async () => {
+   const env = installBrowserStubs()
+   try {
+@@ -484,7 +484,9 @@ test('assistant bookmarks and old module links share a desktop destination', asy
+       const nav = await mountAssistantNavigation(path, { id: 8, role: 'admin' })
+       assert.equal(nav.activeModule.value, 'projectAgent')
+-      assert.equal(window.location.href, 'http://localhost:3000/assistant?work=copy')
++      assert.equal(window.location.href, 'http://localhost:3000'+(path.startsWith('/assistant')?'/assistant?work=copy':path))
+       assert.equal(nav.setActiveModule('schedule'), true)
+       assert.equal(window.location.href, 'http://localhost:3000/?module=schedule')
++      assert.equal(nav.setActiveModule('projectAgent'),true)
++      assert.equal(window.location.href,'http://localhost:3000/?module=projectAgent')
+     }
+   } finally { env.restore() }
+diff --git a/src/composables/useNavigation.js b/src/composables/useNavigation.js
+index a335cd0ddc9a786ea66521d547e337a9a9b41d78..c83797493cd5de57a18a6bc7bd3161fb1868167b 100644
+--- a/src/composables/useNavigation.js
++++ b/src/composables/useNavigation.js
+@@ -25,5 +25,5 @@ function writeModuleToUrl(moduleId, historyMode = 'replace') {
+   if (typeof window === 'undefined' || !isKnownModule(moduleId)) return
+   const url = new URL(window.location.href)
+-  if (moduleId === 'projectAgent' && (isAssistantPath(url) || window.matchMedia?.('(min-width: 961px)').matches)) {
++  if (moduleId === 'projectAgent' && isAssistantPath(url)) {
+     url.pathname = ASSISTANT_PATH
+     url.searchParams.delete(MODULE_QUERY_KEY)
+@@ -35,4 +35,5 @@ function writeModuleToUrl(moduleId, historyMode = 'replace') {
+       return
+     }
++    if (moduleId !== 'projectAgent') url.searchParams.delete('work')
+     url.searchParams.set(MODULE_QUERY_KEY, moduleId)
+   }
+diff --git a/src/modules/ProjectAgentModule.vue b/src/modules/ProjectAgentModule.vue
+index 2464b6075b746ab4bc3c834c7715903bae04464a..bf6b2ae9e3cd3b14184d5b4cca090ccdc364b10e 100644
+--- a/src/modules/ProjectAgentModule.vue
++++ b/src/modules/ProjectAgentModule.vue
+@@ -1,10 +1,10 @@
+ <template>
+-  <div class="project-agent-module webchat uw-root" :class="{ 'uw-standalone': standalone }">
++  <div class="project-agent-module webchat uw-root" :class="{ 'uw-standalone': standalone, 'uw-embedded': embedded }">
+     <AssistantRail v-if="standalone" :state="workspace" :mode="studioMode" :user="currentUser"
+       :running="chatBusy" :busy="!studioReady || !!workRef?.busy" :saving="studioSaving"
+-      :allow-sign-out="allowSignOut" :allow-finder="allowFinder"
++      :allow-sign-out="allowSignOut" :save-label="saveLabel"
+       @chat="switchStudio('chat')" @new-chat="startAssistantChat" @capability="openAssistantCapability"
+-      @find="$emit('openFinder')" @sign-out="$emit('signOut')"
+-      @create="kind => workRef?.createProject(kind)" @open-project="project => workRef?.openProject(project)"/>
++      @action="(action,item)=>workRef?.projectAction(action,item)" @authorize="accessRef?.open()" @team="teamRef?.open()" @sign-out="$emit('signOut')"
++      @skills="openSkills()" @create="kind => workRef?.createProject(kind)" @open-project="project => workRef?.openProject(project)"/>
+     <div class="uw-switchbar uw-ui uw-row">
+       <div v-if="standalone && studioMode === 'chat'" class="assistant-heading" :title="conversationTitle">
+@@ -20,5 +20,5 @@
+       </Teleport>
+       <span v-if="studioWarning" class="uw-error" role="alert" :title="studioWarning">{{ studioWarning }}</span>
+-      <span v-else-if="!standalone && studioMode==='work'" class="uw-small uw-storage"><HardDrive :size="13"/>{{ studioSaving?'保存中…':'项目保存在此浏览器' }}</span>
++      <span v-else-if="!standalone && studioMode==='work'" class="uw-small uw-storage"><HardDrive :size="13"/>{{ studioSaving?'保存中…':saveLabel }}</span>
+       <button v-if="studioMode==='chat'" class="uw-plain uw-right" :disabled="running" @click="pickImage"><ImagePlus/>AI 生图</button>
+       <button v-else class="uw-plain uw-right" @click="openSkills('',true)"><Settings2/>写作习惯</button>
+@@ -27,6 +27,7 @@
+         <ListTree/>{{ running ? '处理中' : '任务与来源' }}<span v-if="toolSteps.length">{{ toolSteps.length }}</span>
+       </button>
+-      <button class="uw-btn" :disabled="!studioReady" @click="openSkills()"><Blocks/>Skill 库</button>
+-      <AssistantWindowTools v-if="standalone" :themes="themes" :active="activeTheme" @theme="$emit('changeTheme', $event)" />
++      <button v-if="!standalone" class="uw-btn" :disabled="!studioReady" @click="openSkills()"><Blocks/>Skill 库</button>
++      <AssistantEntry v-if="embedded" :user="currentUser" :theme="activeTheme" :mode="studioMode" :kind="workspace.mode" :flush="flushStudio"/>
++      <AssistantWindowTools v-else-if="standalone" :themes="themes" :active="activeTheme" @theme="$emit('changeTheme', $event)" />
+     </div>
+     <section v-show="studioMode==='chat'" class="agent-shell" :class="{'history-hidden': !standalone && !historyOpen, 'inspector-open': standalone && traceOpen}">
+@@ -520,5 +521,7 @@
+       :visible="studioMode==='work'" :standalone="standalone" :state="workspace" :styles="accountStyleOptions" :skills="allSkills"
+       :styles-loading="stylesLoading" :styles-error="stylesError" :style-reference="selectedStyleReference"
+-      :valid="studioValid" :flush="flushStudio" :read-file="readFileAsBase64" @load-styles="loadAccountStyleOptions" @skills="openSkills"/>
++      :valid="studioValid" :flush="flushStudio" :read-file="readFileAsBase64" @load-styles="loadAccountStyleOptions" @authorize="accessRef?.open()" @skills="openSkills"/>
++    <AccessCenter v-if="studioReady" ref="accessRef" :valid="studioValid"/>
++    <TeamReader v-if="studioReady&&currentUser?.role==='admin'" ref="teamRef" :valid="studioValid"/>
+     <SkillLibrary v-if="studioReady" ref="skillRef" :state="workspace" :skills="allSkills" :chat-ids="chatSkillIds"
+       :valid="studioValid" :flush="flushStudio" @chat-ids="chatSkillIds=$event"/>
+@@ -554,4 +557,7 @@ import ChatInspector from './project-agent/studio/ChatInspector.vue'
+ import { renderChatMarkdown } from './project-agent/studio/chatMarkdown.mjs'
+ import { chatTitle, projectExcerpt, sourceList } from './project-agent/studio/chatRecords.mjs'
++import AccessCenter from './project-agent/studio/AccessCenter.vue'
++import TeamReader from './project-agent/studio/TeamReader.vue'
++import AssistantEntry from './project-agent/studio/AssistantEntry.vue'
+ import WorkStudio from './project-agent/studio/WorkStudio.vue'
+ import SkillLibrary from './project-agent/studio/SkillLibrary.vue'
+@@ -566,5 +572,5 @@ import { workModes } from './project-agent/studio/model.mjs'
+ 
+ const props = defineProps({
+-  standalone: Boolean, currentUser: Object, themes: Array, activeTheme: String,
++  standalone: Boolean, embedded: Boolean, currentUser: Object, themes: Array, activeTheme: String,
+   allowFinder: Boolean, allowSignOut: Boolean
+ })
+@@ -728,6 +734,7 @@ const attachmentInputRef = ref(null)
+ const askConfirm = useConfirm()
+ const { showToast } = useToast()
+-const {state:workspace,ready:studioReady,valid:studioValid,flush:flushStudio,saving:studioSaving,warning:studioWarning}=useWorkspaceStorage()
+ const workRef=ref(null),skillRef=ref(null),workMounted=ref(false),studioMode=ref('chat')
++const {state:workspace,ready:studioReady,valid:studioValid,flush:flushStudio,saving:studioSaving,warning:studioWarning,saveLabel}=useWorkspaceStorage(()=>!!workRef.value?.busy)
++const accessRef=ref(null),teamRef=ref(null)
+ function startAssistantChat() {
+   if (chatBusy.value) return
+diff --git a/src/modules/project-agent/studio/AssistantRail.vue b/src/modules/project-agent/studio/AssistantRail.vue
+index 0a082dff542b7de1dae1564106336cb5348b9d35..2a8c8c0176d45b20061585525e69a10cd53a3391 100644
+--- a/src/modules/project-agent/studio/AssistantRail.vue
++++ b/src/modules/project-agent/studio/AssistantRail.vue
+@@ -1,4 +1,4 @@
+ <template>
+-  <aside class="assistant-rail" aria-label="助手侧栏" :class="{ slim: collapsed }" :style="{ '--rail-size': width + 'px' }">
++  <aside ref="rail" class="assistant-rail" aria-label="助手侧栏" :class="{ slim: collapsed }" :style="{ '--rail-size': width + 'px' }">
+     <header>
+       <a href="/assistant" class="rail-brand" aria-label="乌萨奇助手" @click.prevent="$emit('chat')">
+@@ -24,8 +24,13 @@
+     </nav>
+     <nav v-else class="rail-tools" aria-label="工作项目">
+-      <button type="button" class="rail-primary" :disabled="busy" title="新建当前类型的项目" @click="$emit('create',state.mode)">
++      <button type="button" class="rail-primary" :disabled="busy" title="新建当前类型的项目" @click="create(state.mode)">
+         <FolderPlus/><span>新建{{ currentMode?.short }}项目</span>
+       </button>
+     </nav>
++    <nav class="rail-tools rail-extra" aria-label="常用工具">
++      <button type="button" title="Skill 库" aria-label="Skill 库" @click="emit('skills')"><Blocks/><span>Skill 库</span></button>
++      <button type="button" title="扫码中心" aria-label="扫码中心" @click="emit('authorize')"><ScanQrCode/><span>扫码中心</span></button>
++      <button v-if="user?.role==='admin'" type="button" title="所有成员的作品" aria-label="所有成员的作品" @click="emit('team')"><UsersRound/><span>团队作品</span></button>
++    </nav>
+     <div v-show="mode === 'chat' && !collapsed" id="assistant-history" class="rail-history"></div>
+     <section v-if="mode === 'work' && !collapsed" class="rail-projects" aria-label="项目目录">
+@@ -44,19 +49,25 @@
+           </div>
+           <div v-if="expanded(group.id)" class="rail-branches">
+-            <button v-for="project in group.rows" :key="project.id" type="button" :title="projectName(project)"
+-              :aria-current="group.id === state.mode && state.current[group.id] === project.id ? 'page' : undefined"
+-              :disabled="busy" @click="$emit('openProject', project)">
+-              <span>{{ projectName(project) }}</span>
+-            </button>
++            <div v-for="project in group.rows" :key="project.id" class="rail-item" @contextmenu.prevent="menu($event)" @keydown.shift.f10.prevent="menu($event)">
++              <button type="button" :title="projectName(project)" :aria-current="group.id===state.mode&&state.current[group.id]===project.id?'page':undefined" :disabled="busy" @click="emit('openProject',project)">
++                <Pin v-if="project.pinned" :size="13"/><span>{{ projectName(project) }}</span>
++              </button>
++              <DeskMenu label="项目选项" panel-class="history-actions" class="rail-more" :aria-label="'管理项目 '+projectName(project)" :chevron="false" :disabled="busy">
++                <template #trigger><Ellipsis :size="16"/></template>
++                <template #default="{close}">
++                  <button type="button" @click="close();emit('action','pin',project)"><PinOff v-if="project.pinned"/><Pin v-else/>{{ project.pinned?'取消置顶':'置顶项目' }}</button>
++                  <button type="button" @click="close();emit('action','rename',project)"><PencilLine/>重命名</button>
++                  <button type="button" @click="close();emit('action','duplicate',project)"><Copy/>复制项目</button>
++                  <button type="button" class="remove-conversation" @click="close();emit('action','remove',project)"><Trash2/>删除项目</button>
++                </template>
++              </DeskMenu>
++            </div>
+             <p v-if="!group.rows.length">没有匹配的项目</p>
+           </div>
+         </section>
+       </div>
+-      <small class="rail-save"><HardDrive :size="14" />{{ saving ? '保存中…' : '项目保存在此浏览器' }}</small>
++      <small class="rail-save"><HardDrive :size="14" />{{ saving?'保存中…':saveLabel||'项目保存在本机' }}</small>
+     </section>
+     <footer>
+-      <button type="button" v-if="allowFinder" title="全部应用" class="rail-apps" @click="$emit('find')">
+-        <LayoutGrid/><span>全部应用</span><kbd>Ctrl K</kbd>
+-      </button>
+       <a class="rail-home" href="/?module=home" target="_blank" rel="noopener" title="打开工作台">
+         <House/><span>工作台首页</span><ArrowUpRight/>
+@@ -82,6 +93,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+ import {
+   ArrowUpRight, CalendarDays, ChartNoAxesCombined, ChevronDown, FilePenLine, FolderPlus, HardDrive,
+-  House, LayoutGrid, ListTree, LogOut, MessageCircleMore, PanelLeftClose, PanelLeftOpen, Plus, Search, SquarePen
++  House, Blocks, Copy, Ellipsis, PencilLine, Pin, PinOff, ScanQrCode, Trash2, UsersRound, ListTree, LogOut, MessageCircleMore, PanelLeftClose, PanelLeftOpen, Plus, Search, SquarePen
+ } from 'lucide-vue-next'
++import DeskMenu from '../../../components/DeskMenu.vue'
+ import UsagiSticker from '../../../components/UsagiSticker.vue'
+ import { projectName, workModes } from './model.mjs'
+@@ -89,7 +101,7 @@ import { projectName, workModes } from './model.mjs'
+ const props = defineProps({
+   mode: String, state: { type: Object, required: true }, user: Object,
+-  busy: Boolean, saving: Boolean, running: Boolean, allowFinder: Boolean, allowSignOut: Boolean
++  busy: Boolean, saving: Boolean, running: Boolean, saveLabel: String, allowSignOut: Boolean
+ })
+-const emit = defineEmits(['chat','newChat','capability','find','signOut','openProject','create'])
++const emit = defineEmits(['chat','newChat','capability','action','skills','authorize','team','signOut','openProject','create'])
+ const icons = { copy: FilePenLine, plan: ListTree, comment: MessageCircleMore }
+ const userName = computed(() => props.user?.display_name || props.user?.username || '我的账号')
+@@ -103,7 +115,11 @@ const groups = computed(() => {
+     rows: props.state.projects.filter(p => p.kind === mode.id && (!term ||
+       [projectName(p), p.topic, p.videoTitle].join(' ').toLowerCase().includes(term)))
+-      .sort((a,b) => b.updated - a.updated)
++      .sort((a,b) => Number(!!b.pinned)-Number(!!a.pinned)||b.updated-a.updated)
+   }))
+ })
++function menu(event){
++  const trigger=event.currentTarget.querySelector('.rail-more')
++  if(trigger?.getAttribute('aria-expanded')==='false')trigger.click()
++}
+ function create(kind) {
+   search.value = ''
+@@ -120,5 +136,9 @@ watch(() => props.state.mode, kind => { folded.value.delete(kind) })
+ 
+ const key = 'usagi:assistant:sidebar:v1:' + (props.user?.id || props.user?.username || '')
+-const collapsed = ref(false)
++const rail=ref(null),compact=ref(false),manuallyOpen=ref(false),collapsePreference=ref(false)
++const collapsed=computed({
++  get:()=>compact.value?!manuallyOpen.value:collapsePreference.value,
++  set:next=>{if(compact.value)manuallyOpen.value=!next;else collapsePreference.value=next}
++})
+ const minWidth = 205
+ const preferred = ref(252)
+@@ -129,11 +149,17 @@ try {
+   const saved = JSON.parse(localStorage.getItem(key))
+   if (Number.isFinite(saved?.width)) preferred.value = Math.max(minWidth,Math.min(saved.width,360))
+-  collapsed.value = saved?.collapsed === true
++  collapsePreference.value = saved?.collapsed === true
+ } catch { /* Keep the standard layout with restricted storage. */ }
+ function save() {
+-  try { localStorage.setItem(key, JSON.stringify({ collapsed: collapsed.value, width: preferred.value })) } catch {}
++  try { localStorage.setItem(key, JSON.stringify({ collapsed: collapsePreference.value, width: preferred.value })) } catch {}
++}
++watch(collapsePreference, save)
++function measure() {
++  const available=rail.value?.parentElement?.clientWidth||window.innerWidth
++  const narrow=available<951
++  if(narrow!==compact.value)manuallyOpen.value=false
++  compact.value=narrow
++  limit.value=Math.max(minWidth, Math.min(360,available-760))
+ }
+-watch(collapsed, save)
+-function measure() { limit.value = Math.max(minWidth, Math.min(360, window.innerWidth - 860)) }
+ function resize(value) {
+   preferred.value = Math.max(minWidth, Math.min(limit.value, Math.round(value)))
+@@ -149,6 +175,10 @@ function move(event) {
+ }
+ function stop() { drag = null; save() }
+-measure()
+-onMounted(() => window.addEventListener('resize', measure))
+-onBeforeUnmount(() => window.removeEventListener('resize', measure))
++let observer
++onMounted(()=>{
++  measure()
++  observer=new ResizeObserver(measure)
++  observer.observe(rail.value.parentElement)
++})
++onBeforeUnmount(()=>observer?.disconnect())
+ </script>
+diff --git a/src/modules/project-agent/studio/ChatHistory.vue b/src/modules/project-agent/studio/ChatHistory.vue
+index abb7bda2e093853a21470d9b42b2fdd40c1c53ac..35ee137d0ddfc117fa32427247b36cd0cae89f95 100644
+--- a/src/modules/project-agent/studio/ChatHistory.vue
++++ b/src/modules/project-agent/studio/ChatHistory.vue
+@@ -15,5 +15,5 @@
+       <section v-for="group in groups" :key="group.label" class="history-group">
+         <h3>{{ group.label }}</h3>
+-        <div v-for="item in group.items" :key="item.draft.id" class="draft-row" :class="{active:current?.id===item.draft.id}">
++        <div v-for="item in group.items" :key="item.draft.id" class="draft-row" @contextmenu="menu($event)" @keydown.shift.f10.prevent="menu($event)" :class="{active:current?.id===item.draft.id}">
+           <form v-if="editing===item.draft.id" class="history-edit" @submit.prevent="rename(item.draft)">
+             <input ref="editor" type="text" aria-label="会话名称" placeholder="会话名称" v-model="title" maxlength="100" @keydown.esc.prevent="editing=null" />
+@@ -64,4 +64,10 @@ watch(pinKey, key => {
+   catch { pinned.value = new Set() }
+ }, { immediate:true })
++function menu(event){
++  const trigger=event.currentTarget.querySelector('.history-more')
++  if(!trigger||props.busy)return
++  event.preventDefault()
++  if(trigger.getAttribute('aria-expanded')==='false')trigger.click()
++}
+ function togglePin(id) {
+   const key = String(id)
+diff --git a/src/modules/project-agent/studio/MaterialLibrary.vue b/src/modules/project-agent/studio/MaterialLibrary.vue
+index 12479ca662387efc9b019f3bc8cb2ef9494711cd..957423dfe987eef0a962ea3b91fe2a4471840008 100644
+--- a/src/modules/project-agent/studio/MaterialLibrary.vue
++++ b/src/modules/project-agent/studio/MaterialLibrary.vue
+@@ -1,13 +1,18 @@
+ <template>
+   <section class="uw-materials uw-stack">
++    <div class="material-switch" role="group" aria-label="资料范围">
++      <button type="button" :aria-pressed="!personal" @click="p.libraryView='hits'"><Flame :size="15"/>爆款转写</button>
++      <button type="button" :aria-pressed="personal" @click="p.libraryView='project'"><FolderOpen :size="15"/>本项目资料<small v-if="p.sources.length">{{ p.sources.length }}</small></button>
++    </div>
++    <HitLibrary v-show="!personal" :active="p.tab==='library'&&!personal" :valid="valid" :busy="busy" :has="has" @add="add" @play="emit('play',$event)"/>
++    <div v-show="personal" class="uw-stack personal-materials">
+     <div class="uw-blockhead">
+-      <h3>项目素材</h3>
++      <h3>项目引用</h3>
+       <span class="uw-small">已引用 {{ enabled.length }} 份 · {{ included }} 字</span>
+     </div>
+-    <p v-if="included<available" class="uw-notice">当前按列表顺序引用前 {{ included }} 字，每份至多 1 万字。可取消不需要的材料。</p>
++    <p v-if="included<available" class="uw-notice">已按份分配，共引用 {{ included }} 字，每份至多 1 万字。可取消不需要的材料。</p>
+     <div class="uw-row uw-wrap">
+       <button class="uw-btn" :disabled="busy||!!loading" @click="fileInput.click()"><Paperclip/>导入文件</button>
+-      <button class="uw-btn" :disabled="busy" @click="editor=!editor;showLibrary=false"><PencilLine/>粘贴文字</button>
+-      <button class="uw-btn" :disabled="busy||!!loading" @click="browse"><LibraryBig/>站内素材</button>
++      <button class="uw-btn" :disabled="busy" @click="editor=!editor"><PencilLine/>粘贴文字</button>
+       <input ref="fileInput" type="file" hidden accept=".txt,.md,.csv,.docx,.doc,.xlsx,.xls,.pdf" @change="importFile"/>
+     </div>
+@@ -22,16 +27,5 @@
+       </div>
+     </form>
+-    <section v-if="showLibrary" class="uw-inset uw-stack">
+-      <div class="uw-row"><input v-model="query" type="search" placeholder="搜索素材名称或正文" aria-label="搜索站内素材"/>
+-        <button class="uw-icon" aria-label="关闭站内素材" @click="showLibrary=false"><X/></button>
+-      </div>
+-      <div class="uw-material-results">
+-        <div v-for="item in matching" :key="item.sourceId" class="uw-row">
+-          <div class="uw-grow"><strong>{{ item.title }}</strong><span class="uw-small">{{ item.kind }} · {{ item.text.length }} 字</span></div>
+-          <button class="uw-plain uw-right" :disabled="busy||has(item)" @click="add(item)">{{ has(item)?'已引用':'引用' }}</button>
+-        </div>
+-        <p v-if="!matching.length&&!loading" class="uw-small">{{ query?'没找到匹配内容。':'暂时没有可引用的文案素材。' }}</p>
+-      </div>
+-    </section>
++    <p v-if="!p.sources.length&&!editor" class="uw-small project-help">在对话中发送的文件、链接转写和你选中的爆款会放在这里。导入的资料仅用于当前项目。</p>
+     <article v-for="(source,index) in p.sources" :key="source.id" class="uw-inset uw-stack">
+       <div class="uw-row">
+@@ -39,5 +33,5 @@
+         <div class="uw-grow">
+           <strong>{{ source.title }}</strong>
+-          <span class="uw-small">{{ source.kind }} · {{ source.text.length }} 字</span>
++          <span class="uw-small">{{ source.account?`${source.account} · `:'' }}{{ source.kind }} · {{ source.text.length }} 字</span>
+         </div>
+         <button class="uw-icon" aria-label="移到最前" title="优先引用" :disabled="busy||index===0" @click="p.sources.unshift(...p.sources.splice(index,1))"><ArrowUpToLine/></button>
+@@ -53,6 +47,4 @@
+       <button v-if="p.kind==='comment'&&source.kind!=='仅标题'" class="uw-plain" :disabled="busy" @click="useAsScript(source)">用作视频文案 <ArrowUpRight/></button>
+     </article>
+-    <div v-if="!p.sources.length&&!editor&&!showLibrary" class="uw-empty"><FolderOpen/><strong>把写作依据放在这里</strong>
+-      <p>支持 Word、PDF、表格和纯文本。只有勾选的材料会用于当前项目。</p>
+     </div>
+   </section>
+@@ -60,25 +52,29 @@
+ <script setup>
+ import { computed, onBeforeUnmount, ref } from 'vue'
+-import { ArrowUpRight, ArrowUpToLine, FolderOpen, LibraryBig, LoaderCircle, Paperclip, PencilLine, Trash2, X } from 'lucide-vue-next'
+-import { parseWorkflowDocument } from '../../../api/tools'
+-import { loadCopySources } from '../../../api/styleWorkbench'
++import { ArrowUpRight, ArrowUpToLine, Flame, FolderOpen, LoaderCircle, Paperclip, PencilLine, Trash2 } from 'lucide-vue-next'
++import { parseDocument } from './service'
++import { fileSource } from './references.mjs'
++import HitLibrary from './HitLibrary.vue'
+ import { useConfirm } from '../../../composables/useConfirm'
+-import { clip, readTranscript, textOnly, uid } from './model.mjs'
++import { clip, uid } from './model.mjs'
+ import { relevantMaterials } from './skills.mjs'
+ import { serviceError } from './authoring.mjs'
++const emit=defineEmits(['play'])
+ const props=defineProps({p:{type:Object,required:true},busy:Boolean,readFile:Function,valid:Function})
+ const fileInput=ref(null),editor=ref(false),title=ref(''),text=ref(''),opened=ref('')
+-const loading=ref(''),error=ref(''),showLibrary=ref(false),library=ref([]),query=ref('')
++const loading=ref(''),error=ref('')
++const personal=computed(()=>props.p.libraryView==='project')
+ const enabled=computed(()=>props.p.sources.filter(s=>s.active))
+ const included=computed(()=>relevantMaterials(props.p).reduce((n,s)=>n+s.text.length,0))
+ const available=computed(()=>enabled.value.reduce((n,s)=>n+s.text.trim().length,0))
+-const matching=computed(()=>library.value.filter(row=>[row.title,row.text].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())).slice(0,40))
+ const confirm=useConfirm()
+-const has=item=>props.p.sources.some(s=>s.sourceId===item.sourceId)
++const has=item=>props.p.sources.some(s=>s.active&&s.sourceId===item.sourceId)
+ let controller,disposed=false
+ function add(item){
+   if(disposed||!props.valid()||!item.text.trim()||props.busy)return false
+   error.value=''
+-  props.p.sources.unshift({...item,id:uid(),active:true})
++  const saved=item.sourceId&&props.p.sources.find(s=>s.sourceId===item.sourceId)
++  if(saved){saved.active=true;saved.pending=props.p.kind==='copy';return true}
++  props.p.sources.unshift({...item,id:uid(),active:true,pending:props.p.kind==='copy'})
+   return true
+ }
+@@ -104,33 +100,10 @@ async function importFile(event){
+   controller=new AbortController()
+   try{
+-    if(file.size>20*1024*1024)throw new Error('文件超过 20 MB，请拆分后导入。')
+-    let value
+-    if(/\.(md|txt|csv)$/i.test(file.name))value=await file.text()
+-    else{
+-      const base64=await props.readFile(file)
+-      if(disposed||!props.valid())return
+-      const res=await parseWorkflowDocument({filename:file.name,size:file.size,mime:file.type,file_data:base64},controller.signal)
+-      value=res?.text
+-    }
+-    if(!value?.trim())throw new Error('这份文件没能提取到文字，可以直接粘贴。')
+-    if(value.length>250000)throw new Error('这份文档过长，请分段导入需要的内容。')
+-    if(!add({title:clip(file.name,150),text:value.trim(),kind:'文档'}))error.value='请等当前生成结束后重新导入。'
++    const guard=()=>{if(disposed||!props.valid())throw new DOMException('已取消','AbortError')}
++    const source=await fileSource(file,{readFile:props.readFile,parseDocument,signal:controller.signal,guard})
++    if(!add(source))error.value='请等当前生成结束后重新导入。'
+   }catch(e){error.value=serviceError(e,'文件读取失败，可以改用粘贴文字。')}
+   finally{loading.value=''}
+ }
+-async function browse(){
+-  showLibrary.value=!showLibrary.value;editor.value=false
+-  if(!showLibrary.value||library.value.length)return
+-  loading.value='正在读取可用素材';error.value=''
+-  try{
+-    const response=await loadCopySources()
+-    if(disposed||!props.valid())return
+-    library.value=(response?.sources||[]).map(row=>{
+-      const transcript=readTranscript(row),name=textOnly(row.title,160)
+-      return {sourceId:row.id||uid(),title:name||'文案素材',text:transcript||name,kind:transcript?'站内文案':'仅标题'}
+-    }).filter(item=>item.text)
+-  }catch(e){error.value=serviceError(e,'站内素材暂时不可用。')}
+-  finally{loading.value=''}
+-}
+ onBeforeUnmount(()=>{disposed=true;controller?.abort()})
+ </script>
+@@ -138,6 +111,10 @@ onBeforeUnmount(()=>{disposed=true;controller?.abort()})
+ .uw-materials .uw-grow{min-width:0;flex:1;display:grid;gap:3px;font-size:13px}
+ .uw-grow>strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+-.uw-material-results{overflow:auto;max-height:255px}
+-.uw-material-results>.uw-row{padding:9px 1px;border-bottom:1px solid var(--uw-line)}
++.material-switch{display:flex;gap:3px;background:var(--uw-soft);padding:4px;border:1px solid var(--uw-line);border-radius:13px}
++.material-switch button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;height:34px;color:var(--uw-dim);border:0;border-radius:9px;background:none;cursor:pointer;font:inherit;font-weight:550;white-space:nowrap}
++.material-switch button[aria-pressed=true]{background:var(--uw-bg);color:var(--uw-accent);font-weight:650;box-shadow:0 1px 4px #30241513}
++.material-switch small{font-size:11px;font-variant-numeric:tabular-nums}
++.project-help{margin:2px 0;line-height:1.8}
++.personal-materials{min-width:0}
+ .uw-short{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;margin:0;line-height:1.65;font-size:12px;color:var(--uw-dim)}
+ </style>
+diff --git a/src/modules/project-agent/studio/OutlineMap.vue b/src/modules/project-agent/studio/OutlineMap.vue
+index f96896e7eeebb5ae5d8d8c2cdd4082ee229fbe69..65414ca519a2a75ddb809b569833a38d778ab837 100644
+--- a/src/modules/project-agent/studio/OutlineMap.vue
++++ b/src/modules/project-agent/studio/OutlineMap.vue
+@@ -95,5 +95,12 @@ function toggleExpanded(){expanded.value=!expanded.value;zoom.value=1}
+ watch(expanded,v=>v?window.addEventListener('keydown',closeExpanded):window.removeEventListener('keydown',closeExpanded))
+ onBeforeUnmount(()=>window.removeEventListener('keydown',closeExpanded))
+-function onEdit(){props.p.locked=false;if(active.value)active.value.confirmed=false}
++function changed(p){
++  p.locked=false
++  if(p.kind==='copy'){
++    p.guide=p.sections.length?'outline':'start'
++    p.draftStale=Boolean(p.draft?.trim())
++  }
++}
++function onEdit(){changed(props.p);if(active.value)active.value.confirmed=false}
+ function inputPoints(event){
+   onEdit()
+@@ -108,5 +115,5 @@ function add(){
+   addVersion(p,'新增节点前')
+   const row=parseSections([{title:'新节点'}])[0]
+-  p.sections.push(row);p.locked=false;focus(row.id)
++  p.sections.push(row);changed(p);focus(row.id)
+   nextTick(()=>titleInput.value?.select())
+ }
+@@ -115,5 +122,5 @@ function move(delta){
+   addVersion(p,'调整顺序前')
+   const from=index.value
+-  p.sections.splice(from+delta,0,...p.sections.splice(from,1));p.locked=false
++  p.sections.splice(from+delta,0,...p.sections.splice(from,1));changed(p)
+ }
+ async function remove(){
+@@ -123,5 +130,5 @@ async function remove(){
+   addVersion(p,'删除节点前')
+   const at=index.value
+-  p.sections.splice(at,1);p.focus=(p.sections[at]||p.sections.at(-1))?.id||'';p.locked=false
++  p.sections.splice(at,1);p.focus=(p.sections[at]||p.sections.at(-1))?.id||'';changed(p)
+ }
+ async function saveSvg(){
+diff --git a/src/modules/project-agent/studio/WorkBrief.vue b/src/modules/project-agent/studio/WorkBrief.vue
+index c50f5061101bf591a0f1c1c4fb8fb8f9cef61317..074dac03090c03b1ae2e0d19838754bf2109abcc 100644
+--- a/src/modules/project-agent/studio/WorkBrief.vue
++++ b/src/modules/project-agent/studio/WorkBrief.vue
+@@ -1,11 +1,6 @@
+ <template>
+   <section class="uw-stack uw-brief">
+-    <template v-if="p.kind==='copy'">
+-      <label class="uw-field"><span>选题 <small>写下你希望观众记住的事</small></span>
+-        <input v-model="topicDraft" :disabled="busy" maxlength="140" placeholder="比如，双人海岛生存挑战" aria-label="文案选题" @change="commitTopic"/>
+-      </label>
+-      <label class="uw-field"><span>切入点</span>
+-        <textarea v-model="p.angle" :disabled="busy" rows="2" maxlength="900" placeholder="从谁的视角讲？留空可以一起找角度。"></textarea>
+-      </label>
++    <WritingReferences v-if="p.kind==='copy'" :p="p" :busy="busy" :style-card="style" :styles-loading="stylesLoading"
++      @files="emit('files',$event)" @pick="emit('pick')" @play="emit('play',$event)" @authorize="emit('authorize')" @run="(action,data)=>emit('run',action,data)">
+       <div class="uw-style">
+         <div class="uw-blockhead">
+@@ -32,18 +27,5 @@
+         </div>
+       </div>
+-      <div class="uw-switch-area">
+-        <label class="uw-check"><input type="checkbox" v-model="p.searchFirst" :disabled="busy"/>先搜抖音同行</label>
+-        <p class="uw-small">只把公开选题用于搜索。选中样片后再提取口播。</p>
+-        <div v-if="picked&&!topicChanged" class="uw-inset uw-stack">
+-          <div class="uw-row"><span class="uw-label">框架参考</span><span class="uw-small">{{ picked.analysis?.spoken?'有口播依据':'仅标题与发布文案' }}</span></div>
+-          <button class="uw-play-pill" @click="emit('play',picked)"><Play fill="currentColor"/><span>{{ picked.title }}</span></button>
+-        </div>
+-        <div class="uw-row uw-wrap">
+-          <button class="uw-plain" @click="p.tab='samples'"><Link2/>{{ p.research&&!topicChanged?'查看样片':'粘贴参考链接' }}</button>
+-          <button v-if="p.searchFirst" class="uw-btn is-primary uw-right" :disabled="busy" @click="emit('run','search',{keyword:p.topic})"><Search/>{{ p.research&&!topicChanged?'重新搜索':'搜抖音样片' }}</button>
+-          <button v-else class="uw-btn is-primary uw-right" :disabled="busy" @click="emit('run','outline')"><Network/>整理框架</button>
+-        </div>
+-      </div>
+-    </template>
++    </WritingReferences>
+     <template v-else-if="p.kind==='plan'">
+       <label class="uw-field"><span>项目主题</span><input v-model="p.topic" maxlength="150" aria-label="方案主题" placeholder="例如，夏日联动内容推广" :disabled="busy"/></label>
+@@ -55,5 +37,5 @@
+       <label class="uw-field"><span>执行思路</span><textarea v-model="p.angle" :disabled="busy" rows="2" maxlength="1600" placeholder="主打卖点、渠道、资源或预算限制"></textarea></label>
+       <div class="uw-row uw-wrap">
+-        <button class="uw-plain" @click="p.tab='library'"><Paperclip/>导入 Brief</button>
++        <button class="uw-plain" @click="p.libraryView='project';p.tab='library'"><Paperclip/>导入 Brief</button>
+         <button class="uw-btn is-primary uw-right" :disabled="busy" @click="emit('run','outline')"><ListTree/>{{ p.sections.length?'调整大纲':'搭建大纲' }}</button>
+       </div>
+@@ -89,6 +71,6 @@
+       </div>
+     </template>
+-    <section v-if="p.sections.length&&!topicChanged" class="uw-structure">
+-      <div class="uw-blockhead"><h3>{{ p.kind==='plan'?'大纲骨架':'文案框架' }}</h3><button class="uw-plain" @click="p.tab='map'"><Network/>在脑图编辑</button></div>
++    <section v-if="p.kind==='plan'&&p.sections.length" class="uw-structure">
++      <div class="uw-blockhead"><h3>大纲骨架</h3><button class="uw-plain" @click="p.tab='map'"><Network/>在脑图编辑</button></div>
+       <button v-for="(section,i) of p.sections" :key="section.id" class="uw-structure-row" @click="p.focus=section.id;p.tab='map'">
+         <span>{{ i+1 }}</span><div><strong>{{ section.title }}</strong><p>{{ section.points.join(' · ') }}</p></div><ChevronRight :size="15"/>
+@@ -98,18 +80,11 @@
+ </template>
+ <script setup>
+-import {computed,ref,watch} from 'vue'
+-import { ChevronRight, Link2, ListTree, MessagesSquare, Network, Paperclip, Play, RefreshCw, ScrollText, Search } from 'lucide-vue-next'
+-import { changeCopyTopic, videoLink } from './model.mjs'
++import {computed,ref} from 'vue'
++import { ChevronRight, ListTree, MessagesSquare, Network, Paperclip, Play, RefreshCw, ScrollText } from 'lucide-vue-next'
++import WritingReferences from './WritingReferences.vue'
++import { videoLink } from './model.mjs'
+ import { updateCommentLink } from './workflow.mjs'
+-const props=defineProps({p:Object,styles:Array,styleCard:Object,stylesLoading:Boolean,stylesError:String,busy:Boolean,picked:Object})
+-const emit=defineEmits(['run','refresh','play'])
+-// Keep unfinished input across style refreshes. Only archive the previous project state once, on change.
+-const topicDraft=ref(props.p.topic)
+-const topicChanged=computed(()=>props.p.kind==='copy'&&topicDraft.value.trim()!==props.p.topic)
+-watch([()=>props.p.id,()=>props.p.topic],()=>{topicDraft.value=props.p.topic})
+-function commitTopic(){
+-  changeCopyTopic(props.p,topicDraft.value)
+-  topicDraft.value=props.p.topic
+-}
++const props=defineProps({p:Object,styles:Array,styleCard:Object,stylesLoading:Boolean,stylesError:String,busy:Boolean})
++const emit=defineEmits(['run','refresh','play','files','pick','authorize'])
+ const styleQuery=ref('')
+ const style=computed(()=>props.styleCard)
+@@ -124,10 +99,9 @@ function switchPlatform(next){if(next!==props.p.platform)updateCommentLink(props
+ <style scoped>
+ .uw-brief.uw-stack{gap:17px}
+-.uw-style,.uw-switch-area{display:grid;gap:8px;min-width:0;grid-template-columns:minmax(0,1fr)}
++.uw-style{display:grid;gap:8px;min-width:0;grid-template-columns:minmax(0,1fr)}
+ .uw-style-card{border-radius:10px;padding:10px 12px;background:var(--uw-soft);font-size:12px;line-height:1.65}
+ .uw-style-card summary{cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .uw-style-card p{white-space:pre-line;max-height:170px;overflow:auto}
+-.uw-switch-area{border-top:1px solid var(--uw-line);padding-top:15px}
+-.uw-switch-area .uw-small,.uw-brief p{margin:0}
++.uw-brief p{margin:0}
+ .uw-words input{width:82px}
+ .uw-structure{padding-top:13px;border-top:1px solid var(--uw-line)}
+diff --git a/src/modules/project-agent/studio/WorkStudio.vue b/src/modules/project-agent/studio/WorkStudio.vue
+index db2127e16ad0166c6ee18a551fae52e8b4eea960..3c1581ae7a9c7421c97b9d3c60e293ee39998a63 100644
+--- a/src/modules/project-agent/studio/WorkStudio.vue
++++ b/src/modules/project-agent/studio/WorkStudio.vue
+@@ -1,4 +1,4 @@
+ <template>
+-  <section class="uw-work uw-ui" aria-label="乌萨奇工作">
++  <section ref="workarea" class="uw-work uw-ui" aria-label="乌萨奇工作">
+     <Teleport :key="standalone ? 'rail-project-tools' : 'inline-project-tools'" defer :disabled="!standalone" to="#assistant-project-tools">
+       <header class="uw-work-head uw-row">
+@@ -8,17 +8,21 @@
+           </button>
+         </div>
+-        <div class="uw-project-pick uw-row uw-right">
++        <div class="uw-project-pick uw-row uw-right" v-if="!standalone">
+           <FolderOpen/>
+           <select :value="p.id" :disabled="busy" aria-label="项目历史" @change="openProject(projects.find(item=>item.id===$event.target.value))">
+             <option v-for="item in projects" :key="item.id" :value="item.id">{{ projectName(item) }}</option>
+           </select>
+-          <button class="uw-icon" :disabled="busy" title="重命名项目" aria-label="重命名项目" @click="rename"><PencilLine/></button>
+-          <button class="uw-icon" :disabled="busy" title="删除当前项目" aria-label="删除当前项目" @click="remove"><Trash2/></button>
++          <button class="uw-icon" :disabled="busy" title="重命名项目" aria-label="重命名项目" @click="rename()"><PencilLine/></button>
++          <button class="uw-icon" :disabled="busy" title="删除当前项目" aria-label="删除当前项目" @click="remove()"><Trash2/></button>
+         </div>
+-        <button class="uw-btn uw-head-new" :disabled="busy" title="新项目" aria-label="新项目" @click="createProject()"><Plus/><span>新项目</span></button>
++        <button v-if="!standalone" class="uw-btn uw-head-new" :disabled="busy" title="新项目" aria-label="新项目" @click="createProject()"><Plus/><span>新项目</span></button>
++        <span v-else class="uw-project-name" :title="projectName(p)">{{ projectName(p) }}</span>
++        <button class="uw-icon uw-right" :title="sideHidden?'展开工作侧栏':'关闭工作侧栏'" :aria-label="sideHidden?'展开工作侧栏':'关闭工作侧栏'" :aria-expanded="!sideHidden" @click="sideHidden=!sideHidden"><PanelRightOpen v-if="sideHidden"/><PanelRightClose v-else/></button>
+       </header>
+     </Teleport>
+-    <div class="uw-columns" :class="{wide:widePanel}">
+-      <main class="uw-conversation">
++    <div class="uw-columns" :class="{wide:widePanel,focused:sideHidden}">
++      <main class="uw-conversation" :class="{dropping}" @dragover="dragFiles" @dragleave.self="dropping=false" @drop.prevent="dropFiles">
++        <div v-if="dropping" class="uw-drop-message" @dragleave="dropping=false"><FileUp/>松开添加项目资料</div>
++        <input ref="filePicker" multiple type="file" hidden :accept="acceptDocuments" @change="attach($event.target.files);$event.target.value=''"/>
+         <section class="uw-history" ref="history" aria-label="工作对话" @scroll="trackScroll">
+           <div v-if="!p.thread.length" class="uw-start">
+@@ -45,4 +49,5 @@
+               <button v-if="!m.error" class="uw-icon" aria-label="存为 Skill" title="存为 Skill" @click="emit('skills',m.text)"><BookPlus/></button>
+             </div>
++            <strong v-if="m.kind==='direction'&&m.topic" class="uw-direction">{{ m.topic }}</strong>
+             <div class="uw-bubble">{{ m.text }}</div>
+             <template v-if="m.kind==='suggestion'&&matchRow(m)">
+@@ -54,5 +59,5 @@
+                   <button class="uw-btn is-primary" :disabled="busy" @click="choose(matchRow(m))"><ScanText/>参考这条</button>
+                   <button v-if="p.research.recommended===m.rowId&&p.research.rows.length>1" class="uw-plain" :disabled="busy" @click="perform('alternate')"><RefreshCw/>换条推荐</button>
+-                  <button class="uw-plain" @click="locateSample(m.rowId)">对比其他样片 <ArrowRight/></button>
++                  <button class="uw-plain" @click="locateSample()">对比其他作品 <ArrowRight/></button>
+                 </div>
+               </div>
+@@ -67,4 +72,5 @@
+               <button v-if="matchRow(m)" class="uw-plain" @click="play(matchRow(m))"><Play/>回看原片</button>
+             </div>
++            <GuideReply v-if="p.kind==='copy'&&m.role==='assistant'" :m="m" :p="p" :busy="busy" @panel="openPanel" @play="play" @choose="choose" @confirm="confirmOutline" @run="act" @authorize="emit('authorize')" @focus="messageBox?.focus()" @copy="copy"/>
+             <div v-if="index===p.thread.length-1&&!busy&&m.role==='assistant'&&(m.contextId||'')===(p.contextId||'')" class="uw-follow uw-row uw-wrap">
+               <template v-if="m.error&&lastError?.id===m.id">
+@@ -75,7 +81,7 @@
+                 <button v-if="!matchRow(m).manual" class="uw-btn" @click="perform('headline',{rowId:m.rowId,researchId:m.researchId})">只参考标题</button>
+               </template>
+-              <template v-if="['outline','analysis'].includes(m.kind)&&p.sections.length">
++              <template v-if="p.kind==='plan'&&m.kind==='outline'&&p.sections.length">
+                 <button class="uw-btn is-primary" @click="confirmOutline">{{ p.kind==='plan'?'确认，逐章细化':'确认框架，写成稿' }} <ArrowRight/></button>
+-                <button class="uw-plain" @click="p.tab='map'"><Network/>修改脑图</button>
++                <button class="uw-plain" @click="openPanel('map')"><Network/>修改脑图</button>
+               </template>
+               <template v-if="m.kind==='locked'&&p.locked">
+@@ -84,9 +90,5 @@
+               </template>
+               <button v-if="m.kind==='chapter'&&activeSection?.id===m.sectionId&&!activeSection?.confirmed" class="uw-btn" @click="confirmChapter">确认这一节</button>
+-              <template v-if="p.kind==='copy'&&(m.kind==='review'||['search','recommend'].includes(m.action))">
+-                <button class="uw-plain" @click="p.tab='samples'">换个关键词</button>
+-                <button class="uw-plain" @click="perform('skip')">跳过样片</button>
+-              </template>
+-              <button v-if="['draft','complete','comments'].includes(m.kind)" class="uw-plain" @click="p.tab='draft'">查看{{ mode.short }} <ArrowRight/></button>
++              <button v-if="['complete','comments'].includes(m.kind)" class="uw-plain" @click="openPanel('draft')">查看{{ mode.short }} <ArrowRight/></button>
+             </div>
+           </article>
+@@ -96,29 +98,32 @@
+         <footer class="uw-compose">
+           <div v-if="selected.length||chosen||p.sources.some(s=>s.active)" class="uw-row uw-wrap uw-context">
+-            <button v-if="chosen" class="uw-tag active" @click="locateSample(chosen.id)"><Clapperboard/>已选第 {{ p.research.rows.indexOf(chosen)+1 }} 条</button>
+-            <button v-if="p.sources.some(s=>s.active)" class="uw-tag" @click="p.tab='library'">{{ p.sources.filter(s=>s.active).length }} 份素材</button>
++            <button v-if="chosen" class="uw-tag active" @click="play(chosen)"><Clapperboard/>已选第 {{ p.research.rows.indexOf(chosen)+1 }} 条</button>
++            <button v-if="p.sources.some(s=>s.active)" class="uw-tag" @click="openPanel('project')">{{ p.sources.filter(s=>s.active).length }} 份素材</button>
+             <button v-for="s in selected" :key="s.id" class="uw-tag" :disabled="busy" @click="p.skillIds=p.skillIds.filter(id=>id!==s.id)">{{ s.name }} <X/></button>
+           </div>
++          <div v-if="p.sources.some(s=>s.pending&&s.active)" class="uw-pending-docs">
++            <button v-for="s in p.sources.filter(s=>s.pending&&s.active)" :key="s.id" class="uw-tag" :disabled="busy" :title="'移出本次引用 '+s.title" @click="s.active=false"><FileText/>{{ s.title }}<X/></button>
++          </div>
+           <textarea ref="messageBox" v-model="p.text" rows="2" maxlength="10000" :placeholder="placeholder" aria-label="给工作助手发消息" @keydown="keyDown"></textarea>
+           <div class="uw-row uw-compose-tools">
+-            <button class="uw-plain" @click="p.tab='library'"><Paperclip/>素材</button>
+-            <button class="uw-plain" @click="emit('skills','')"><Blocks/>Skill</button>
+-            <button v-if="p.kind==='copy'" class="uw-plain" :class="{highlight:p.searchFirst}" :disabled="busy" @click="p.tab='samples'"><Search/>搜样片</button>
+-            <span class="uw-small uw-right">{{ p.kind==='copy'&&!p.thread.length&&p.searchFirst?'先搜抖音':'Enter 发送' }}</span>
++            <button type="button" class="uw-plain" :disabled="busy" aria-label="添加文件" title="添加文件" @click="filePicker.click()"><Paperclip/><span>文件</span></button>
++            <button class="uw-plain" @click="openPanel('library')"><LibraryBig/><span>素材库</span></button>
++            <button class="uw-plain" @click="emit('skills','')"><Blocks/><span>Skill</span></button>
++            <span class="uw-small uw-right">Enter 发送</span>
+             <button v-if="busy" class="uw-send" aria-label="停止工作" @click="stop()"><Square fill="currentColor"/></button>
+-            <button v-else class="uw-send" aria-label="发送工作消息" @click="send" :disabled="!p.text.trim()"><ArrowUp/></button>
++            <button v-else class="uw-send" aria-label="发送工作消息" @click="send" :disabled="!canSend"><ArrowUp/></button>
+           </div>
+         </footer>
+       </main>
+-      <aside class="uw-side">
++      <aside v-show="!sideHidden" class="uw-side">
+         <nav class="uw-tabs" aria-label="工作侧栏">
+-          <button v-for="[key,label] of mode.tabs" :key="key" :aria-pressed="p.tab===key" @click="p.tab=key">{{ label }}<small v-if="key==='samples'&&p.research">{{ p.research.rows.length }}</small></button>
+-          <button class="uw-icon uw-right" :title="widePanel?'恢复比例':'加宽侧栏'" :aria-label="widePanel?'恢复比例':'加宽侧栏'" @click="widePanel=!widePanel"><PanelRightClose v-if="widePanel"/><PanelRightOpen v-else/></button>
++          <button v-for="[key,label] of mode.tabs" :key="key" :aria-pressed="p.tab===key" @click="openPanel(key)">{{ label }}</button>
++          <button class="uw-icon uw-right" :title="widePanel?'恢复比例':'加宽侧栏'" :aria-label="widePanel?'恢复比例':'加宽侧栏'" @click="widePanel=!widePanel"><Minimize2 v-if="widePanel"/><Maximize2 v-else/></button>
++          <button class="uw-icon" title="收起侧栏" aria-label="收起工作面板" @click="sideHidden=true"><X/></button>
+         </nav>
+         <div ref="side" class="uw-side-body" :key="p.id">
+-          <WorkBrief v-show="p.tab==='brief'" :p="p" :busy="busy" :style-card="style" :styles="styles" :styles-error="stylesError" :styles-loading="stylesLoading" :picked="chosen" @refresh="emit('load-styles',true)" @run="act" @play="play"/>
+-          <SampleLibrary v-if="p.kind==='copy'" ref="samples" v-show="p.tab==='samples'" :p="p" :busy="busy" @play="play" @run="act"/>
++          <WorkBrief v-show="p.tab==='brief'" :p="p" :busy="busy" :style-card="style" :styles="styles" :styles-error="stylesError" :styles-loading="stylesLoading" @refresh="emit('load-styles',true)" @run="act" @play="play" @files="attach" @pick="filePicker.click()" @authorize="emit('authorize')"/>
+           <OutlineMap v-if="p.tab==='map'" :p="p" :busy="busy" @run="act" @confirm="confirmOutline" @download="download"/>
+-          <MaterialLibrary v-show="p.tab==='library'" :p="p" :busy="busy" :valid="valid" :read-file="readFile"/>
++          <MaterialLibrary v-show="p.tab==='library'" :p="p" :busy="busy" :valid="valid" :read-file="readFile" @play="play"/>
+           <section v-if="p.tab==='detail'" class="uw-stack">
+             <div class="uw-blockhead"><h3>内容细化</h3><span class="uw-small">{{ confirmed }} / {{ p.sections.length }} 已定稿</span></div>
+@@ -137,5 +142,5 @@
+               <textarea v-model="activeSection.content" :disabled="busy||activeSection.confirmed" rows="10" placeholder="自己写，或让助手先起草这一节…" aria-label="章节正文"></textarea>
+               <div class="uw-row uw-wrap">
+-                <button class="uw-plain" :disabled="busy" @click="p.tab='draft'">通读方案</button>
++                <button class="uw-plain" :disabled="busy" @click="openPanel('draft')">通读方案</button>
+                 <button v-if="activeSection.confirmed" class="uw-btn uw-right" :disabled="busy" @click="activeSection.confirmed=false"><LockOpen/>解锁修改</button>
+                 <template v-else>
+@@ -160,11 +165,11 @@
+               <div v-if="p.draftStale" class="uw-inset uw-row uw-wrap">
+                 <span class="uw-small">这是换题或换样片前的稿件，新稿默认按新框架写。</span>
+-                <button class="uw-plain" :disabled="busy" @click="p.draftStale=false">沿用这篇原稿</button>
++                <button class="uw-plain" :disabled="busy" @click="p.draftStale=false;p.guide='draft';p.locked=true">沿用这篇原稿</button>
+               </div>
+-              <textarea class="uw-draft" v-model="p.draft" :disabled="busy" rows="15" placeholder="稿件会出现在这里。也可以先粘贴一篇原稿，在左侧告诉我怎么改。" aria-label="稿件正文"></textarea>
++              <textarea class="uw-draft" v-model="p.draft" :disabled="busy" @input="onDraftEdit" rows="15" placeholder="稿件会出现在这里。也可以先粘贴一篇原稿，在左侧告诉我怎么改。" aria-label="稿件正文"></textarea>
+               <div class="uw-row uw-wrap">
+-                <button class="uw-plain" @click="p.tab='map'"><Network/>看框架</button>
++                <button class="uw-plain" @click="openPanel('map')"><Network/>看框架</button>
+                 <button v-if="p.draft.trim()" class="uw-plain uw-right" @click="emit('skills',p.draft)"><BookPlus/>存为 Skill</button>
+-                <button class="uw-btn is-primary" :disabled="busy" @click="perform('draft')">{{ p.draftStale?'按新框架写稿':p.draft.trim()?'再写一版':'开始写稿' }}</button>
++                <button class="uw-btn is-primary" :disabled="busy" @click="p.sections.length&&!p.locked?confirmOutline():perform('draft')">{{ p.sections.length&&!p.locked?'确认大纲，写成稿':p.draft.trim()&&!p.draftStale?'再写一版':'先聊方向' }}</button>
+               </div>
+             </template>
+@@ -196,5 +201,5 @@
+           <details v-if="['draft','map','detail'].includes(p.tab)" class="uw-versions">
+             <summary>历史版本 · {{ p.versions.length }}</summary>
+-            <div class="uw-row"><span class="uw-small">本机保留最近 10 版</span><button class="uw-plain uw-right" :disabled="busy||(!result&&!p.sections.length)" @click="snapshot()">存一版</button></div>
++            <div class="uw-row"><span class="uw-small">保留最近 10 版</span><button class="uw-plain uw-right" :disabled="busy||(!result&&!p.sections.length)" @click="snapshot()">存一版</button></div>
+             <div v-for="item of p.versions" :key="item.id" class="uw-row">
+               <span>{{ item.label }}</span><span class="uw-small">{{ new Date(item.at).toLocaleString('zh-CN') }}</span>
+@@ -205,15 +210,15 @@
+       </aside>
+     </div>
+-    <SamplePlayer ref="player" :can-choose="p.kind==='copy'" :busy="busy" @choose="choose"/>
++    <SamplePlayer ref="player" :can-choose="playerCanChoose" :busy="busy" @choose="choose"/>
+   </section>
+ </template>
+ 
+ <script setup>
+-import { computed, inject, nextTick, ref, watch } from 'vue'
++import { computed, inject, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+ import {
+   ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, Blocks, BookPlus, Check, Clapperboard, Copy,
+   Download, FileDown, FilePenLine, FolderOpen, Link2, ListTree, LoaderCircle, LockOpen,
+   MessageCircleMore, Network, PanelRightClose, PanelRightOpen, Paperclip, PencilLine,
+-  Play, Plus, RefreshCw, ScanText, Search, Sparkles, Square, Trash2, X
++  Play, Plus, RefreshCw, ScanText, Sparkles, Square, Trash2, X, FileText, FileUp, LibraryBig, BriefcaseBusiness, Maximize2, Minimize2
+ } from 'lucide-vue-next'
+ import idle from '../../../assets/usagi-pet-states/idle.webp'
+@@ -223,5 +228,7 @@ import { projectName, workModes } from './model.mjs'
+ import { useAuthoring } from './useAuthoring'
+ import WorkBrief from './WorkBrief.vue'
+-import SampleLibrary from './SampleLibrary.vue'
++import GuideReply from './GuideReply.vue'
++import { acceptDocuments } from './references.mjs'
++import './writing.css'
+ import SamplePlayer from './SamplePlayer.vue'
+ import MaterialLibrary from './MaterialLibrary.vue'
+@@ -231,9 +238,26 @@ const props=defineProps({
+   readFile:Function,valid:Function,flush:Function,visible:Boolean,standalone:Boolean
+ })
+-const emit=defineEmits(['skills','load-styles'])
++const emit=defineEmits(['skills','load-styles','authorize'])
+ const {
+   mode,projects,project:p,selected,style,activeSection,chosen,busy,progress,lastError,result,
+-  stop,perform,changeMode,openProject,createProject,rename,remove,confirmOutline,confirmChapter,snapshot,restore,copy,download
++  stop,perform,changeMode,openProject,createProject,rename,remove,projectAction,confirmOutline,confirmChapter,snapshot,restore,copy,download
+ }=useAuthoring(props)
++const workarea=ref(null),narrow=ref(false),drawer=ref(false)
++const sideHidden=computed({
++  get:()=>narrow.value?!drawer.value:props.state.sideHidden,
++  set:hidden=>{if(narrow.value)drawer.value=!hidden;else props.state.sideHidden=hidden}
++})
++let measureWork
++onMounted(()=>{
++  measureWork=new ResizeObserver(([entry])=>{
++    const width=entry.contentRect.width
++    if(!width)return
++    if((width<675)!==narrow.value)drawer.value=false
++    narrow.value=width<675
++  })
++  measureWork.observe(workarea.value)
++})
++onBeforeUnmount(()=>measureWork?.disconnect())
++onDeactivated(()=>player.value?.close())
+ const modeIcons={copy:FilePenLine,plan:ListTree,comment:MessageCircleMore}
+ const artTheme = inject('artTheme', ref('studio'))
+@@ -243,14 +267,14 @@ const picture = computed(() => {
+ })
+ const stages={opening:'开头',pivot:'转折',closing:'收尾'}
+-const history=ref(null),messageBox=ref(null),player=ref(null),side=ref(null),samples=ref(null),widePanel=ref(false),nearEnd=ref(true)
++const history=ref(null),messageBox=ref(null),player=ref(null),side=ref(null),filePicker=ref(null),dropping=ref(false),playerCanChoose=ref(false),widePanel=ref(false),nearEnd=ref(true)
+ const confirmed=computed(()=>p.value.sections.filter(s=>s.confirmed).length)
+ const welcomes={
+-  copy:{title:'想写什么选题？',description:'先看看同行怎么拍。你挑一条喜欢的，我来拆解结构，再按你的账号风格写。',items:[
+-    {icon:Search,title:'先搜抖音同行',description:'对比同题作品，选一条当框架参考',tab:'samples'},
+-    {icon:Link2,title:'我有一条参考视频',description:'贴链接，直接拆解口播',tab:'samples',field:'手动添加抖音链接'},
+-    {icon:Network,title:'从我的想法开始',description:'不搜样片，一起搭框架',skip:true}
++  copy:{title:'今天写点什么？',description:'给我一句想法、一组链接或客户资料。先把方向聊清楚，再一起定大纲、改稿。',items:[
++    {icon:Link2,title:'日常写作',description:'拆解多条参考链接',tab:'brief',mode:'daily',field:'参考链接'},
++    {icon:BriefcaseBusiness,title:'商单写作',description:'读取客户 Brief',tab:'brief',mode:'brief',field:'客户 Brief'},
++    {icon:LibraryBig,title:'从爆款找灵感',description:'看 6 万赞以上的口播',tab:'library'}
+   ]},
+   plan:{title:'一起拆个方案吧',description:'说说项目要达成的目标，或给我一份 Brief。我们先审大纲，再逐章确认正文。',items:[
+-    {icon:Paperclip,title:'从现有 Brief 开始',description:'导入文档，勾选项目资料',tab:'library'},
++    {icon:Paperclip,title:'从现有 Brief 开始',description:'导入文档，勾选项目资料',tab:'project'},
+     {icon:ListTree,title:'搭建大纲骨架',description:'从受众、内容打法到交付排期',tab:'brief',field:'方案主题'},
+     {icon:Network,title:'手动搭脑图',description:'先列节点，再一起补充细节',tab:'map'}
+@@ -270,14 +294,32 @@ const placeholder=computed(()=>{
+   if(item.sections.length)return '想改哪个段落？也可以说“按这个框架写成稿”…'
+   if(item.research)return '例如，用第二条做参考，或者先比较一下前两条…'
+-  return item.searchFirst?'输入选题，先去抖音看看同行怎么拍…':'聊聊这篇想从什么角度切入…'
++  if(item.guide==='direction')return '方向合适吗？可以告诉我想换成哪种讲法…'
++  if(item.guide==='offer')return '说说想搜什么，也可以直接跳过…'
++  return '说说你的想法，粘贴链接，或拖入客户文件…'
+ })
+ function matchRow(m){return m.researchId===p.value.research?.id?p.value.research?.rows.find(r=>r.id===m.rowId):null}
+ function analysisFor(m){return m.analysis||matchRow(m)?.analysis}
+-async function locateSample(id){p.value.tab='samples';await nextTick();samples.value?.locate(id)}
+-function play(row){if(row)player.value?.open(row)}
++const canSend=computed(()=>Boolean(p.value.text.trim()||p.value.kind==='copy'&&(p.value.referenceText.trim()||p.value.sources.some(s=>s.pending&&s.active))))
++function locateSample(){history.value?.querySelector('.guide-results')?.scrollIntoView({block:'nearest'})}
++function play(row){
++  if(!row)return
++  playerCanChoose.value=p.value.kind==='copy'&&Boolean(p.value.research?.rows.includes(row))
++  player.value?.open(row)
++}
++function openPanel(tab){
++  sideHidden.value=false
++  if(tab==='project'||tab==='library')p.value.libraryView=tab==='project'?'project':'hits'
++  p.value.tab=tab==='project'?'library':tab
++}
++function dragFiles(event){if(!busy.value&&event.dataTransfer.types.includes('Files')){event.preventDefault();dropping.value=true}}
++function dropFiles(event){dropping.value=false;attach(event.dataTransfer.files)}
++function attach(list){
++  if(!list?.length||busy.value)return
++  perform('files',{files:Array.from(list)})
++}
+ function choose(row){
+   if(!row)return
+   const sample=p.value.research
+-  if(!sample?.rows.includes(row)){p.value.tab='samples';return}
++  if(!sample?.rows.includes(row))return
+   perform('choose',{rowId:row.id,researchId:sample.id,label:`参考第 ${sample.rows.indexOf(row)+1} 条，帮我拆解口播`})
+ }
+@@ -292,26 +334,31 @@ function toEnd(){
+ async function startWith(item){
+   if(item.skills){emit('skills','');return}
+-  if(item.skip){p.value.searchFirst=false;p.value.tab='brief';messageBox.value.focus();return}
+-  if(item.tab==='samples')p.value.searchFirst=true
+-  p.value.tab=item.tab
++  if(item.mode)p.value.referenceMode=item.mode
++  openPanel(item.tab)
+   await nextTick()
+   if(item.field)side.value.querySelector(`[aria-label="${item.field}"]`)?.focus()
+-  else if(item.tab==='samples')side.value.querySelector('[aria-label="搜索样片关键词"]')?.focus()
+ }
+ function act(action,data={}){
+-  if(!p.value.topic.trim()&&!data.keyword&&['outline','search','skip'].includes(action)&&p.value.text.trim()){
++  if(!p.value.topic.trim()&&!data.keyword&&['outline','skip'].includes(action)&&p.value.text.trim()){
+     data={...data,message:p.value.text.trim()};p.value.text=''
+   }
+   nearEnd.value=true
++  if(narrow.value&&action==='start')drawer.value=false
+   perform(action,data)
+ }
++function onDraftEdit(event){
++  if(p.value.sections.length&&!p.value.locked)return
++  p.value.guide=event.target.value.trim()?'draft':(p.value.sections.length?'outline':'start')
++}
+ function keyDown(event){
+   if(event.key!=='Enter'||event.shiftKey||event.isComposing||event.keyCode===229)return
+   event.preventDefault();send()
+ }
+-function send(){if(busy.value||!p.value.text.trim())return;nearEnd.value=true;perform()}
++function send(){if(busy.value||!canSend.value)return;nearEnd.value=true;if(p.value.text.trim())perform();else act('start',{message:''})}
++watch(()=>p.value.id,()=>{drawer.value=false;player.value?.close()})
+ watch(()=>[p.value.id,p.value.tab],()=>nextTick(()=>{if(side.value)side.value.scrollTop=0}))
+-watch(()=>p.value.research?.recommended,()=>nextTick(()=>{if(p.value.tab==='samples'&&side.value)side.value.scrollTop=0}))
+-watch(()=>[p.value.thread.at(-1)?.id,progress.value],()=>{if(nearEnd.value||p.value.thread.at(-1)?.role==='user')nextTick(toEnd)})
++watch(()=>[p.value.thread.at(-1)?.id,progress.value,busy.value],()=>{
++  if(nearEnd.value||p.value.thread.at(-1)?.role==='user')nextTick(toEnd)
++})
+ watch(()=>[p.value.id,props.visible],()=>{
+   if(!props.visible){player.value?.close();return}
+@@ -319,4 +366,4 @@ watch(()=>[p.value.id,props.visible],()=>{
+   nextTick(toEnd)
+ },{immediate:true})
+-defineExpose({createProject,openProject,busy,project:p})
++defineExpose({createProject,openProject,projectAction,busy,project:p})
+ </script>
+diff --git a/src/modules/project-agent/studio/chatRecords.mjs b/src/modules/project-agent/studio/chatRecords.mjs
+index 342cc0643faf3275446721b6c1a3e7cb137310c4..b64fab9257620836cedf9b81f2b3d111b84e3671 100644
+--- a/src/modules/project-agent/studio/chatRecords.mjs
++++ b/src/modules/project-agent/studio/chatRecords.mjs
+@@ -33,5 +33,5 @@ export function projectExcerpt(project) {
+   const parts = [[ '选题', project.topic || project.videoTitle ], ['切入点', project.angle], ['目标',project.goal], ['受众',project.audience]]
+   const outline = (project.sections || []).map((item,i) => `${i + 1}. ${item.title}\n${item.content || (item.points || []).join('、')}`).join('\n')
+-  if (project.draft) parts.push(['当前稿件',project.draft])
++  if (project.draft&&!project.draftStale) parts.push(['当前稿件',project.draft])
+   else if (outline) parts.push(['框架',outline])
+   if (project.kind === 'comment') {
+diff --git a/src/modules/project-agent/studio/model.mjs b/src/modules/project-agent/studio/model.mjs
+index aad3f45fc9fe9c2ade58c62c4aafc58d1d87b11b..b1faeeb7208685a5c5abc8f06585ef748106ebe4 100644
+--- a/src/modules/project-agent/studio/model.mjs
++++ b/src/modules/project-agent/studio/model.mjs
+@@ -2,5 +2,5 @@ import { publicVideoLink } from '../../tools/references.mjs'
+ 
+ export const workModes = [
+-  { id:'copy', title:'文案写作', short:'文案', tabs:[['brief','文案框架'],['samples','抖音样片'],['map','思维导图'],['library','素材库'],['draft','稿件']] },
++  { id:'copy', title:'文案写作', short:'文案', tabs:[['brief','参考'],['map','思维导图'],['library','素材库'],['draft','稿件']] },
+   { id:'plan', title:'方案写作', short:'方案', tabs:[['brief','大纲骨架'],['map','方案脑图'],['detail','内容细化'],['library','素材库'],['draft','完整方案']] },
+   { id:'comment', title:'评论生成', short:'评论', tabs:[['brief','视频与风格'],['library','素材库'],['draft','评论清单']] }
+@@ -13,5 +13,6 @@ export function newProject(kind='copy') {
+   return {id:uid(), kind, updated:Date.now(), name:'', topic:'', angle:'', goal:'', date:'', audience:'',
+     text:'', styleId:'', words:500, skillIds:[], preferences:'', sources:[], thread:[], versions:[], draft:'',
+-    searchFirst:true, research:null, picked:'', sections:[], focus:'', locked:false, manualUrl:'', keyword:'',
++    referenceMode:'daily',referenceText:'',direction:'',guide:'start',pinned:false,
++    failedRefs:[],searchFirst:false, research:null, picked:'', sections:[], focus:'', locked:false, manualUrl:'', keyword:'',
+     contextId:'', suggestedAngle:'', draftStale:false,
+     videoUrl:'', videoText:'', videoFrom:'', videoTitle:'', voice:'自然讨论', commentCount:10, emoji:'low',
+@@ -19,9 +20,9 @@ export function newProject(kind='copy') {
+ }
+ export function projectName(project) {
+-  return project.name || clip(project.topic || project.videoTitle || project.thread?.find(m=>m.role==='user')?.text,32) || `未命名${workModes.find(m=>m.id===project.kind)?.short || '项目'}`
++  return project.name || clip(project.topic || project.videoTitle || project.thread?.find(m=>m.role==='user')?.text || project.draft,32) || `未命名${workModes.find(m=>m.id===project.kind)?.short || '项目'}`
+ }
+ export function newWorkspace() {
+   const projects=workModes.map(m=>newProject(m.id))
+-  return {version:1,mode:'copy',projects,current:Object.fromEntries(projects.map(p=>[p.kind,p.id])),skills:[],stars:[],habit:'',habitOn:true}
++  return {version:1,sideHidden:false,mode:'copy',projects,current:Object.fromEntries(projects.map(p=>[p.kind,p.id])),skills:[],stars:[],habit:'',habitOn:true}
+ }
+ export function restoreWorkspace(data) {
+@@ -29,5 +30,14 @@ export function restoreWorkspace(data) {
+   const state=newWorkspace()
+   const validKind=k=>workModes.some(m=>m.id===k)
+-  const projects=data.projects.filter(p=>p?.id && validKind(p.kind)).map(p=>({...newProject(p.kind),...p}))
++  const projects=data.projects.filter(p=>p?.id && validKind(p.kind)).map(p=>{
++    const item={...newProject(p.kind),...p}
++    if(item.kind==='copy'){
++      if(!['start','direction','offer','results','outline','draft'].includes(p.guide))item.guide=stageFromContent(item)
++      if(!workModes[0].tabs.some(([key])=>key===item.tab))item.tab='brief'
++      item.searchFirst=false
++    }
++    return item
++  })
++  state.sideHidden=data.sideHidden===true
+   for (const initial of state.projects) {
+     if(!projects.some(p=>p.kind===initial.kind)) projects.push(initial)
+@@ -160,4 +170,10 @@ export function addVersion(project,label) {
+   project.versions=[{id:uid(),label,at:Date.now(),data},...project.versions].slice(0,10)
+ }
++export function stageFromContent(project) {
++  if(project.draft&&!project.draftStale&&(project.locked||!project.sections.length))return 'draft'
++  if(project.sections.length)return 'outline'
++  if(project.research?.rows.length)return 'results'
++  return 'start'
++}
+ export function restoreVersion(project,version) {
+   const parsed=JSON.parse(version.data)
+@@ -175,4 +191,5 @@ export function restoreVersion(project,version) {
+   delete parsed.researchId;delete parsed.sample
+   Object.assign(project,parsed)
++  if(project.kind==='copy'){project.guide=stageFromContent(project);project.direction=project.topic}
+ }
+ export function resetCopyFrame(p,label) {
+diff --git a/src/modules/project-agent/studio/skills.mjs b/src/modules/project-agent/studio/skills.mjs
+index a6592c729995e38e29b454919c36ea53667fa9a9..c0e23852eb93d838fc3d0014f2a08df21ed639e0 100644
+--- a/src/modules/project-agent/studio/skills.mjs
++++ b/src/modules/project-agent/studio/skills.mjs
+@@ -38,14 +38,20 @@ export function prepareSkill(raw,kind) {
+ }
+ export function relevantMaterials(project,max=14000) {
++  const list=project.sources.filter(s=>s.active!==false && s.kind!=='仅标题' && s.text?.trim())
++  // Reserve space for each selected reference, including those after a long brief.
+   let remaining=max
+-  return project.sources.filter(s=>s.active!==false).map(s=>{
+-    const text=clip(s.text,Math.max(0,Math.min(remaining,10000)))
+-    remaining-=text.length
+-    return text ? {title:clip(s.title,120),type:s.kind||'资料',text} : null
+-  }).filter(Boolean)
++  const sizes=list.map(s=>Math.min(10000,s.text.trim().length))
++  const allocated=[];let count=list.length
++  for(const i of sizes.map((_,i)=>i).sort((a,b)=>sizes[a]-sizes[b])){
++    const size=Math.min(sizes[i],Math.floor(remaining/count--))
++    allocated[i]=size;remaining-=size
++  }
++  return list.map((s,i)=>({title:clip(s.title,120),type:s.kind||'资料',text:clip(s.text,allocated[i])})).filter(s=>s.text)
+ }
+ export function modelContext(project,style,skills) {
+-  const context={项目:projectName(project),选题:project.topic,切入点:project.angle,项目目标:project.goal,受众:project.audience,上线日期:project.date,
+-    目标字数:project.kind==='copy'?Number(project.words)||500:undefined,账号风格:style?{...style,rawStyle:clip(style.rawStyle,3900)}:undefined,
++  const accountStyle=style?{...style,rawStyle:clip(style.rawStyle,3900)}:undefined
++  if(accountStyle)delete accountStyle.samples
++  const context={项目:projectName(project),选题:project.topic,切入点:project.angle,写作方向:project.direction||undefined,项目目标:project.goal,受众:project.audience,上线日期:project.date,
++    目标字数:project.kind==='copy'?Number(project.words)||500:undefined,账号风格:accountStyle,
+     当前大纲:project.sections.map(s=>({标题:s.title,要点:s.points})),技能及约定:skills,选中素材:relevantMaterials(project)}
+   const chosen=project.research?.rows.find(row=>row.id===project.picked)
+diff --git a/src/modules/project-agent/studio/standalone.css b/src/modules/project-agent/studio/standalone.css
+index e69b585f094ea74c2b056501dad8539ef33a1660..778c2c849ddf07c0ba40464d5172d3f9ed7c4e96 100644
+--- a/src/modules/project-agent/studio/standalone.css
++++ b/src/modules/project-agent/studio/standalone.css
+@@ -203,2 +203,11 @@ html[data-workspace-theme=violet] .uw-standalone {
+   .uw-start .uw-illustration > span { color: #e2ddff; }
+ }
++
++html[data-workspace-theme] .app-shell:not(.assistant-page) .module[data-module=projectAgent]:has(.uw-embedded) {
++  min-width:0; min-height:0; height:100%; overflow:hidden;
++  .project-agent-module.uw-root.uw-standalone.uw-embedded {
++    display:grid; grid-template-columns:auto minmax(0,1fr); grid-template-rows:56px minmax(0,1fr);
++    gap:0; width:100%; height:100%; min-height:0; padding:0; background:var(--uw-bg);
++    border:1px solid var(--border); border-radius:16px; overflow:hidden; box-shadow:none; font-family:var(--ui-font-sans);
++  }
++}
+diff --git a/src/modules/project-agent/studio/storage.js b/src/modules/project-agent/studio/storage.js
+index 14e9a0f3f87212bb29c24dc0573ea1e10e17e832..7f392dff4c97afc678d6bf9451c92abac50946d6 100644
+--- a/src/modules/project-agent/studio/storage.js
++++ b/src/modules/project-agent/studio/storage.js
+@@ -1,3 +1,5 @@
+ import { onBeforeUnmount, onMounted, ref, shallowRef, watch, toRaw } from 'vue'
++import { assistantRequest } from './service'
++import { hasWork, mergeWorkspaces } from './sync.mjs'
+ import { getCurrentAuthUser } from '../../../api/client'
+ import { newWorkspace, restoreWorkspace } from './model.mjs'
+@@ -23,69 +25,199 @@ function readRecord(db,key) {
+   })
+ }
+-function putRecord(db,key,data,revision) {
++function putRecord(db,key,data,revision,serverRev,unsynced){
+   return new Promise((resolve,reject)=>{
+     const tx=db.transaction('workspace','readwrite'),store=tx.objectStore('workspace')
+     const req=store.get(key)
+-    let conflict=false
++    let next=revision+1
+     req.onsuccess=()=>{
+-      if ((req.result?.revision||0)!==revision) {conflict=true;tx.abort();return}
+-      store.put({revision:revision+1,data},key)
++      const row=req.result
++      if(row&&row.revision!==revision&&(row.serverRev>serverRev||row.unsynced)){
++        next=0;return
++      }
++      next=(row?.revision||0)+1
++      store.put({revision:next,data,serverRev,unsynced},key)
+     }
+-    tx.oncomplete=()=>resolve(revision+1)
+-    tx.onabort=()=>reject(new Error(conflict?'另一标签页已更新，请导出当前内容后刷新':'当前浏览器无法保存，请先导出'))
++    tx.oncomplete=()=>resolve(next)
++    tx.onabort=()=>reject(new Error('当前浏览器无法保存，请先导出'))
+   })
+ }
+-export function useWorkspaceStorage() {
+-  const state=ref(newWorkspace()), ready=ref(false), owner=account(),db=shallowRef(null), warning=ref(''),saving=ref(false)
+-  let dirty=false, revision=0,timer,chain=Promise.resolve(),disposed=false,pending=0,expired=false
+-  function valid(){return Boolean(owner && owner===account() && !expired && !disposed)}
++export function useWorkspaceStorage(isBusy=()=>false){
++  const state=ref(newWorkspace()),ready=ref(false),owner=account(),db=shallowRef(null),warning=ref(''),saving=ref(false),saveLabel=ref('读取项目中…')
++  let dirty=false,revision=0,timer,chain=Promise.resolve(),disposed=false,expired=false,applying=false,base=null,serverRev=0,online=false,localOnly=false,channel,pending=false,refreshing=false,refreshAgain=false,deferred=false
++  function valid(){return Boolean(owner&&owner===account()&&!expired&&!disposed)}
+   function checkIdentity(){
+     if(disposed||expired||owner===account())return
+-    expired=true
+-    flush()
+-    ready.value=false;state.value=newWorkspace()
++    expired=true;clearTimeout(timer);dirty=false
++    ready.value=false;state.value=newWorkspace();base=null;channel?.close()
+     warning.value='登录账号已切换，请刷新后继续使用助手。'
+   }
+-  function flush() {
++  const snapshot=()=>JSON.parse(JSON.stringify(toRaw(state.value)))
++  function apply(value){
++    applying=true
++    try{state.value=restoreWorkspace(value)}finally{applying=false}
++  }
++  async function remote(body){
++    if(!valid())throw new Error('登录已变化')
++    const signal=AbortSignal.timeout(12000)
++    const response=await assistantRequest('workspace',{...body,owner},signal)
++    if(!valid()||String(response?.owner)!==owner||(!response.conflict&&!Number.isSafeInteger(response.revision)))throw new Error('项目同步暂不可用')
++    return response
++  }
++  async function cache(data,unsynced){
++    if(!db.value||!owner)return false
++    try{
++      const next=await putRecord(db.value,owner,data,revision,serverRev,unsynced)
++      if(next)revision=next
++      return Boolean(next)
++    }catch{return false}
++  }
++  // Only one writer per tab. On revision conflict rebase the latest editor state,
++  // including changes typed while a network request was in progress.
++  async function send(data){
++    try{
++      for(let attempt=0;attempt<3;attempt++){
++        if(!online){
++          const latest=await remote({action:'load'})
++          if(!valid())return
++          if(isBusy()){deferred=true;return}
++          data=snapshot()
++          dirty=false
++          if(serverRev!==latest.revision&&latest.state){
++            const merged=mergeWorkspaces(base,data,restoreWorkspace(latest.state))
++            apply(merged.state);data=snapshot()
++            if(merged.duplicates)warning.value='检测到同时编辑，两个版本都已保留。'
++          }
++          serverRev=latest.revision;base=latest.state;online=true
++        }
++        const result=await remote({action:'save',state:data,revision:serverRev})
++        if(!valid())return
++        if(result.conflict){online=false;continue}
++        serverRev=result.revision;base=data;online=true;localOnly=false
++        channel?.postMessage({revision:serverRev})
++        if(!dirty)await cache(data,false)
++        if(!valid())return
++        if(!warning.value.includes('两个版本'))warning.value=''
++        saveLabel.value='项目已同步'
++        return
++      }
++      throw new Error('另一个页面正在编辑，请稍后重试。')
++    }catch(e){
++      if(!valid())return
++      online=false;localOnly=true
++      const saved=await cache(snapshot(),true)
++      saveLabel.value=saved?'暂存本机 · 联网后同步':'未能保存'
++      warning.value=saved?(e.data?.error||''):'未能保存，请先导出当前内容。'
++    }
++  }
++  async function drain(){
++    try{
++      while(dirty&&valid()){
++        const data=snapshot()
++        dirty=false
++        const saved=await cache(data,true)
++        if(!valid())break
++        // Replacing a project object mid-generation invalidates its cancellation guard.
++        if(isBusy()){
++          deferred=true
++          saveLabel.value=saved?'已暂存 · 完成后同步':'完成后同步'
++          continue
++        }
++        deferred=false
++        await send(data)
++      }
++    }finally{
++      pending=false
++      if(!dirty)saving.value=false
++      if(refreshAgain&&valid()&&!isBusy()){refreshAgain=false;void refresh()}
++    }
++  }
++  function flush(){
+     clearTimeout(timer)
+-    if(!dirty||!db.value||!owner)return chain
+-    const conn=db.value
+-    const plain=JSON.parse(JSON.stringify(toRaw(state.value)))
+-    dirty=false;pending++
+-    chain=chain.then(async()=>{
+-      try{revision=await putRecord(conn,owner,plain,revision);if(!expired)warning.value=''}
+-      catch(err){if(!expired)warning.value=err.message||'存储空间不足，请先导出'}
+-    }).finally(()=>{pending--;if(!dirty&&!pending)saving.value=false})
++    if(deferred&&!isBusy())dirty=true
++    if(!pending&&dirty&&valid()){
++      pending=true
++      chain=drain()
++    }
+     return chain
+   }
+-  watch(state,()=>{
+-    if(!ready.value||!valid()||!db.value)return
+-    dirty=true;saving.value=true;clearTimeout(timer);timer=setTimeout(flush,320)
+-  },{deep:true,flush:'post'})
++  watch(isBusy,busy=>{if(!busy&&deferred)flush()})
++  function mark(){
++    if(!ready.value||!valid()||applying)return
++    dirty=true;saving.value=true;clearTimeout(timer);timer=setTimeout(flush,520)
++  }
++  watch(state,mark,{deep:true,flush:'sync'})
++  async function refresh(){
++    checkIdentity()
++    if(!ready.value||!valid())return
++    if(refreshing||dirty||pending||isBusy()){refreshAgain=true;return}
++    if(localOnly){mark();return}
++    refreshing=true
++    try{
++      const latest=await remote({action:'load'})
++      if(!valid()||dirty||pending||isBusy()||!latest.state||latest.revision<=serverRev)return
++      const current=state.value
++      const next=restoreWorkspace(latest.state)
++      next.mode=current.mode;next.sideHidden=current.sideHidden
++      for(const [kind,id] of Object.entries(current.current)){
++        if(next.projects.some(p=>p.id===id))next.current[kind]=id
++      }
++      base=latest.state;serverRev=latest.revision;online=true
++      apply(next);saveLabel.value='项目已同步'
++      await cache(latest.state,false)
++    }catch{online=false}finally{
++      refreshing=false
++      if(refreshAgain&&valid()&&!isBusy()&&!pending&&!dirty){refreshAgain=false;void refresh()}
++    }
++  }
++  const events={pagehide:flush,storage:checkIdentity,focus:refresh,pageshow:refresh,online:refresh,'usagi:auth-expired':checkIdentity}
+   onMounted(async()=>{
+-    window.addEventListener('pagehide',flush)
+-    window.addEventListener('storage',checkIdentity)
+-    window.addEventListener('focus',checkIdentity)
+-    window.addEventListener('pageshow',checkIdentity)
+-    window.addEventListener('usagi:auth-expired',checkIdentity)
+-    try {
+-      if (!owner)throw new Error('登录后再保存')
++    for(const [key,fn] of Object.entries(events))window.addEventListener(key,fn)
++    if(!owner){warning.value='请先登录';return}
++    try{
++      channel=new BroadcastChannel('usagi:studio:'+owner)
++      channel.onmessage=e=>{if(e.data?.revision>serverRev)refresh()}
++    }catch{}
++    let local
++    try{
+       db.value=await openDatabase()
+-      if(disposed){db.value.close();return}
+-      const record=await readRecord(db.value,owner)
++      if(!valid()){db.value.close();return}
++      local=await readRecord(db.value,owner)
++      revision=local?.revision||0
++      if(local?.data)apply(local.data)
++    }catch{db.value?.close();db.value=null}
++    if(!valid())return
++    const draft=snapshot()
++    let migrate=false
++    try{
++      const latest=await remote({action:'load'})
+       if(!valid())return
+-      if(record){revision=record.revision||0;state.value=restoreWorkspace(record.data)}
+-    }catch{db.value?.close();db.value=null;warning.value=owner?'本机存储不可用，请及时导出':'请重新登录后使用工作台'}
+-    finally {await Promise.resolve();if(!disposed&&!expired)ready.value=true}
++      serverRev=latest.revision;base=latest.state;online=true
++      const changed=local?.data&&(local.unsynced||local.serverRev===undefined)
++      if(latest.state){
++        if(changed&&(hasWork(draft)||local.serverRev===serverRev)){
++          if(local?.serverRev!==serverRev)apply(mergeWorkspaces(null,draft,restoreWorkspace(latest.state)).state)
++          migrate=true
++        }else apply(latest.state)
++      }else migrate=hasWork(draft)
++      if(!migrate&&latest.state)await cache(snapshot(),false)
++      saveLabel.value=latest.state?'项目已同步':'按账号自动保存'
++    }catch{
++      serverRev=local?.serverRev||0;localOnly=Boolean(local?.unsynced||hasWork(draft))
++      saveLabel.value='暂存本机 · 联网后同步'
++      if(!db.value)warning.value='存储不可用，请及时导出。'
++    }
++    if(!valid())return
++    ready.value=true
++    if(migrate)mark()
+   })
+   onBeforeUnmount(()=>{
+-    disposed=true
+-    window.removeEventListener('pagehide',flush)
+-    window.removeEventListener('storage',checkIdentity)
+-    window.removeEventListener('focus',checkIdentity)
+-    window.removeEventListener('pageshow',checkIdentity)
+-    window.removeEventListener('usagi:auth-expired',checkIdentity)
+-    flush().finally(()=>db.value?.close())
++    for(const [key,fn] of Object.entries(events))window.removeEventListener(key,fn)
++    channel?.close();channel=null
++    // Always persist a last local snapshot even if the document goes away mid-request.
++    const last=(dirty||pending||deferred)&&valid()?snapshot():null
++    const final=last?chain.then(()=>cache(last,true)):Promise.resolve()
++    clearTimeout(timer);disposed=true
++    Promise.allSettled([final,chain]).finally(()=>db.value?.close())
+   })
+-  return {state,ready,valid,flush,saving,warning}
++  return {state,ready,valid,flush,saving,warning,saveLabel,refresh}
+ }
+diff --git a/src/modules/project-agent/studio/useAuthoring.js b/src/modules/project-agent/studio/useAuthoring.js
+index 1860e73ec191a5f8b2e279f302845fd41df24502..7407809479ad21e58d4c7a57a8e98c9dfa414b3d 100644
+--- a/src/modules/project-agent/studio/useAuthoring.js
++++ b/src/modules/project-agent/studio/useAuthoring.js
+@@ -1,2 +1,3 @@
++import { parseDocument, readDocument } from './service'
+ import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+ import { generatePublishCopy } from '../../../api/styleWorkbench'
+@@ -13,10 +14,11 @@ import { selectedSkills, skillContext } from './skills.mjs'
+ import { pushMessage, runWork, workIntent } from './workflow.mjs'
+ 
+-const api={chatMinimax,generateCommentsResilient,transcribeVideo,generatePublishCopy}
++const services={chatMinimax,generateCommentsResilient,transcribeVideo,generatePublishCopy,parseDocument,readDocument}
+ export function useAuthoring(props) {
++  const api={...services,readFile:props.readFile}
+   const {showToast}=useToast()
+   const confirm=useConfirm(),prompt=usePrompt()
+   const mode=computed(()=>workModes.find(m=>m.id===props.state.mode))
+-  const projects=computed(()=>props.state.projects.filter(p=>p.kind===mode.value.id).sort((a,b)=>b.updated-a.updated))
++  const projects=computed(()=>props.state.projects.filter(p=>p.kind===mode.value.id).sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||b.updated-a.updated))
+   const project=computed(()=>projects.value.find(p=>p.id===props.state.current[mode.value.id])||projects.value[0])
+   const selected=computed(()=>selectedSkills(props.skills,project.value.skillIds))
+@@ -42,6 +44,6 @@ export function useAuthoring(props) {
+     const message=options.message??(!action?p.text.trim():'')
+     if(!action&&!message)return
+-    const kind=action||workIntent(p,message)
+-    if(p.styleId&&!style.value&&p.kind==='copy'&&!['search','manual','recommend'].includes(kind)){
++    const kind=action||(p.kind==='copy'?'message':workIntent(p,message))
++    if(p.styleId&&!style.value&&p.kind==='copy'&&!['search','manual','recommend','files'].includes(kind)){
+       showToast('所选账号风格暂时不可用，请重新加载或更换。','warning');p.tab='brief';return
+     }
+@@ -55,5 +57,5 @@ export function useAuthoring(props) {
+       if(signal.aborted||!valid(p)||active.value!==run)throw new DOMException('操作已取消','AbortError')
+     }
+-    if(!action)p.text=''
++    if(!action||action==='start')p.text=''
+     const data={...options,action:kind,message}
+     const state=props.state
+@@ -93,32 +95,42 @@ export function useAuthoring(props) {
+     if(material){
+       p.sources=[{id:uid(),title:clip(material,32),text:clip(material,28000),kind:'对话摘录',active:true}]
+-      p.tab='library'
+-      pushMessage(p,'assistant','已把刚才的回复放入素材库。想围绕哪个选题继续？')
++      p.libraryView='project';p.tab='library'
++      pushMessage(p,'assistant','已把刚才的回复放到本项目资料里。想围绕哪个选题继续？')
+     }
+     props.state.projects.unshift(p);openProject(p)
+     return true
+   }
+-  async function rename() {
+-    const p=project.value
++  async function rename(p=project.value) {
++    if(!props.state.projects.includes(p))p=project.value
+     const name=await prompt({title:'重命名项目',inputValue:projectName(p),inputPlaceholder:'给这个项目起个名字',confirmText:'保存'})
+-    if(name?.trim()&&valid(p)){p.name=clip(name,52);p.updated=Date.now()}
++    if(name?.trim()&&props.valid()&&props.state.projects.includes(p)){p.name=clip(name,52);p.updated=Date.now()}
+   }
+-  async function remove() {
+-    const p=project.value
+-    const ok=await confirm({title:'删除当前项目？',message:`将从本机删除「${projectName(p)}」的对话、材料和历史版本。`,type:'danger',confirmText:'删除'})
+-    if(!ok||!valid(p)||busy.value)return
+-    const next=projects.value.find(item=>item!==p)||newProject(p.kind)
++  async function remove(p=project.value) {
++    if(!props.state.projects.includes(p))p=project.value
++    const ok=await confirm({title:'删除这个项目？',message:`将删除「${projectName(p)}」的对话、材料和历史版本。`,type:'danger',confirmText:'删除'})
++    if(!ok||!props.valid()||busy.value||!props.state.projects.includes(p))return
++    const next=props.state.projects.find(item=>item.kind===p.kind&&item!==p)||newProject(p.kind)
+     if(!props.state.projects.includes(next))props.state.projects.push(next)
+-    openProject(next)
++    if(props.state.current[p.kind]===p.id)props.state.current[p.kind]=next.id
+     props.state.projects=props.state.projects.filter(item=>item!==p)
+   }
++  function projectAction(action,item){
++    if(busy.value||!props.valid()||!props.state.projects.includes(item))return
++    if(action==='rename')return rename(item)
++    if(action==='remove')return remove(item)
++    if(action==='pin'){item.pinned=!item.pinned;return}
++    if(action==='duplicate'){
++      const clone={...JSON.parse(JSON.stringify(item)),id:uid(),pinned:false,name:clip(projectName(item),46)+' · 副本',updated:Date.now()}
++      props.state.projects.unshift(clone);openProject(clone)
++    }
++  }
+   function confirmOutline() {
+     const p=project.value
+     if(!p.sections.length||p.sections.some(s=>!s.title.trim())){showToast('先为每一节填上标题。','warning');return}
+-    p.locked=true
+     if(p.kind==='plan'){
++      p.locked=true
+       p.focus=(p.sections.find(s=>!s.confirmed)||p.sections[0]).id;p.tab='detail'
+       pushMessage(p,'assistant','大纲已确认。可以从当前章节开始写，也可以让我先补齐所有空白章节。',{kind:'locked'})
+-    }else perform('draft')
++    }else perform('confirmDraft')
+   }
+   function confirmChapter() {
+@@ -170,4 +182,4 @@ export function useAuthoring(props) {
+   onBeforeUnmount(()=>stop(true))
+   return {mode,projects,project,selected,style,activeSection,chosen,busy,progress,lastError,result,
+-    stop,perform,changeMode,openProject,createProject,rename,remove,confirmOutline,confirmChapter,snapshot,restore,copy,download}
++    stop,perform,changeMode,openProject,createProject,rename,remove,projectAction,confirmOutline,confirmChapter,snapshot,restore,copy,download}
+ }
+diff --git a/src/modules/project-agent/studio/workflow.mjs b/src/modules/project-agent/studio/workflow.mjs
+index 89d16dbcfbc53dbde1c78d5ed1648336e6d6a0f4..d5854f904ddadef320ffff64751d9d1d6c913a00 100644
+--- a/src/modules/project-agent/studio/workflow.mjs
++++ b/src/modules/project-agent/studio/workflow.mjs
+@@ -1,2 +1,4 @@
++import { guideCopy } from './guidedCopy.mjs'
++import { attachFiles } from './references.mjs'
+ import {
+   addVersion, changeCopyTopic, clip, indexMention, intentFor, isSkipSearch, mergeSections, normalizedTopic,
+@@ -48,4 +50,5 @@ function setOutline(p, next, label) {
+   p.locked=false
+   if(next.angle&&!p.angle){p.angle=next.angle;p.suggestedAngle=next.angle}
++  if(p.kind==='copy'){p.guide='outline';p.draftStale=Boolean(p.draft.trim())}
+   p.tab='map'
+ }
+@@ -88,5 +91,17 @@ function commentPayload(p, skills, message) {
+ 
+ // Each run is bound to one project and account. No result is applied after the owner changes.
+-export async function runWork(project, data, env) {
++export async function runWork(project,data,env){
++  if(data.action==='files'){
++    const {added,failed}=await attachFiles(project,data.files,env)
++    env.guard()
++    if(failed.length)pushMessage(project,'assistant',failed.join('\n'),{kind:'files',error:true})
++    if(added.length)project.updated=Date.now()
++    return
++  }
++  if(project.kind==='copy')return guideCopy(project,data,env,{push:pushMessage,step:runStep,intent:workIntent})
++  return runStep(project,data,env)
++}
++
++export async function runStep(project, data, env) {
+   const p=project
+   const {api,signal,guard,progress,style,skills}=env
+@@ -147,5 +162,4 @@ export async function runWork(project, data, env) {
+   }
+   if(action==='search'||action==='recommend'||action==='alternate'){
+-    p.tab='samples'
+     if(action==='search'){
+       progress('正在整理公开搜索词')
+@@ -160,6 +174,6 @@ export async function runWork(project, data, env) {
+       guard()
+       if(p.picked)resetCopyFrame(p,'更换样片前')
+-      p.research=research;p.picked=''
+-      reply(`找到 ${research.rows.length} 条「${topic}」相关作品。点紫色标题就能看原片。`,{kind:'search',researchId:p.research.id})
++      p.research=research;p.picked='';p.guide='results'
++      reply(`找到 ${research.rows.length} 条「${topic}」相关作品。可以点开原片，再选想借鉴的结构。`,{kind:'search',researchId:p.research.id})
+     }
+     const research=p.research
+@@ -187,5 +201,4 @@ export async function runWork(project, data, env) {
+   }
+   if(['choose','manual','headline'].includes(action)){
+-    p.tab='samples'
+     const row=action==='manual'?attachVideo(p,videoLink(message||data.url||p.manualUrl)):selectedRow(p,data)
+     if(!row)throw new Error('没有找到指定的样片。请从本次搜索结果中选择一条。')
+@@ -206,5 +219,5 @@ export async function runWork(project, data, env) {
+       if(!row.transcript){
+         row.transcriptError=row.transcriptError||'只拿到了作品信息，暂时没有口播。'
+-        reply(`${row.transcriptError}\n可以重试或在样片下补充口播。${row.manual&&!row.caption?'':'也可以只从标题找切入点。'}`,{kind:'no-transcript',...ref})
++        reply(`${row.transcriptError}\n可以重试或在对话里补充口播。${row.manual&&!row.caption?'':'也可以只从标题找切入点。'}`,{kind:'no-transcript',...ref})
+         return
+       }
+@@ -226,5 +239,5 @@ export async function runWork(project, data, env) {
+     setOutline(p,next,'采用新样片前')
+     p.picked=row.id;row.analysis=next.analysis
+-    reply(next.analysis.reason||'把可借鉴的顺序整理进了右侧框架。你想先改哪一段？',{kind:'analysis',analysis:next.analysis,...ref})
++    reply(next.analysis.reason||'已经整理了可以借鉴的叙述顺序。你想先改哪一段？',{kind:'analysis',analysis:next.analysis,outline:JSON.parse(JSON.stringify(p.sections)),...ref})
+     return
+   }
+@@ -255,5 +268,5 @@ export async function runWork(project, data, env) {
+     if(skip)resetCopyFrame(p,'跳过参考前')
+     setOutline(p,next,'修改大纲前')
+-    reply(next.reply||`初步分成 ${p.sections.length} 段，右边的脑图可以直接改。`,{kind:'outline'})
++    reply(next.reply||`初步分成 ${p.sections.length} 段，右边的脑图可以直接改。`,{kind:'outline',outline:JSON.parse(JSON.stringify(p.sections))})
+     return
+   }
+@@ -263,6 +276,6 @@ export async function runWork(project, data, env) {
+     guard()
+     addVersion(p,p.draft?'上一版稿件':'写稿前的框架')
+-    p.draft=draft;p.draftStale=false;p.tab='draft';p.locked=true
+-    reply(`这一版共 ${draft.replace(/\s/g,'').length} 字。可以直接在右侧修改，或告诉我要怎么调。`,{kind:'draft'})
++    p.draft=draft;p.draftStale=false;p.tab='draft';p.locked=true;p.guide='draft'
++    reply(`这一版共 ${draft.replace(/\s/g,'').length} 字。可以直接在稿件里修改，或告诉我要怎么调。`,{kind:'draft',draft})
+     return
+   }
+diff --git a/src/modules/project-agent/studio/workflow.test.mjs b/src/modules/project-agent/studio/workflow.test.mjs
+index 174905cf528c401424ce97b455b858402f3624af..4b5f2d27e5f36ea492e603483926d9848378d27a 100644
+--- a/src/modules/project-agent/studio/workflow.test.mjs
++++ b/src/modules/project-agent/studio/workflow.test.mjs
+@@ -2,5 +2,5 @@ import test from 'node:test'
+ import assert from 'node:assert/strict'
+ import {
+-  addVersion, changeCopyTopic, indexMention, intentFor, newProject, newWorkspace, parseSections,
++  addVersion, changeCopyTopic, indexMention, intentFor, newProject as createProject, newWorkspace, parseSections,
+   publicTopic, readResearchAdvice, readTranscript, restoreVersion, restoreWorkspace,
+   samplesFromResult, shortHeadline, videoLink
+@@ -8,7 +8,9 @@ import {
+ import { analyzeExample, historyFor, modelReply, serviceError, topicForSearch } from './authoring.mjs'
+ import { modelContext, relevantMaterials, skillContext, skillFromMarkdown, skillMarkdown } from './skills.mjs'
+-import { pushMessage, runWork, updateCommentLink, workIntent } from './workflow.mjs'
++import { pushMessage, runStep as runWork, updateCommentLink, workIntent } from './workflow.mjs'
+ import { diagramLayout } from './diagram.mjs'
+ 
++// Exercise the existing low-level search-first steps independently of guided conversations.
++const newProject=(kind)=>({...createProject(kind),searchFirst:true})
+ const topic='双人海岛生存挑战'
+ const script='两个人要靠什么度过第一晚？我只带了鱼竿。结果船上有一盏灯。你会选哪一个？'

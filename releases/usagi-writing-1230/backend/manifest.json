@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "modules": {
+    "server/routes/agent.cjs": {
+      "source": "server/routes/agent.cjs",
+      "before": "65d794118843e559cb70004a8a013f89bca4642a8ada0ee97b0202dfdf35730c",
+      "after": "a2f7a71d75854ecb508a05c3f13baf0e8fe62c679506cf6f05f0c4940e8bc512"
+    },
+    "server/lib/assistantCatalog.cjs": {
+      "after": "ce789c9dfba0fb4af1b6e91b20e44854802564881f02419fc67d1fb25fcc4790"
+    },
+    "server/lib/assistantWorkspace.cjs": {
+      "after": "d8ad6008286137447bfa634c45bebaff22a4a65605ba09fbb0275b6d34b5d3eb"
+    },
+    "server/lib/assistantAccess.cjs": {
+      "after": "d3660ba486ebf09dd2a19c86b496bbcf80cc8f97998ee2715e050b6bf870ad9c"
+    },
+    "server/lib/assistantOffice.cjs": {
+      "after": "0b3ea3871b8fd9a5bf6e0543520d43ec6b2b7a84bb39992f2a701fbb6aab19ff"
+    },
+    "server/lib/assistantRoutes.cjs": {
+      "after": "1074180fe9fe3f32928e134837558324c128de726dfbd7472a82c6ed5259c97f"
+    },
+    "server/lib/assistantStudio.test.cjs": {
+      "after": "ecb48e2d051bf553070fa054ce53c6c08e9b12f6df670a1a8d7643cbebaabfd5"
+    }
+  },
+  "loader": {
+    "path": "output/lock-traffic-redo-20261122/server-release-loader.cjs",
+    "before": "7fb821e90f33244c41e5a0f55f6d18c3b4d03698ecebc7208e5cdd14334fff4e",
+    "after": "cd245ea4e28f88b08de8a2ef800d153e7cb717413a77eb3e002eec51b7ff875b"
+  }
+}
