@@ -1,0 +1,115 @@
+/* Project monitor: the meter uses the same clamped progress as the execution list. */
+@media (min-width: 961px) {
+  html[data-workspace-theme] .traffic-plan-v2.traffic-workspace {
+    --tp-inflow: color-mix(in srgb, #508dcc 70%, var(--text));
+    --tp-healthy: color-mix(in srgb, #349683 70%, var(--text));
+    --tp-apricot: color-mix(in srgb, #dd9044 70%, var(--text));
+    gap: 11px;
+    .tool-nav > button { min-height: 50px; }
+    .tp-layout { gap: 12px; }
+    .tp-index { background: linear-gradient(164deg, var(--active-bg), var(--surface) 29%); }
+    .tp-index .tp-projects { display: flex; flex-direction: column; gap: 6px; }
+    .tp-project {
+      flex: none; position: relative; border: 1px solid transparent; border-radius: 11px;
+      background: var(--surface); padding: 11px; gap: 7px;
+    }
+    .tp-project + .tp-project:not([aria-pressed=true]) { border-top-color: var(--border); }
+    .tp-project:is(:hover,[aria-pressed=true]) { border: 1px solid var(--accent); background: var(--active); }
+    .tp-project[aria-pressed=true]::before {
+      content: ''; width: 3px; position: absolute; left: -1px; top: 21px; bottom: 21px; background: var(--primary); border-radius: 5px;
+    }
+    .tp-project strong { font-weight: 640; }
+    .tp-summary-desk {
+      position: relative; padding: 0 16px; border-radius: 16px;
+      background:
+        radial-gradient(ellipse 55% 115% at 82% -10%,color-mix(in srgb,#ffc764 22%,transparent),transparent),
+        linear-gradient(111deg,var(--active-bg),var(--surface) 65%);
+    }
+    .tp-summary-desk > header { position: relative; justify-content: flex-start; gap: 12px; padding: 15px 2px; }
+    .tp-title { margin-right: auto; }
+    .tp-title h3 { font-size: clamp(17px,1.8cqw,22px); }
+    .tp-title p { margin-top: 5px; color: var(--text-dim); }
+    .tp-title > div > span { background: var(--surface); color: color-mix(in srgb,var(--status) 67%,var(--text)); }
+    .tp-title-actions { flex-shrink: 0; }
+    .tp-title-actions .tp-button { background: var(--surface); }
+    .tp-dial {
+      flex: none; width: 48px; height: 48px; color: var(--primary); position: relative; border-radius: 50%;
+      background: conic-gradient(var(--primary) var(--pct),color-mix(in srgb,var(--primary) 14%,var(--surface)) 0);
+      display: grid; place-items: center;
+    }
+    .tp-dial::before { content: ""; position: absolute; inset: 5px; background: var(--surface); border-radius: 50%; }
+    .tp-dial svg { position: relative; }
+    .tp-mascot { position: relative; align-self: stretch; flex: none; width: 90px; margin: -12px 2px -15px 0; }
+    .tp-mascot::before {
+      content: ''; position: absolute; inset: 0; transform: rotate(-8deg);
+      background: url('../../../assets/usagi-pet-states/happy.webp') center bottom / contain no-repeat;
+    }
+    .tp-mascot::after {
+      content: ''; position: absolute; width: 13px; height: 16px; top: 12px; right: 0;
+      background: var(--tp-healthy); clip-path: polygon(50% 0,64% 36%,100% 50%,64% 64%,50% 100%,36% 64%,0 50%,36% 36%);
+    }
+    .tp-numbers {
+      grid-template-columns: minmax(0,1.5fr) repeat(3,minmax(0,1fr)); padding: 13px 0;
+      background: var(--surface); border-radius: 12px; border: 1px solid var(--border);
+    }
+    .tp-numbers > div { gap: 5px; padding-inline: clamp(12px,1.45cqw,22px); align-content: space-between; }
+    .tp-numbers > div > span:first-child { display: flex; align-items: center; gap: 7px; font-weight: 550; }
+    .tp-numbers .tp-play > span:first-child { justify-content: space-between; }
+    .tp-numbers .tp-play .tp-track { height: 9px; margin: 4px 0; }
+    .tp-numbers > div > strong { font-size: clamp(19px,2cqw,26px); line-height: 1.27; }
+    .tp-numbers > div:nth-child(2) svg { color: var(--tp-inflow); }
+    .tp-numbers > div:nth-child(3) svg { color: var(--tp-apricot); }
+    .tp-numbers > div:nth-child(4) svg { color: var(--tp-healthy); }
+    .tp-summary-desk > footer { border: 0; padding: 9px 1px; min-height: 39px; color: var(--text-dim); }
+    .tp-gap-label { color: var(--primary); font-weight: 650; }
+    .tp-main { gap: 12px; }
+    .tp-executions { border-radius: 15px; }
+    .tp-executions > header { padding: 13px 16px; }
+    .tp-executions h4 { display: flex; align-items: center; gap: 8px; }
+    .tp-executions h4::before { content: ''; height: 15px; width: 4px; background: var(--primary); border-radius: 6px; }
+    .tp-executions.tp-compact { flex: 0 0 auto; }
+    .tp-executions.tp-compact .runs { flex: none; min-height: auto; padding-bottom: 14px; overflow: visible; }
+    .tp-executions .runs .run.opened { background: var(--panel-bg-soft); border-radius: 10px; }
+    .tp-executions .runs .run-grid.run-captions { color: var(--text-dim); background: var(--surface2); }
+    .tp-executions .runs.single .run-captions { background: var(--active-bg); }
+    .tp-executions .runs.single .run { margin-top: 6px; }
+    .tp-executions .run-avatar {
+      flex: none; width: 31px; height: 31px; display: grid; place-items: center; border-radius: 10px;
+      color: var(--primary); background: var(--active-bg); font-weight: 650; font-size: 15px; font-style: normal;
+    }
+    .tp-executions .run-reminder {
+      display: flex; align-items: center; gap: 8px; line-height: 1.6; padding: 9px 12px; margin: 0 0 10px;
+      border-radius: 9px; background: color-mix(in srgb,#eda346 13%,var(--surface)); color: var(--text-dim);
+    }
+    .tp-executions .run-reminder svg { flex: none; color: var(--tp-apricot); }
+    .tp-executions .runs.single .actions .apply { background: var(--primary); color: var(--on-primary); }
+    .tp-executions .record .context { border-top: 1px solid var(--divider); padding-top: 10px; }
+    .tp-metrics > div {
+      --channel: var(--primary); border: 1px solid var(--border);
+      background: linear-gradient(140deg,color-mix(in srgb,var(--channel) 8%,var(--surface)),var(--surface));
+    }
+    .tp-metrics > div:nth-child(4n+2) { --channel: var(--tp-inflow); }
+    .tp-metrics > div:nth-child(4n+3) { --channel: var(--tp-apricot); }
+    .tp-metrics > div:nth-child(4n+4) { --channel: var(--tp-healthy); }
+    .tp-metrics > div > span:first-child { font-weight: 630; color: var(--text); gap: 7px; flex-wrap: wrap; }
+    .tp-metrics > div > span:first-child small { font-weight: 450; }
+    .tp-metrics .tp-track b { background: var(--channel); }
+    @container traffic (max-width: 1080px) {
+      .tp-summary-desk { padding: 0 12px; }
+      .tp-summary-desk > header { padding: 13px 0; gap: 9px; }
+      .tp-title-actions { gap: 5px; }
+      .tp-mascot { display: none; }
+      .tp-numbers > div { padding-inline: 10px; }
+      .tp-numbers > div > span:first-child { font-size: 12px; gap: 4px; }
+      .tp-executions > header { padding: 10px 12px; }
+      .tp-index .tp-project { padding-inline: 9px; }
+    }
+    @container traffic (max-width: 850px) {
+      .tp-numbers { grid-template-columns: 1.18fr 1fr; row-gap: 16px; }
+      .tp-numbers > div:nth-child(3) { border-left: 0; }
+      .tp-title-actions .tp-button { padding: 0 7px; }
+      .tp-dial { display: none; }
+      .tp-executions .run-avatar { display: none; }
+    }
+  }
+}

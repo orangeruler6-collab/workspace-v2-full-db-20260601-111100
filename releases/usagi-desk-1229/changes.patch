@@ -1,0 +1,1882 @@
+diff --git a/src/App.vue b/src/App.vue
+index 162967ec9139effc161160be05d59d69fcfedefb..a055a3ebbb541a2baf79f944ca92570a571a1f16 100644
+--- a/src/App.vue
++++ b/src/App.vue
+@@ -1,5 +1,5 @@
+ <template>
+-  <div class="app-shell">
+-    <header class="topbar workspace-topbar">
++  <div class="app-shell" :class="{ 'assistant-page': assistantPage }">
++    <header v-if="!assistantPage" class="topbar workspace-topbar">
+       <div class="topbar-left">
+         <button v-if="authReady && isLoggedIn" type="button" class="mobile-menu-btn"
+@@ -57,6 +57,6 @@
+       </div>
+     </header>
+-    <WorkspaceFinder v-if="finderMode && canUseHome" :entries="workspaceEntries" :recent="recentModules"
+-      :shortcuts="homeShortcuts" :editing="finderMode === 'pins'" @save="saveShortcuts" @open="selectMobileOrDesktopModule"
++    <WorkspaceFinder v-if="finderMode && canUseHome" :entries="finderItems(workspaceEntries)" :recent="finderItems(recentModules)"
++      :shortcuts="finderItems(homeShortcuts)" :editing="finderMode === 'pins'" @save="saveShortcuts" @open="selectMobileOrDesktopModule"
+       @close="finderMode = ''" />
+ 
+@@ -198,7 +198,7 @@
+       v-if="authReady && isLoggedIn"
+       class="body-layout"
+-      :class="{ 'sidebar-open': sidebarPreviewOpen || sidebarPinned, 'sidebar-pinned': sidebarPinned, 'mobile-drawer-open': mobileDrawerOpen }">
++      :class="!assistantPage && { 'sidebar-open': sidebarPreviewOpen || sidebarPinned, 'sidebar-pinned': sidebarPinned, 'mobile-drawer-open': mobileDrawerOpen }">
+       <div
+-        v-if="mobileDrawerOpen"
++        v-if="!assistantPage && mobileDrawerOpen"
+         class="mobile-sidebar-backdrop"
+         aria-hidden="true"
+@@ -206,5 +206,5 @@
+       <!-- Sidebar -->
+       <button
+-        v-if="!sidebarPinned"
++        v-if="!assistantPage && !sidebarPinned"
+         type="button"
+         class="sidebar-hover-zone"
+@@ -216,5 +216,5 @@
+         <span aria-hidden="true"></span>
+       </button>
+-      <aside
++      <aside v-if="!assistantPage"
+         class="sidebar"
+         @mouseenter="cancelSidebarClose"
+@@ -269,6 +269,7 @@
+             <template v-if="isNavSectionOpen(section)">
+             <template v-for="item in section.items" :key="item.id">
+-              <button
+-                type="button"
++              <component
++                :is="desktop && item.id === 'projectAgent' ? 'a' : 'button'"
++                v-bind="desktop && item.id === 'projectAgent' ? assistantLink : { type: 'button' }"
+                 class="nav-item hover-spring click-press"
+                 :data-nav-id="item.id"
+@@ -279,9 +280,10 @@
+                 @mouseleave="cancelNavPrefetch"
+                 @focus="prefetchNavItem(item)"
+-                @click="handleNavItemClick(item)">
++                @click="!(desktop && item.id === 'projectAgent') && handleNavItemClick(item)">
+                 <span class="nav-icon"><NavIcon :name="item.id" /></span>
+                 <span class="nav-label">{{ item.label }}</span>
+                 <ChevronRight v-if="item.children" class="nav-chevron" :size="14" />
+-              </button>
++                <ArrowUpRight v-else-if="desktop && item.id === 'projectAgent'" class="nav-launch" :size="15" aria-hidden="true" />
++              </component>
+               <div v-if="item.children && isNavGroupOpen(item.id)" class="nav-children">
+                 <button
+@@ -322,5 +324,5 @@
+       <!-- Main Content -->
+       <main ref="mainContent" class="main-content">
+-        <section v-if="activeModule !== 'home'" class="workspace-context-bar" aria-label="当前工作区">
++        <section v-if="!assistantPage && activeModule !== 'home'" class="workspace-context-bar" aria-label="当前工作区">
+           <div class="workspace-context-title">
+             <UsagiSticker :pose="activeStickerPose" :size="50" />
+@@ -342,5 +344,5 @@
+               :current-user="authUser"
+               :traffic-context="activeTrafficContext"
+-              v-bind="activeModule === 'home' ? homeBindings : activeModule === 'schedule' ? scheduleBindings : {}" />
++              v-bind="activeModule === 'home' ? homeBindings : activeModule === 'schedule' ? scheduleBindings : assistantBindings" />
+           </KeepAlive>
+         </div>
+@@ -385,5 +387,5 @@
+ 
+     <!-- Chat Bubble -->
+-    <ChatBubble v-if="authReady && isLoggedIn && authUser?.role !== 'guest'" :compact="!floatingPet" :active-module="activeModule" :current-user="authUser" />
++    <ChatBubble v-if="!assistantPage && authReady && isLoggedIn && authUser?.role !== 'guest'" :compact="!floatingPet" :active-module="activeModule" :current-user="authUser" />
+     <BaseConfirmDialog
+       :show="confirmState.show"
+@@ -423,5 +425,5 @@
+ <script setup>
+ import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent, nextTick } from 'vue'
+-import { Bot, Check, ChevronRight, Gift, LogOut, Menu, Palette, PanelLeftClose, PanelLeftOpen, Search, Sparkles } from 'lucide-vue-next'
++import { ArrowUpRight, Bot, Check, ChevronRight, Gift, LogOut, Menu, Palette, PanelLeftClose, PanelLeftOpen, Search, Sparkles } from 'lucide-vue-next'
+ import NavIcon from './components/NavIcon.vue'
+ import WorkspaceFinder from './components/WorkspaceFinder.vue'
+@@ -435,5 +437,6 @@ import AsyncModuleError from './components/AsyncModuleError.vue'
+ import { provideConfirm } from './composables/useConfirm'
+ import { provideToast } from './composables/useToast'
+-import { useNavigation, useModuleMap } from './composables/useNavigation'
++import { useDeskLayout } from './composables/useDeskLayout.js'
++import { ASSISTANT_PATH, useNavigation, useModuleMap } from './composables/useNavigation'
+ import TopbarClock from './components/TopbarClock.vue'
+ import { illustrations } from './components/workdayIllustrations'
+@@ -643,4 +646,8 @@ const { activeModule, visibleNavItems, visibleLeafItems, ensureActiveModule, set
+ )
+ 
++const desktop = useDeskLayout()
++const canOpenAssistant = computed(() => AUTH_DISABLED || canAccessModule(authUser.value, 'projectAgent'))
++const assistantPage = computed(() => desktop.value && activeModule.value === 'projectAgent' && canOpenAssistant.value)
++const assistantLink = { href: ASSISTANT_PATH, target: '_blank', rel: 'noopener', title: '在新标签页打开乌萨奇助手' }
+ const expandedNavGroups = ref(new Set())
+ const expandedNavSections = ref(new Set())
+@@ -676,6 +683,17 @@ function closeMobileDrawer() {
+ 
+ function selectMobileOrDesktopModule(moduleId) {
+-  setActiveModule(moduleId)
+   mobileDrawerOpen.value = false
++  if (desktop.value && moduleId === 'projectAgent') {
++    if (!canOpenAssistant.value) return
++    if (!assistantPage.value) window.open(ASSISTANT_PATH, '_blank', 'noopener')
++    return
++  }
++  if (assistantPage.value) {
++    if (moduleId === 'home' || workspaceEntries.value.some(item => item.id === moduleId)) {
++      window.open('/?module=' + encodeURIComponent(moduleId), '_blank', 'noopener')
++    }
++    return
++  }
++  setActiveModule(moduleId)
+ }
+ 
+@@ -815,4 +833,7 @@ function onWorkspacePointer(event) {
+   if (appearanceOpen.value && !appearance.value?.contains(event.target)) closeAppearance(false)
+ }
++function finderItems(items) {
++  return assistantPage.value ? items.filter(item => item.id !== 'projectAgent') : items
++}
+ function openFinder(mode = 'search') {
+   if (!canUseHome.value) return
+@@ -991,5 +1012,8 @@ function handleSecretKeyEgg(event) {
+ }
+ 
+-const activeModuleComponent = computed(() => getActiveModuleComponent(activeModule.value))
++const activeModuleComponent = computed(() => {
++  if (activeModule.value === 'projectAgent' && !canOpenAssistant.value) return null
++  return getActiveModuleComponent(activeModule.value)
++})
+ const activeModuleKey = computed(() => getActiveModuleKey(activeModule.value))
+ const activeNavContext = computed(() => {
+@@ -1231,6 +1255,26 @@ function setUiStyle(styleId) {
+ }
+ 
++function syncWindowTheme(event) {
++  if (event.key !== UI_STYLE_KEY || !desktop.value) return
++  const next = event.newValue
++  if (next === activeUiStyle.value || !uiStyles.some(style => style.id === next)) return
++  // Apply the other tab's choice without writing back or moving focus.
++  activeUiStyle.value = next
++  applyUiStyle(next)
++}
++
+ applyUiStyle(activeUiStyle.value)
+ 
++const assistantBindings = computed(() => assistantPage.value ? {
++  standalone: true,
++  themes: uiStyles,
++  activeTheme: activeUiStyle.value,
++  allowSignOut: !AUTH_DISABLED,
++  allowFinder: canUseHome.value,
++  onChangeTheme: setUiStyle,
++  onOpenFinder: () => openFinder(),
++  onSignOut: handleLogout
++} : {})
++
+ function syncInitialModuleSelection() {
+   ensureActiveModule()
+@@ -1616,4 +1660,18 @@ function stopScheduleNotificationPolling() {
+ }
+ 
++const workspaceTitle = document.title
++watch(assistantPage, (standalone, wasStandalone) => {
++  document.title = standalone ? '乌萨奇助手' : workspaceTitle
++  if (standalone) {
++    closeMobileDrawer()
++    closeAppearance(false)
++    showUpdateAnnouncement.value = false
++    cancelAccountDataPreload()
++    stopScheduleNotificationPolling()
++  } else if (wasStandalone && isLoggedIn.value) {
++    startScheduleNotificationPolling()
++  }
++}, { immediate: true })
++
+ const scrollPositions = new Map()
+ watch(activeModule, (id, prior) => {
+@@ -1627,4 +1685,5 @@ watch(isLoggedIn, (loggedIn) => {
+   if (loggedIn) {
+     cleanupErpQrLogin()
++    if (assistantPage.value) return
+     startScheduleNotificationPolling()
+     maybeShowUpdateAnnouncement()
+@@ -1702,4 +1761,8 @@ function handleNavItemClick(item) {
+ function handleModuleNavigate(event) {
+   const moduleId = event?.detail?.module
++  if (desktop.value && (moduleId === 'projectAgent' || assistantPage.value)) {
++    if (moduleId && isValidModule(moduleId)) selectMobileOrDesktopModule(moduleId)
++    return
++  }
+   if (moduleId === 'trafficPlan' && event?.detail?.trafficContext?.signedProjectId && !canAccessModule(authUser.value, moduleId)) return
+   if (moduleId && isValidModule(moduleId) && setActiveModule(moduleId) !== false) {
+@@ -1742,4 +1805,5 @@ onMounted(() => {
+   window.addEventListener('online', reconnectSession)
+   window.addEventListener('storage', checkWorkspaceSession)
++  window.addEventListener('storage', syncWindowTheme)
+   window.addEventListener('pageshow', checkWorkspaceSession)
+   document.addEventListener('visibilitychange', handleWorkspaceVisibility)
+@@ -1761,4 +1825,5 @@ onUnmounted(() => {
+   window.removeEventListener('online', reconnectSession)
+   window.removeEventListener('storage', checkWorkspaceSession)
++  window.removeEventListener('storage', syncWindowTheme)
+   window.removeEventListener('pageshow', checkWorkspaceSession)
+   document.removeEventListener('visibilitychange', handleWorkspaceVisibility)
+@@ -1782,3 +1847,4 @@ onUnmounted(() => {
+ @import './styles/studio/butter.css';
+ @import './styles/studio/entrance.css';
++@import './styles/studio/desk.css';
+ </style>
+diff --git a/src/composables/p0Resilience.test.mjs b/src/composables/p0Resilience.test.mjs
+index b15924b32e54817d581ee340cef0c14088b2897b..df01394d8a92836d326e43634d22b01a7c186be3 100644
+--- a/src/composables/p0Resilience.test.mjs
++++ b/src/composables/p0Resilience.test.mjs
+@@ -464,2 +464,44 @@ test('chunked upload never retries using another account or after a permission d
+   } finally {env.restore()}
+ })
++
++async function mountAssistantNavigation(href, user, desktop = true) {
++  window.location.href = 'http://localhost:3000' + href
++  window.matchMedia = () => ({ matches: desktop })
++  let navigation
++  await renderToString(createSSRApp(defineComponent({
++    setup() {
++      navigation = useNavigation(ref(user), 'home')
++      return () => h('div')
++    }
++  })))
++  return navigation
++}
++
++test('assistant bookmarks and old module links share a desktop destination', async () => {
++  const env = installBrowserStubs()
++  try {
++    for (const path of ['/assistant/?work=copy', '/?module=projectAgent&work=copy']) {
++      const nav = await mountAssistantNavigation(path, { id: 8, role: 'admin' })
++      assert.equal(nav.activeModule.value, 'projectAgent')
++      assert.equal(window.location.href, 'http://localhost:3000/assistant?work=copy')
++      assert.equal(nav.setActiveModule('schedule'), true)
++      assert.equal(window.location.href, 'http://localhost:3000/?module=schedule')
++    }
++  } finally { env.restore() }
++})
++
++test('assistant links honor login and guest permissions, including conflicts in query parameters', async () => {
++  const env = installBrowserStubs()
++  try {
++    const pending = await mountAssistantNavigation('/assistant?work=plan', null)
++    assert.equal(pending.activeModule.value, 'projectAgent')
++    assert.equal(window.location.href, 'http://localhost:3000/assistant?work=plan')
++    const guest = await mountAssistantNavigation('/assistant?module=home&work=plan', { id: 99, role: 'guest' })
++    assert.equal(guest.activeModule.value, 'signedSchedule')
++    assert.equal(guest.setActiveModule('projectAgent'), false)
++    assert.equal(window.location.href, 'http://localhost:3000/?module=signedSchedule')
++    const inline = await mountAssistantNavigation('/?module=projectAgent', { id: 3, role: 'admin' }, false)
++    assert.equal(inline.activeModule.value, 'projectAgent')
++    assert.equal(window.location.href, 'http://localhost:3000/?module=projectAgent')
++  } finally { env.restore() }
++})
+diff --git a/src/composables/useNavigation.js b/src/composables/useNavigation.js
+index 12a2a090d10c264a0b68a9848373b31c44937ae7..a335cd0ddc9a786ea66521d547e337a9a9b41d78 100644
+--- a/src/composables/useNavigation.js
++++ b/src/composables/useNavigation.js
+@@ -4,8 +4,15 @@ import { ALL_MODULE_DEFINITIONS, canAccessModule, MODULE_DEFINITIONS, flattenMod
+ 
+ const MODULE_QUERY_KEY = 'module'
++export const ASSISTANT_PATH = '/assistant'
++
++function isAssistantPath(url) {
++  return url.pathname === ASSISTANT_PATH || url.pathname === ASSISTANT_PATH + '/'
++}
+ 
+ function readModuleFromUrl() {
+   if (typeof window === 'undefined') return ''
+-  return new URL(window.location.href).searchParams.get(MODULE_QUERY_KEY) || ''
++  const url = new URL(window.location.href)
++  if (isAssistantPath(url)) return 'projectAgent'
++  return url.searchParams.get(MODULE_QUERY_KEY) || ''
+ }
+ 
+@@ -18,6 +25,17 @@ function writeModuleToUrl(moduleId, historyMode = 'replace') {
+   if (typeof window === 'undefined' || !isKnownModule(moduleId)) return
+   const url = new URL(window.location.href)
+-  if (url.searchParams.get(MODULE_QUERY_KEY) === moduleId) return
+-  url.searchParams.set(MODULE_QUERY_KEY, moduleId)
++  if (moduleId === 'projectAgent' && (isAssistantPath(url) || window.matchMedia?.('(min-width: 961px)').matches)) {
++    url.pathname = ASSISTANT_PATH
++    url.searchParams.delete(MODULE_QUERY_KEY)
++  } else {
++    if (isAssistantPath(url)) {
++      url.pathname = '/'
++      url.searchParams.delete('work')
++    } else if (url.searchParams.get(MODULE_QUERY_KEY) === moduleId) {
++      return
++    }
++    url.searchParams.set(MODULE_QUERY_KEY, moduleId)
++  }
++  if (url.href === window.location.href) return
+   const method = historyMode === 'push' ? 'pushState' : 'replaceState'
+   window.history[method]({ module: moduleId }, '', url)
+@@ -76,4 +94,5 @@ export function useNavigation(authUser, DEFAULT_MODULE = 'importedDouyinHotlist'
+     if (isKnownModule(moduleId) && hasAccess(moduleId)) {
+       activeModule.value = moduleId
++      writeModuleToUrl(moduleId)
+       return
+     }
+diff --git a/src/modules/AccountDataDashboardModule.vue b/src/modules/AccountDataDashboardModule.vue
+index 064f21778cbce3a0fc87d7140876a878ff3787a1..03ad5052e40477b475853ee165bf5a099cf6ae38 100644
+--- a/src/modules/AccountDataDashboardModule.vue
++++ b/src/modules/AccountDataDashboardModule.vue
+@@ -36,65 +36,98 @@
+     <section class="filter-row" :aria-busy="dashboardFetching">
+       <div v-if="activeView !== 'single'" class="account-scope">
+-      <select v-model="activeGroup" aria-label="筛选小组" class="inp compact-select">
+-        <option value="all">全部小组</option>
+-        <option v-for="group in groupOptions" :key="group" :value="group">{{ group }}</option>
+-      </select>
+-      <label class="dashboard-search"><Search :size="14"/><input type="search" aria-label="搜索账号" v-model.trim="keyword" class="compact-search" placeholder="搜索账号" /></label>
+-      <div v-if="activeView === 'overview'" class="dimension-switch">
+-        <span>排行</span>
+-        <div class="dimension-tabs" role="tablist" aria-label="展示维度">
+-          <button
+-            v-for="item in dimensionOptions"
+-            :key="item.id"
+-            type="button"
+-            class="dimension-tab" role="tab" :aria-selected="activeDimension === item.id"
+-            :class="{ active: activeDimension === item.id }"
+-            @click="activeDimension = item.id">
+-            {{ item.label }}
+-          </button>
++        <select v-model="activeGroup" aria-label="筛选小组" class="inp compact-select">
++          <option value="all">全部小组</option>
++          <option v-for="group in groupOptions" :key="group" :value="group">{{ group }}</option>
++        </select>
++        <label class="dashboard-search"><Search :size="14"/><input type="search" aria-label="搜索账号" v-model.trim="keyword" class="compact-search" placeholder="搜索账号" /></label>
++        <div v-if="activeView === 'overview'" class="dimension-switch">
++          <span>排行</span>
++          <div class="dimension-tabs" role="tablist" aria-label="展示维度">
++            <button
++              v-for="item in dimensionOptions"
++              :key="item.id"
++              type="button"
++              class="dimension-tab" role="tab" :aria-selected="activeDimension === item.id"
++              :class="{ active: activeDimension === item.id }"
++              @click="activeDimension = item.id">
++              {{ item.label }}
++            </button>
++          </div>
+         </div>
+-      </div>
+-      <div v-if="activeView !== 'xingtu'" class="filter-range">
+-        <span>时间</span>
+-        <div class="range-tabs" role="tablist" aria-label="全局时间口径">
+-          <button
+-            v-for="range in rangeOptions"
+-            :key="range.id"
+-            type="button"
+-            class="range-tab" role="tab" :aria-selected="activeRange === range.id"
+-            :class="{ active: activeRange === range.id }"
+-            @click="activeRange = range.id">
+-            {{ range.label }}
+-          </button>
++        <div v-if="activeView !== 'xingtu'" class="filter-range">
++          <span>时间</span>
++          <select v-if="desktop" v-model="activeRange" class="desk-range-select" aria-label="全局时间口径">
++            <option v-for="range in rangeOptions" :key="range.id" :value="range.id">{{ range.label }}</option>
++          </select>
++          <div class="range-tabs" role="tablist" aria-label="全局时间口径">
++            <button
++              v-for="range in rangeOptions"
++              :key="range.id"
++              type="button"
++              class="range-tab" role="tab" :aria-selected="activeRange === range.id"
++              :class="{ active: activeRange === range.id }"
++              @click="activeRange = range.id">
++              {{ range.label }}
++            </button>
++          </div>
+         </div>
+       </div>
+-      </div>
+       <div class="account-date-row">
+-      <span class="snapshot-note" role="status"><i :class="{ pending:dashboardFetching, missing:!dashboardUsingReal || dashboardError }"></i>{{ dashboardStatusText }} · {{ activeView === 'single' ? singleFilteredAccounts.length : filteredAccounts.length }} 个账号</span>
+-      <div class="history-period-controls">
+-        <label class="history-period-toggle">
+-          <input v-model="historyPeriodEnabled" type="checkbox">
+-          <span>历史月份</span>
+-        </label>
+-        <select v-if="historyPeriodEnabled" aria-label="历史年份" v-model.number="selectedHistoryYear" class="inp history-period-select" :disabled="!historyPeriodEnabled">
+-          <option v-for="year in historyYearOptions" :key="year" :value="year">{{ year }}年</option>
+-        </select>
+-        <select v-if="historyPeriodEnabled" aria-label="历史月份" v-model.number="selectedHistoryMonth" class="inp history-period-select" :disabled="!historyPeriodEnabled">
+-          <option v-for="month in historyMonthOptions" :key="month" :value="month">{{ month }}月</option>
+-        </select>
+-      </div>
+-      <button v-if="hasAccountFilters" class="dashboard-refresh-btn reset-scope" type="button" @click="resetAccountFilters"><RotateCcw :size="13" />重置筛选</button>
+-      <button type="button" class="dashboard-refresh-btn" :disabled="dashboardFetching" @click="loadRealDashboard({ forceRefresh: true })">
+-        <RefreshCw :size="14" />{{ dashboardFetching ? (dashboardUsingReal ? '后台更新中' : '读取中') : '刷新数据' }}
+-      </button>
+-      <button
+-        v-if="activeView === 'xingtu'"
+-        type="button"
+-        class="dashboard-refresh-btn xingtu-collect-btn"
+-        :disabled="xingtuCollecting"
+-        :title="xingtuStatusText"
+-        @click="startXingtuCollect">
+-        {{ xingtuCollecting ? '采集中' : '采集星图数据' }}
+-      </button>
++        <span v-if="!desktop" class="snapshot-note" role="status"><i :class="{ pending:dashboardFetching, missing:!dashboardUsingReal || dashboardError }"></i>{{ dashboardStatusText }} · {{ activeView === 'single' ? singleFilteredAccounts.length : filteredAccounts.length }} 个账号</span>
++        <DeskMenu :inline="!desktop" label="历史月份" align="end" title="历史月份" aria-label="历史月份" class="account-history" :class="{ selected: historyPeriodEnabled }">
++          <template #trigger>
++            <CalendarDays :size="15" /><span>{{ historyPeriodEnabled ? selectedHistoryMonthKey : '历史月份' }}</span>
++          </template>
++          <div class="history-period-controls">
++            <label class="history-period-toggle">
++              <input v-model="historyPeriodEnabled" type="checkbox">
++              <span>历史月份</span>
++            </label>
++            <select v-if="historyPeriodEnabled" aria-label="历史年份" v-model.number="selectedHistoryYear" class="inp history-period-select" :disabled="!historyPeriodEnabled">
++              <option v-for="year in historyYearOptions" :key="year" :value="year">{{ year }}年</option>
++            </select>
++            <select v-if="historyPeriodEnabled" aria-label="历史月份" v-model.number="selectedHistoryMonth" class="inp history-period-select" :disabled="!historyPeriodEnabled">
++              <option v-for="month in historyMonthOptions" :key="month" :value="month">{{ month }}月</option>
++            </select>
++          </div>
++        </DeskMenu>
++        <DeskMenu v-if="desktop" label="数据与采集状态" align="end" class="account-health"
++          :class="!historyPeriodEnabled && collectionHealth.visible ? collectionHealth.tone : ''"
++          :title="dashboardStatusText" :aria-label="'数据与采集状态 · ' + healthLabel">
++          <template #trigger>
++            <TriangleAlert v-if="!historyPeriodEnabled && collectionHealth.tone === 'attention'" :size="15" />
++            <Activity v-else :size="15" />
++            <span role="status">{{ healthLabel }}</span>
++          </template>
++          <span class="snapshot-note" role="status"><i :class="{ pending:dashboardFetching, missing:!dashboardUsingReal || dashboardError }"></i>{{ dashboardStatusText }} · {{ activeView === 'single' ? singleFilteredAccounts.length : filteredAccounts.length }} 个账号</span>
++          <section v-if="!historyPeriodEnabled && collectionHealth.visible" class="collection-health" :class="collectionHealth.tone">
++            <div class="collection-health-copy">
++              <strong>{{ collectionHealth.title }}</strong>
++              <span>{{ collectionHealth.summary }}</span>
++            </div>
++            <div v-if="collectionHealth.failures.length" class="collection-health-failures">
++              <span
++                v-for="item in collectionHealth.failures"
++                :key="item.key"
++                class="collection-health-failure"
++                :title="item.detail">
++                {{ item.label }}
++              </span>
++            </div>
++          </section>
++        </DeskMenu>
++        <button v-if="hasAccountFilters" class="dashboard-refresh-btn reset-scope" title="重置筛选" aria-label="重置筛选" type="button" @click="resetAccountFilters"><RotateCcw :size="14" /><span v-if="!desktop">重置筛选</span></button>
++        <button type="button" class="dashboard-refresh-btn" aria-label="刷新数据" title="刷新数据" :disabled="dashboardFetching" @click="loadRealDashboard({ forceRefresh: true })">
++          <RefreshCw :size="15" /><span v-if="!desktop">{{ dashboardFetching ? (dashboardUsingReal ? '后台更新中' : '读取中') : '刷新数据' }}</span>
++        </button>
++        <button
++          v-if="activeView === 'xingtu'"
++          type="button"
++          class="dashboard-refresh-btn xingtu-collect-btn"
++          :disabled="xingtuCollecting"
++          :title="xingtuStatusText"
++          @click="startXingtuCollect">
++          {{ xingtuCollecting ? '采集中' : '采集星图数据' }}
++        </button>
+       </div>
+     </section>
+@@ -110,5 +143,5 @@
+     </section>
+ 
+-    <section v-if="!historyPeriodEnabled && collectionHealth.visible" class="collection-health" :class="collectionHealth.tone">
++    <section v-if="!desktop && !historyPeriodEnabled && collectionHealth.visible" class="collection-health" :class="collectionHealth.tone">
+       <div class="collection-health-copy">
+         <strong>{{ collectionHealth.title }}</strong>
+@@ -1169,6 +1202,9 @@
+ 
+ <script setup>
++import DeskMenu from '../components/DeskMenu.vue'
++import { useDeskLayout } from '../composables/useDeskLayout.js'
++
+ import { accountMetric, rankAccounts, summarizeMetric } from './account-data/ranking.mjs'
+-import { ArrowLeft, CalendarDays, ChartColumn, ChartNoAxesCombined, ChevronRight, Flame, LayoutDashboard, RefreshCw, RotateCcw, Search, Star, UserRound, CirclePlay, FileVideo2, Heart, LoaderCircle, Trophy, UserRoundPlus, UsersRound } from 'lucide-vue-next'
++import { Activity, TriangleAlert, ArrowLeft, CalendarDays, ChartColumn, ChartNoAxesCombined, ChevronRight, Flame, LayoutDashboard, RefreshCw, RotateCcw, Search, Star, UserRound, CirclePlay, FileVideo2, Heart, LoaderCircle, Trophy, UserRoundPlus, UsersRound } from 'lucide-vue-next'
+ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+ import { usePolling } from '../composables/usePolling'
+@@ -1264,4 +1300,5 @@ function contentToneLabel(item) {
+ }
+ 
++const desktop = useDeskLayout()
+ const viewIcon = { overview:LayoutDashboard, xingtu:Star, single:UserRound, battle:ChartColumn, hotVideo:Flame, updatePlan:CalendarDays }
+ const viewOptions = [
+@@ -1707,4 +1744,14 @@ const collectionHealth = computed(() => {
+ })
+ 
++const healthLabel = computed(() => {
++  if (!historyPeriodEnabled.value && collectionHealth.value.visible) {
++    return collectionHealth.value.tone === 'attention' ? '采集异常' : collectionHealth.value.title
++  }
++  if (dashboardError.value) return '读取失败'
++  if (dashboardFetching.value) return '更新中'
++  if (historyPeriodEnabled.value) return '历史快照'
++  return dashboardStatusText.value || '采集状态'
++})
++
+ const platformFiltered = computed(() => {
+   if (activePlatform.value === 'all') return dashboardAccounts.value
+diff --git a/src/modules/DeliveryDashboardModule.vue b/src/modules/DeliveryDashboardModule.vue
+index 305664109a3e5a9eaf2ee830ad7144a5d6f5b108..fe53c0cf681d0524d3630c015085e34e1e1b0128 100644
+--- a/src/modules/DeliveryDashboardModule.vue
++++ b/src/modules/DeliveryDashboardModule.vue
+@@ -11,5 +11,5 @@
+       </nav>
+       <div class="hero-actions">
+-        <span class="status-pill" :class="{ running: collectStatus.running, danger: collectStatus.error }">
++        <span class="status-pill" :title="data.updated_at ? '数据更新于 ' + dateTime(data.updated_at) : ''" :class="{ running: collectStatus.running, danger: collectStatus.error }">
+           <i></i>{{ collectStatus.running ? `正在采集 ${collectStatus.current_account || ''}` : collectStatus.enabled ? '每日 06:00 自动采集' : collectStatus.finished_at ? `最近采集 ${dateTime(collectStatus.finished_at)}` : '手动采集' }}
+         </span>
+@@ -24,44 +24,57 @@
+     <section class="filterbar" :aria-busy="loading">
+       <div class="delivery-scope-row">
+-      <div class="group-tabs" role="group" aria-label="制作小组">
+-        <button v-for="group in groupOptions" :key="group" type="button" :class="{ active: selectedGroup === group }" @click="selectGroup(group)">
+-          {{ group }}<b v-if="groupCount(group)">{{ groupCount(group) }}</b>
+-        </button>
+-      </div>
+-      <WarmSelect
+-        v-model="selectedMaker"
+-        :options="makerSelectOptions"
+-        placeholder="全部制作人"
+-      />
+-      <label class="search"><Search :size="14"/><input v-model.trim="keyword" type="search" aria-label="搜索带货记录" placeholder="搜索账号、标题、序号、方向" /></label>
++        <DeskMenu :inline="!desktop" label="制作小组" class="delivery-group" :class="{ selected: selectedGroup !== '全部' }">
++          <template #trigger>
++            <UsersRound :size="15" />{{ selectedGroup === '全部' ? '全部小组' : selectedGroup }}
++            <b>{{ groupCount(selectedGroup) }}</b>
++          </template>
++          <template #default="{ close }">
++            <div class="group-tabs" role="group" aria-label="制作小组">
++              <button v-for="group in groupOptions" :key="group" type="button" :class="{ active: selectedGroup === group }" @click="selectGroup(group); close()">
++                {{ group }}<b v-if="groupCount(group)">{{ groupCount(group) }}</b>
++              </button>
++            </div>
++          </template>
++        </DeskMenu>
++        <WarmSelect
++          v-model="selectedMaker"
++          :options="makerSelectOptions"
++          placeholder="全部制作人"
++        />
++        <button v-if="desktop && selectedMaker" type="button" class="maker-clear" title="返回全员视图" aria-label="返回全员视图" @click="selectedMaker = ''"><X :size="14"/></button>
++        <label class="search"><Search :size="14"/><input v-model.trim="keyword" type="search" aria-label="搜索带货记录" placeholder="搜索账号、标题、序号、方向" /></label>
+       </div>
+       <div class="delivery-period-row">
+-      <div class="period-tabs" role="group" aria-label="项目期数筛选">
+-        <button v-for="period in periodOptions" :key="period.value" type="button" :class="{ active: selectedPeriod === period.value }" @click="selectPeriod(period.value)">
+-          {{ period.label }}
+-        </button>
+-      </div>
+-      <div class="month-quick-tabs" role="group" aria-label="快捷周期">
+-        <button type="button" :class="{ active: activeMonthShortcut === 'new_cycle' }" @click="applyMonthShortcut('new_cycle')">
+-          新周期({{ cycleBounds.newCycleLabel }})
+-        </button>
+-        <button type="button" :class="{ active: activeMonthShortcut === 'prev_cycle' }" @click="applyMonthShortcut('prev_cycle')">
+-          上期({{ cycleBounds.prevCycleLabel }})
+-        </button>
+-        <button type="button" :class="{ active: activeMonthShortcut === 'this_month' }" @click="applyMonthShortcut('this_month')">
+-          本账期({{ cycleBounds.thisMonthLabel }})
+-        </button>
+-      </div>
+-      <DeliveryDateRangeFilter :preset="datePreset" :start="startDate" :end="endDate" @change="applyDateFilter" />
++        <div class="period-tabs" role="group" aria-label="项目期数筛选">
++          <button v-for="period in periodOptions" :key="period.value" type="button" :class="{ active: selectedPeriod === period.value }" @click="selectPeriod(period.value)">
++            {{ period.label }}
++          </button>
++        </div>
++        <div v-if="!desktop" class="month-quick-tabs" role="group" aria-label="快捷周期">
++          <button type="button" :class="{ active: activeMonthShortcut === 'new_cycle' }" @click="applyMonthShortcut('new_cycle')">
++            新周期({{ cycleBounds.newCycleLabel }})
++          </button>
++          <button type="button" :class="{ active: activeMonthShortcut === 'prev_cycle' }" @click="applyMonthShortcut('prev_cycle')">
++            上期({{ cycleBounds.prevCycleLabel }})
++          </button>
++          <button type="button" :class="{ active: activeMonthShortcut === 'this_month' }" @click="applyMonthShortcut('this_month')">
++            本账期({{ cycleBounds.thisMonthLabel }})
++          </button>
++        </div>
++        <DeliveryDateRangeFilter :preset="datePreset" :start="startDate" :end="endDate" @change="applyDateFilter"
++          :caption="desktop ? activeRangeCaption : ''" :bounds="cycleBounds" :shortcut="activeMonthShortcut"
++          :updated="data.updated_at ? dateTime(data.updated_at) : ''" @shortcut="applyMonthShortcut" />
+       </div>
+-      <div class="delivery-status" role="status">
+-        <CalendarRange :size="14" /><span>{{ activeRangeCaption }}</span>
+-        <span v-if="data.updated_at" class="synced-on">更新于 {{ dateTime(data.updated_at) }}</span>
++      <div v-if="!desktop || selectedAccount || hasDeliveryFilters" class="delivery-status" role="status">
++        <template v-if="!desktop">
++          <CalendarRange :size="14" /><span>{{ activeRangeCaption }}</span>
++          <span v-if="data.updated_at" class="synced-on">更新于 {{ dateTime(data.updated_at) }}</span>
++        </template>
+         <button class="account-chip" v-if="selectedAccount" type="button" @click="selectedAccount = ''">{{ selectedAccountName }}<X :size="13"/></button>
+-        <button v-if="hasDeliveryFilters" type="button" class="reset-dashboard" @click="resetDeliveryScope"><RotateCcw :size="13"/>重置筛选</button>
++        <button v-if="hasDeliveryFilters" type="button" class="reset-dashboard" title="重置筛选" aria-label="重置筛选" @click="resetDeliveryScope"><RotateCcw :size="14"/><span v-if="!desktop">重置筛选</span></button>
+       </div>
+     </section>
+ 
+-    <div v-if="selectedMaker" class="creator-scope-banner">
++    <div v-if="!desktop && selectedMaker" class="creator-scope-banner">
+       <span>制作人 · <strong>{{ selectedMaker }}</strong>　已应用到全部视图</span>
+       <button type="button" class="mini" @click="selectedMaker = ''">返回全员视图</button>
+@@ -765,5 +778,8 @@
+ 
+ <script setup>
+-import { BarChart3, CalendarRange, ClipboardList, FileChartColumn, LayoutDashboard, LoaderCircle, RefreshCw, RotateCcw, Search, Send, Video, X } from 'lucide-vue-next';
++import DeskMenu from '../components/DeskMenu.vue'
++import { useDeskLayout } from '../composables/useDeskLayout.js'
++
++import { BarChart3, CalendarRange, ClipboardList, FileChartColumn, LayoutDashboard, LoaderCircle, RefreshCw, RotateCcw, Search, Send, UsersRound, Video, X } from 'lucide-vue-next';
+ import { computed, defineAsyncComponent, markRaw, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+ import './delivery-v2/workbench-v2.css';
+@@ -818,4 +834,5 @@ const reportCopyState = ref('');
+ const reportImageUrl = ref('');
+ const reportImageBlob = ref(null);
++const desktop = useDeskLayout();
+ const selectedGroup = ref('全部');
+ const selectedPeriod = ref('phase4');
+diff --git a/src/modules/DeliveryDateRangeFilter.vue b/src/modules/DeliveryDateRangeFilter.vue
+index c8531b9eefbe3e2890ee0618f9428714a9297c9d..249a8f3b29a3a38b01bf28ebe01fc4615e89bfd8 100644
+--- a/src/modules/DeliveryDateRangeFilter.vue
++++ b/src/modules/DeliveryDateRangeFilter.vue
+@@ -1,10 +1,32 @@
+ <template>
+   <div ref="root" class="delivery-date-filter" @keydown.esc.stop.prevent="open = false">
+-    <div class="date-presets" role="group" aria-label="带货时间范围">
++    <DeskMenu v-if="caption" label="带货时间范围" class="delivery-date-trigger" :class="{ selected: preset !== 'all' || open }"
++      align="end" :title="caption">
++      <template #trigger>
++        <CalendarRange :size="15" /><span>{{ triggerLabel }}</span><small>{{ rangeLabel }}</small>
++      </template>
++      <template #default="{ close }">
++        <div class="date-presets" role="group" aria-label="带货时间范围">
++          <button v-for="option in options" :key="option.value" type="button" :class="{ active: preset === option.value }"
++            @click="selectPreset(option.value); close()">{{ option.label }}</button>
++          <button type="button" :class="{ active: preset === 'custom' && !shortcut }"
++            @click="close(); toggle()">自定义</button>
++        </div>
++        <div class="month-quick-tabs" role="group" aria-label="快捷周期">
++          <button v-for="item in cycles" :key="item.id" type="button" :class="{ active: shortcut === item.id }"
++            @click="emit('shortcut', item.id); close()">
++            {{ item.label }}<small>{{ item.text }}</small>
++          </button>
++        </div>
++        <p class="desk-note">{{ caption }}</p>
++        <p v-if="updated" class="desk-note">更新于 {{ updated }}</p>
++      </template>
++    </DeskMenu>
++    <div v-else class="date-presets" role="group" aria-label="带货时间范围">
+       <button v-for="option in options" :key="option.value" type="button" :class="{ active: preset === option.value }" :aria-pressed="preset === option.value" @click="selectPreset(option.value)">{{ option.label }}</button>
+       <button type="button" :class="{ active: preset === 'custom' || open }" :aria-expanded="open" aria-controls="delivery-date-range-panel" @click="toggle">{{ preset === 'custom' ? `${start} 至 ${end}` : '自定义' }}<span aria-hidden="true">⌄</span></button>
+     </div>
+     <Teleport to="body">
+-    <section v-if="open" ref="panel" id="delivery-date-range-panel" class="date-range-panel" :style="panelPosition" role="dialog" aria-label="自定义时间范围" @keydown.esc.stop.prevent="open = false">
++    <section v-if="open" ref="panel" id="delivery-date-range-panel" tabindex="-1" class="date-range-panel" :style="panelPosition" role="dialog" aria-label="自定义时间范围" @keydown.esc.stop.prevent="open = false">
+       <header><strong>自定义时间范围</strong><button type="button" aria-label="关闭日期选择" @click="open = false">×</button></header>
+       <div class="date-range-fields">
+@@ -25,8 +47,29 @@
+ </template>
+ <script setup>
+-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
++import DeskMenu from '../components/DeskMenu.vue'
++import { CalendarRange } from 'lucide-vue-next'
++import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
+ import { deliveryDate, deliveryDateBounds, deliveryRangeError, deliveryToday, shiftDeliveryDay } from './deliveryDateRange.mjs'
+-const props = defineProps({ preset: { type: String, default: 'all' }, start: { type: String, default: '' }, end: { type: String, default: '' } })
+-const emit = defineEmits(['change'])
++const props = defineProps({
++  preset: { type: String, default: 'all' },
++  start: { type: String, default: '' },
++  end: { type: String, default: '' },
++  caption: String, updated: String, shortcut: String, bounds: Object
++})
++const emit = defineEmits(['change', 'shortcut'])
++const cycles = computed(() => [
++  { id: 'new_cycle', label: '新周期', text: props.bounds?.newCycleLabel },
++  { id: 'prev_cycle', label: '上期', text: props.bounds?.prevCycleLabel },
++  { id: 'this_month', label: '本账期', text: props.bounds?.thisMonthLabel }
++])
++const triggerLabel = computed(() => cycles.value.find(row => row.id === props.shortcut)?.label
++  || options.find(row => row.value === props.preset)?.label || '自定义')
++const rangeLabel = computed(() => {
++  const dates = props.caption?.match(/\d{4}-\d\d-\d\d/g)
++  if (dates?.length !== 2) return ''
++  return dates[0].slice(0, 4) === dates[1].slice(0, 4)
++    ? dates.map(date => date.slice(5).replace('-', '/')).join(' – ')
++    : dates.join(' – ')
++})
+ const root = ref(null), open = ref(false), draftStart = ref(''), draftEnd = ref(''), choosing = ref('start'), month = ref(''), touched = ref(false)
+ const panel = ref(null)
+@@ -55,5 +98,5 @@ function toggle() {
+   if (open.value) { open.value = false; return }
+   const bounds = props.preset === 'all' ? deliveryDateBounds('7') : deliveryDateBounds(props.preset, props.start, props.end)
+-  draftStart.value = bounds.start; draftEnd.value = bounds.end; month.value = (bounds.start || today).slice(0, 7); choosing.value = 'start'; touched.value = false; panelPosition.value.visibility = 'hidden'; open.value = true; nextTick(positionPanel)
++  draftStart.value = bounds.start; draftEnd.value = bounds.end; month.value = (bounds.start || today).slice(0, 7); choosing.value = 'start'; touched.value = false; panelPosition.value.visibility = 'hidden'; open.value = true; nextTick(() => { positionPanel(); panel.value?.focus({ preventScroll: true }) })
+ }
+ function focusField(field) { choosing.value = field; touched.value = true; const day = deliveryDate(field === 'start' ? draftStart.value : draftEnd.value); if (day) month.value = day.slice(0, 7) }
+@@ -68,4 +111,5 @@ function apply() { touched.value = true; if (error.value) return; emit('change',
+ function outside(event) { if (open.value && !root.value?.contains(event.target) && !panel.value?.contains(event.target)) open.value = false }
+ onMounted(() => { document.addEventListener('pointerdown', outside); window.addEventListener('resize', positionPanel); window.addEventListener('scroll', positionPanel, true) })
++onDeactivated(() => { open.value = false })
+ onBeforeUnmount(() => { document.removeEventListener('pointerdown', outside); window.removeEventListener('resize', positionPanel); window.removeEventListener('scroll', positionPanel, true) })
+ </script>
+diff --git a/src/modules/GrossMarginModule.vue b/src/modules/GrossMarginModule.vue
+index 5c288ab3c75d8288e97d2aa297b833ebd64557f7..ad159b29cb97d602ff19ee3782762c0a049a1185 100644
+--- a/src/modules/GrossMarginModule.vue
++++ b/src/modules/GrossMarginModule.vue
+@@ -71,5 +71,5 @@
+                     </div>
+                   </div>
+-                  <span class="field-hint" :class="{ warning: !matchedAccount && accountName.trim() }">
++                  <span class="field-hint" :class="{ warning: !matchedAccount && accountName.trim(), idle: !accountName.trim() }">
+                     {{ accountHintText }}
+                   </span>
+@@ -85,5 +85,5 @@
+                     maxlength="80"
+                     placeholder="手动填写项目名称" />
+-                  <span class="field-hint">&nbsp;</span>
++                  <span class="field-hint idle">&nbsp;</span>
+                 </div>
+ 
+@@ -102,5 +102,5 @@
+                     aria-live="polite"
+                     class="field-hint"
+-                    :class="{ warning: videoAccountLookup.status === 'error' || videoAccountLookup.status === 'unmatched' }"
++                    :class="{ warning: videoAccountLookup.status === 'error' || videoAccountLookup.status === 'unmatched', idle: !videoAccountLookup.message }"
+                     :title="videoAccountLookup.message">
+                     {{ videoAccountLookup.message || '\u00a0' }}
+@@ -344,5 +344,5 @@
+               </div>
+               <div class="gm-breakdown">
+-                <h3>成本构成</h3>
++                <h3>成本构成<small v-if="desktop && costLines.length">按金额排序 · 点击定位数量</small></h3>
+                 <template v-if="costLines.length">
+                   <div class="gm-stack" aria-hidden="true">
+@@ -355,4 +355,14 @@
+                   </button>
+                 </template>
++                <div v-else-if="desktop && maintenanceRows.length" class="gm-first-entry">
++                  <p>{{ activeQuantityCount ? '已录入的项目暂未产生成本' : '选择维护项，跳到对应数量' }}</p>
++                  <div>
++                    <button v-for="row in maintenanceRows" :key="row.config.service" type="button"
++                      @click="focusQuantity(row.config.service)">
++                      <i class="gm-key" :style="{ background: serviceColor(row.config.service) }"></i>
++                      {{ row.config.label }}
++                    </button>
++                  </div>
++                </div>
+                 <p v-else>填写维护数量后，这里会列出每一项的成本和占比。</p>
+               </div>
+@@ -377,9 +387,9 @@
+               </button>
+ 
+-              <label class="gross-export-option" :class="{ active: splitDeliveryEnabled }">
++              <label class="gross-export-option" title="首轮 60%，次轮 40%，导出时自动补首轮目标" :class="{ active: splitDeliveryEnabled }">
+                 <input v-model="splitDeliveryEnabled" type="checkbox" />
+                 <span>
+                   <strong>分两轮投放</strong>
+-                  <small>首轮 60%，次轮 40%，导出时自动补首轮目标</small>
++                  <small>{{ desktop ? '首轮 60% · 次轮 40%' : '首轮 60%，次轮 40%，导出时自动补首轮目标' }}</small>
+                 </span>
+               </label>
+@@ -455,4 +465,6 @@ import '../style-workbench-native.css'
+ import './gross-margin/gross-margin.css'
+ import './gross-margin/ledger.css'
++import './gross-margin/balance.css'
++import { useDeskLayout } from '../composables/useDeskLayout.js'
+ import ToolNav from '../components/ToolNav.vue'
+ import ToolEmpty from '../components/ToolEmpty.vue'
+@@ -564,4 +576,5 @@ const entryPane = ref(null)
+ const ratePanel = ref(false)
+ const ratesPane = ref(null)
++const desktop = useDeskLayout()
+ const preview = ref(false)
+ const platformTabs = PLATFORM_OPTIONS.map(({value,label}) => ({
+diff --git a/src/modules/IdeaBoardModule.vue b/src/modules/IdeaBoardModule.vue
+index 2656fa1a27bfd48268620988aad58b1594818d7e..16fb31a20380303d36a31607bd9713c2ad812689 100644
+--- a/src/modules/IdeaBoardModule.vue
++++ b/src/modules/IdeaBoardModule.vue
+@@ -1,7 +1,5 @@
+ <template>
+   <div class="idea-board idea-board-v2" :class="{ 'idea-gallery': layout === 'gallery' }">
+-    <!-- Balanced 2-Tier Editorial Channel Header (Zero empty void, natural F-pattern hierarchy) -->
+     <header class="idea-v2-panel">
+-      <!-- Tier 1: Left-anchored Big Channel Tabs (with bottom indicator bar) + Wide Fuzzy Search + Primary CTA -->
+       <div class="idea-v2-tier1">
+         <nav class="idea-channel-tabs" aria-label="创意四大分区">
+@@ -62,5 +60,4 @@
+       </div>
+ 
+-      <!-- Tier 2: Soft-tinted Slim Secondary Filter Ribbon -->
+       <div class="idea-v2-tier2">
+         <div class="filter-tabs idea-v2-tabs" role="group" aria-label="快捷筛选">
+@@ -75,4 +72,8 @@
+         </div>
+ 
++        <div v-if="desktop && quickTags.length" class="idea-quick-tags" role="group" aria-label="本分区常用标签">
++          <button v-for="tag in quickTags" :key="tag" type="button" :title="tag" :aria-pressed="tagFilter === tag"
++            @click="tagFilter = tagFilter === tag ? '' : tag"># {{ tag }}</button>
++        </div>
+         <div class="idea-v2-right">
+             <button type="button" class="idea-refine" :aria-expanded="filtersOpen" @click="filtersOpen=!filtersOpen">
+@@ -136,5 +137,6 @@
+       <Transition v-else name="idea-category-fade" mode="out-in">
+         <div :key="activeCategory + ':' + activeTab" class="idea-media-grid">
+-          <article v-for="idea in visibleIdeas" :key="idea.id" class="idea-media-card" :class="{ 'needs-review': needsManualReview(idea) }" @click="openIdeaDetail(idea)" @contextmenu.prevent="toggleCardComments(idea, $event)">
++          <article v-for="(idea, index) in visibleIdeas" :key="idea.id" class="idea-media-card"
++            :class="{ 'needs-review': needsManualReview(idea), 'idea-lead': desktop && index === 0 && layout === 'gallery' && idea.coverUrl }" @click="openIdeaDetail(idea)" @contextmenu.prevent="toggleCardComments(idea, $event)">
+             <div class="idea-cover" :class="{
+               portrait: Number(idea.mediaHeight) > Number(idea.mediaWidth) || (!idea.mediaWidth && idea.platform === 'douyin'),
+@@ -161,4 +163,7 @@
+ 
+             <div class="idea-card-content">
++              <span v-if="desktop && index === 0 && layout === 'gallery' && idea.coverUrl" class="idea-lead-label">
++                <Sparkles :size="15" aria-hidden="true" />{{ leadLabel }}
++              </span>
+               <div class="source-line">
+                 <span class="source-avatar">
+@@ -174,5 +179,5 @@
+                 <span v-if="needsManualReview(idea)" class="manual-review-badge">待人工整理</span>
+               </div>
+-              <h3><button class="idea-detail-trigger" type="button" @click.stop="openIdeaDetail(idea)">{{ idea.video_title || '素材处理中' }}</button></h3>
++              <h3><button class="idea-detail-trigger" type="button" :title="idea.video_title || '素材处理中'" @click.stop="openIdeaDetail(idea)">{{ idea.video_title || '素材处理中' }}</button></h3>
+               <p class="idea-card-summary">{{ cardSummaryText(idea) || enrichmentFallbackText(idea) }}</p>
+               <div v-if="idea.tags?.length" class="card-tags"><button v-for="tag in idea.tags.slice(0, 3)" v-show="tag !== '待人工整理'" :key="tag"
+@@ -180,5 +185,5 @@
+               <div v-if="hasSourceMetrics(idea)" class="source-metrics" role="group" aria-label="原视频数据" @click.stop>
+                 <span class="source-metrics-label">原视频</span>
+-                <span v-if="hasMetric(idea.sourcePlayCount)">播放 {{ formatMetric(idea.sourcePlayCount) }}</span>
++                <span v-if="hasPlays(idea)">播放 {{ formatMetric(idea.sourcePlayCount) }}</span>
+                 <span v-if="hasMetric(idea.sourceLikeCount)">点赞 {{ formatMetric(idea.sourceLikeCount) }}</span>
+                 <span v-if="hasMetric(idea.sourceCommentCount)">评论 {{ formatMetric(idea.sourceCommentCount) }}</span>
+@@ -224,65 +229,69 @@
+     </section>
+ 
+-    <div v-if="submitOpen" class="idea-modal-mask" @click.self="submitOpen = false">
+-      <section class="idea-submit-dialog">
+-        <header><div><strong>提交素材 · {{ { game: '游戏', digital: '数码', nishuihan: '逆水寒', cf: 'CF' }[activeCategory] }}</strong><p>归入当前板块；后台补充封面、转写和 AI 摘要，不再自动改分类</p></div><button type="button" @click="submitOpen = false">×</button></header>
+-        <label><span>素材链接</span><textarea v-model="inputUrl" class="inp" rows="6" placeholder="粘贴抖音、B站或普通网页链接；支持一次粘贴多条"></textarea></label>
+-        <label><span>内部备注（选填）</span><textarea v-model="inputNote" class="inp" rows="3" placeholder="记录适合的账号、亮点或需要验证的风险"></textarea></label>
+-        <div v-if="parseError" class="parse-error">{{ parseError }}</div>
+-        <div v-if="parsing && parseProgress.total" class="parse-progress">正在提交 {{ parseProgress.done }}/{{ parseProgress.total }}<span v-if="parseProgress.failed">，失败 {{ parseProgress.failed }}</span></div>
+-        <footer><button type="button" class="btn btn-secondary" @click="submitOpen = false">取消</button><button type="button" class="btn btn-primary" :disabled="parsing || !inputUrl.trim()" @click="doParse">{{ parsing ? '提交中…' : '提交并后台解析' }}</button></footer>
+-      </section>
+-    </div>
+-
+-    <div v-if="selectedIdea" class="idea-detail-mask" @click.self="closeIdeaDetail">
+-      <aside class="idea-detail-drawer">
+-        <header class="detail-head">
+-          <div><span>{{ platformLabel(selectedIdea.platform) }}</span><strong>创意详情</strong></div>
+-          <button type="button" @click="closeIdeaDetail">×</button>
+-        </header>
+-        <div ref="detailScroll" class="detail-scroll">
+-          <div class="detail-cover" :class="{ portrait: selectedIdea.platform === 'douyin' && !(Number(selectedIdea.mediaWidth) > Number(selectedIdea.mediaHeight)) }">
+-            <video v-if="selectedIdea.localMediaUrl" :src="selectedIdea.localMediaUrl" :poster="selectedIdea.coverUrl || undefined" controls playsinline preload="metadata" @play="recordClick(selectedIdea)"></video>
+-            <img v-else-if="selectedIdea.coverUrl" :src="selectedIdea.coverUrl" :alt="selectedIdea.video_title || '素材封面'" />
+-            <div v-else class="idea-cover-placeholder"><span class="placeholder-platform">{{ selectedIdea.platform === 'bilibili' ? 'B' : selectedIdea.platform === 'web' ? 'WEB' : '抖' }}</span><strong>{{ enrichmentLabel(selectedIdea) || '暂无封面' }}</strong></div>
+-          </div>
+-          <section class="detail-title-block">
+-            <div class="detail-badges"><span v-if="selectedIdea.entry_type === 'weekly'" class="tier-badge" :class="'tier-' + selectedIdea.tier">{{ selectedIdea.tier }}</span><span v-if="selectedIdea.target_account" class="target-account">{{ selectedIdea.target_account }}</span><span v-for="tag in selectedIdea.tags || []" :key="tag" class="card-tag">{{ tag }}</span></div>
+-            <h2>{{ selectedIdea.video_title || '素材处理中' }}</h2>
+-            <div class="detail-source">
+-              <span class="source-avatar"><img v-if="selectedIdea.sourceAuthorAvatar" :src="selectedIdea.sourceAuthorAvatar" alt="" /><span v-else>{{ (selectedIdea.sourceAuthorName || sourceHostname(selectedIdea) || '源').slice(0, 1) }}</span></span>
+-              <div><strong>{{ selectedIdea.sourceAuthorName || (selectedIdea.platform === 'web' ? sourceHostname(selectedIdea) : '原作者待识别') }}</strong><small>原素材作者{{ selectedIdea.sourcePublishedAt ? ` · ${formatSourceDate(selectedIdea.sourcePublishedAt)}` : '' }}</small></div>
+-              <a v-if="selectedIdea.video_url?.startsWith('http')" :href="selectedIdea.video_url" target="_blank" rel="noopener" @click="recordClick(selectedIdea)">打开原素材 ↗</a>
+-            </div>
+-            <div v-if="hasSourceMetrics(selectedIdea)" class="detail-source-metrics" role="group" aria-label="原视频数据">
+-              <span v-if="hasMetric(selectedIdea.sourcePlayCount)"><b>{{ formatMetric(selectedIdea.sourcePlayCount) }}</b>播放</span>
+-              <span v-if="hasMetric(selectedIdea.sourceLikeCount)"><b>{{ formatMetric(selectedIdea.sourceLikeCount) }}</b>点赞</span>
+-              <span v-if="hasMetric(selectedIdea.sourceCommentCount)"><b>{{ formatMetric(selectedIdea.sourceCommentCount) }}</b>评论</span>
+-              <span v-if="hasMetric(selectedIdea.sourceFavoriteCount)"><b>{{ formatMetric(selectedIdea.sourceFavoriteCount) }}</b>收藏</span>
+-              <span v-if="hasMetric(selectedIdea.sourceShareCount)"><b>{{ formatMetric(selectedIdea.sourceShareCount) }}</b>分享</span>
+-            </div>
+-            <IdeaActions class="detail-actions" :idea="selectedIdea" :saving-like="isSavingReaction(selectedIdea.id, 'like')" :saving-bookmark="isSavingReaction(selectedIdea.id, 'bookmark')" @reaction="kind => toggleReaction(selectedIdea, kind)" @comment="focusIdeaComments" />
+-            <div class="detail-action-row">
+-              <button class="detail-share detail-write-btn" type="button" @click="writeWithIdea(selectedIdea)">✦ 用这个选题去写稿</button>
+-              <button class="detail-share" type="button" @click="copyIdeaShare(selectedIdea)">复制站内链接</button>
++    <Teleport v-if="boardActive" to="body" :disabled="!desktop">
++      <div v-if="submitOpen" class="idea-modal-mask" @click.self="submitOpen = false">
++        <section v-dialog-focus class="idea-submit-dialog" role="dialog" aria-modal="true" aria-label="提交素材"
++          tabindex="-1" @keydown.esc="dismissOverlay($event, () => { submitOpen = false })">
++          <header><div><strong>提交素材 · {{ { game: '游戏', digital: '数码', nishuihan: '逆水寒', cf: 'CF' }[activeCategory] }}</strong><p>归入当前板块；后台补充封面、转写和 AI 摘要，不再自动改分类</p></div><button type="button" aria-label="关闭提交素材" @click="submitOpen = false">×</button></header>
++          <label><span>素材链接</span><textarea v-model="inputUrl" class="inp" rows="6" placeholder="粘贴抖音、B站或普通网页链接；支持一次粘贴多条"></textarea></label>
++          <label><span>内部备注（选填）</span><textarea v-model="inputNote" class="inp" rows="3" placeholder="记录适合的账号、亮点或需要验证的风险"></textarea></label>
++          <div v-if="parseError" class="parse-error">{{ parseError }}</div>
++          <div v-if="parsing && parseProgress.total" class="parse-progress">正在提交 {{ parseProgress.done }}/{{ parseProgress.total }}<span v-if="parseProgress.failed">，失败 {{ parseProgress.failed }}</span></div>
++          <footer><button type="button" class="btn btn-secondary" @click="submitOpen = false">取消</button><button type="button" class="btn btn-primary" :disabled="parsing || !inputUrl.trim()" @click="doParse">{{ parsing ? '提交中…' : '提交并后台解析' }}</button></footer>
++        </section>
++      </div>
++
++      <div v-if="selectedIdea" class="idea-detail-mask" @click.self="closeIdeaDetail">
++        <aside v-dialog-focus class="idea-detail-drawer" role="dialog" aria-modal="true" aria-label="创意详情"
++          tabindex="-1" @keydown.esc="dismissOverlay($event, closeIdeaDetail)">
++          <header class="detail-head">
++            <div><span>{{ platformLabel(selectedIdea.platform) }}</span><strong>创意详情</strong></div>
++            <button type="button" aria-label="关闭创意详情" @click="closeIdeaDetail">×</button>
++          </header>
++          <div ref="detailScroll" class="detail-scroll">
++            <div class="detail-cover" :class="{ portrait: selectedIdea.platform === 'douyin' && !(Number(selectedIdea.mediaWidth) > Number(selectedIdea.mediaHeight)) }">
++              <video v-if="selectedIdea.localMediaUrl" :src="selectedIdea.localMediaUrl" :poster="selectedIdea.coverUrl || undefined" controls playsinline preload="metadata" @play="recordClick(selectedIdea)"></video>
++              <img v-else-if="selectedIdea.coverUrl" :src="selectedIdea.coverUrl" :alt="selectedIdea.video_title || '素材封面'" />
++              <div v-else class="idea-cover-placeholder"><span class="placeholder-platform">{{ selectedIdea.platform === 'bilibili' ? 'B' : selectedIdea.platform === 'web' ? 'WEB' : '抖' }}</span><strong>{{ enrichmentLabel(selectedIdea) || '暂无封面' }}</strong></div>
+             </div>
+-          </section>
+-
+-          <section class="detail-section"><div class="detail-section-title"><strong>AI 内容摘要</strong><span v-if="enrichmentLabel(selectedIdea)">{{ enrichmentLabel(selectedIdea) }}</span></div><p>{{ cardSummaryText(selectedIdea) || '暂无内容摘要' }}</p><button v-if="selectedIdea.enrichmentStatus === 'error'" type="button" class="detail-retry" @click="retryEnrichment(selectedIdea)">重新获取素材并分析</button><small v-if="selectedIdea.enrichmentError" class="detail-error">{{ selectedIdea.enrichmentError }}</small></section>
+-          <section v-if="displayUploadNote(selectedIdea.note, selectedIdea.platform)" class="detail-section detail-note"><div class="detail-section-title"><strong>内部备注</strong></div><p>{{ displayUploadNote(selectedIdea.note, selectedIdea.platform) }}</p></section>
+-          <section class="detail-collector"><span class="card-avatar">{{ getAvatar(selectedIdea.display_user_name || selectedIdea.user_name) }}</span><div><strong>由 {{ selectedIdea.display_user_name || '匿名成员' }} 收集</strong><small>{{ formatTime(selectedIdea.created_at) }} · 浏览 {{ selectedIdea.click_count || 0 }} 次</small></div><button v-if="canEditIdea(selectedIdea)" type="button" @click="openEditIdea(selectedIdea)">编辑</button><button v-if="canEditIdea(selectedIdea)" type="button" class="danger" @click="deleteIdea(selectedIdea.id); closeIdeaDetail()">删除</button></section>
+-
+-          <section ref="detailComments" class="detail-comments">
+-            <div class="detail-section-title"><strong>协作评论</strong><span>{{ selectedIdea.comment_count || 0 }}</span></div>
+-            <div v-if="detailLoading" class="detail-loading">正在加载讨论…</div>
+-            <div v-else-if="!selectedIdea.comments?.length" class="comment-empty">还没有评论，写下这条选题适合谁做或需要注意什么。</div>
+-            <article v-for="comment in selectedIdea.comments || []" :key="comment.id" class="detail-comment"><span class="card-avatar">{{ getAvatar(comment.user_name) }}</span><div><header><strong>{{ comment.user_name }}</strong><small>{{ formatTime(comment.created_at) }}</small></header><p>{{ comment.text }}</p></div><button v-if="canDeleteComment(comment)" type="button" @click="removeIdeaComment(comment)">删除</button></article>
+-          </section>
+-        </div>
+-        <footer class="detail-comment-composer"><input ref="detailCommentInput" v-model="commentDrafts[selectedIdea.id]" aria-label="写评论" type="text" maxlength="80" placeholder="补充你的判断、适合账号或潜在风险" @keydown.enter="sendDetailComment" /><button type="button" :disabled="isSavingComment(selectedIdea.id) || !String(commentDrafts[selectedIdea.id] || '').trim()" @click="submitIdeaComment(selectedIdea)">{{ isSavingComment(selectedIdea.id) ? '发送中' : '发表评论' }}</button></footer>
+-      </aside>
+-    </div>
++            <section class="detail-title-block">
++              <div class="detail-badges"><span v-if="selectedIdea.entry_type === 'weekly'" class="tier-badge" :class="'tier-' + selectedIdea.tier">{{ selectedIdea.tier }}</span><span v-if="selectedIdea.target_account" class="target-account">{{ selectedIdea.target_account }}</span><span v-for="tag in selectedIdea.tags || []" :key="tag" class="card-tag">{{ tag }}</span></div>
++              <h2>{{ selectedIdea.video_title || '素材处理中' }}</h2>
++              <div class="detail-source">
++                <span class="source-avatar"><img v-if="selectedIdea.sourceAuthorAvatar" :src="selectedIdea.sourceAuthorAvatar" alt="" /><span v-else>{{ (selectedIdea.sourceAuthorName || sourceHostname(selectedIdea) || '源').slice(0, 1) }}</span></span>
++                <div><strong>{{ selectedIdea.sourceAuthorName || (selectedIdea.platform === 'web' ? sourceHostname(selectedIdea) : '原作者待识别') }}</strong><small>原素材作者{{ selectedIdea.sourcePublishedAt ? ` · ${formatSourceDate(selectedIdea.sourcePublishedAt)}` : '' }}</small></div>
++                <a v-if="selectedIdea.video_url?.startsWith('http')" :href="selectedIdea.video_url" target="_blank" rel="noopener" @click="recordClick(selectedIdea)">打开原素材 ↗</a>
++              </div>
++              <div v-if="hasSourceMetrics(selectedIdea)" class="detail-source-metrics" role="group" aria-label="原视频数据">
++                <span v-if="hasPlays(selectedIdea)"><b>{{ formatMetric(selectedIdea.sourcePlayCount) }}</b>播放</span>
++                <span v-if="hasMetric(selectedIdea.sourceLikeCount)"><b>{{ formatMetric(selectedIdea.sourceLikeCount) }}</b>点赞</span>
++                <span v-if="hasMetric(selectedIdea.sourceCommentCount)"><b>{{ formatMetric(selectedIdea.sourceCommentCount) }}</b>评论</span>
++                <span v-if="hasMetric(selectedIdea.sourceFavoriteCount)"><b>{{ formatMetric(selectedIdea.sourceFavoriteCount) }}</b>收藏</span>
++                <span v-if="hasMetric(selectedIdea.sourceShareCount)"><b>{{ formatMetric(selectedIdea.sourceShareCount) }}</b>分享</span>
++              </div>
++              <IdeaActions class="detail-actions" :idea="selectedIdea" :saving-like="isSavingReaction(selectedIdea.id, 'like')" :saving-bookmark="isSavingReaction(selectedIdea.id, 'bookmark')" @reaction="kind => toggleReaction(selectedIdea, kind)" @comment="focusIdeaComments" />
++              <div class="detail-action-row">
++                <button class="detail-share detail-write-btn" type="button" @click="writeWithIdea(selectedIdea)">✦ 用这个选题去写稿</button>
++                <button class="detail-share" type="button" @click="copyIdeaShare(selectedIdea)">复制站内链接</button>
++              </div>
++            </section>
++
++            <section class="detail-section"><div class="detail-section-title"><strong>AI 内容摘要</strong><span v-if="enrichmentLabel(selectedIdea)">{{ enrichmentLabel(selectedIdea) }}</span></div><p>{{ cardSummaryText(selectedIdea) || '暂无内容摘要' }}</p><button v-if="selectedIdea.enrichmentStatus === 'error'" type="button" class="detail-retry" @click="retryEnrichment(selectedIdea)">重新获取素材并分析</button><small v-if="selectedIdea.enrichmentError" class="detail-error">{{ selectedIdea.enrichmentError }}</small></section>
++            <section v-if="displayUploadNote(selectedIdea.note, selectedIdea.platform)" class="detail-section detail-note"><div class="detail-section-title"><strong>内部备注</strong></div><p>{{ displayUploadNote(selectedIdea.note, selectedIdea.platform) }}</p></section>
++            <section class="detail-collector"><span class="card-avatar">{{ getAvatar(selectedIdea.display_user_name || selectedIdea.user_name) }}</span><div><strong>由 {{ selectedIdea.display_user_name || '匿名成员' }} 收集</strong><small>{{ formatTime(selectedIdea.created_at) }} · 浏览 {{ selectedIdea.click_count || 0 }} 次</small></div><button v-if="canEditIdea(selectedIdea)" type="button" @click="openEditIdea(selectedIdea)">编辑</button><button v-if="canEditIdea(selectedIdea)" type="button" class="danger" @click="deleteIdea(selectedIdea.id); closeIdeaDetail()">删除</button></section>
++
++            <section ref="detailComments" class="detail-comments">
++              <div class="detail-section-title"><strong>协作评论</strong><span>{{ selectedIdea.comment_count || 0 }}</span></div>
++              <div v-if="detailLoading" class="detail-loading">正在加载讨论…</div>
++              <div v-else-if="!selectedIdea.comments?.length" class="comment-empty">还没有评论，写下这条选题适合谁做或需要注意什么。</div>
++              <article v-for="comment in selectedIdea.comments || []" :key="comment.id" class="detail-comment"><span class="card-avatar">{{ getAvatar(comment.user_name) }}</span><div><header><strong>{{ comment.user_name }}</strong><small>{{ formatTime(comment.created_at) }}</small></header><p>{{ comment.text }}</p></div><button v-if="canDeleteComment(comment)" type="button" @click="removeIdeaComment(comment)">删除</button></article>
++            </section>
++          </div>
++          <footer class="detail-comment-composer"><input ref="detailCommentInput" v-model="commentDrafts[selectedIdea.id]" aria-label="写评论" type="text" maxlength="80" placeholder="补充你的判断、适合账号或潜在风险" @keydown.enter="sendDetailComment" /><button type="button" :disabled="isSavingComment(selectedIdea.id) || !String(commentDrafts[selectedIdea.id] || '').trim()" @click="submitIdeaComment(selectedIdea)">{{ isSavingComment(selectedIdea.id) ? '发送中' : '发表评论' }}</button></footer>
++        </aside>
++      </div>
++    </Teleport>
+ 
+-    <IdeaVideoFeed v-if="mediaFeed" :items="feedItems" :initial-index="mediaFeed.initialIndex" detail-label="创意详情" copy-original-link :is-saving="isSavingReaction" :copy-share-link="copyIdeaShare"
++    <IdeaVideoFeed v-if="boardActive && mediaFeed" :items="feedItems" :initial-index="mediaFeed.initialIndex" detail-label="创意详情" copy-original-link :is-saving="isSavingReaction" :copy-share-link="copyIdeaShare"
+       :comment-thread-props="commentThreadProps" @comment-open="loadIdeaComments"
+       @comment-draft="(id, draft) => commentDrafts[id] = draft" @comment-submit="idea => submitIdeaComment(idea, { inline: true })"
+@@ -290,5 +299,5 @@
+       @close="mediaFeed = null" @view="recordClick" @detail="openViewerDetail" @reaction="toggleReaction" />
+     <Teleport to="body">
+-      <div v-if="shareUrl" class="idea-share-backdrop" @click.self="closeShare" @keydown.esc.stop="closeShare">
++      <div v-if="boardActive && shareUrl" class="idea-share-backdrop" @click.self="closeShare" @keydown.esc.stop="closeShare">
+         <section class="idea-share-dialog" role="dialog" aria-modal="true" aria-label="转发创意">
+           <strong>站内创意链接</strong>
+@@ -300,65 +309,70 @@
+     </Teleport>
+ 
+-    <div v-if="editingIdea" class="edit-mask" @click.self="closeEditIdea">
+-      <div class="edit-dialog">
+-        <div class="edit-head">
+-          <strong>编辑创意</strong>
+-          <button type="button" class="edit-close" @click="closeEditIdea">×</button>
+-        </div>
+-        <div class="edit-grid">
+-          <label>
+-            <span>平台</span>
+-            <select v-model="editForm.platform" class="inp">
+-              <option value="douyin">抖音</option>
+-              <option value="bilibili">B站</option>
+-              <option value="web">网页</option>
+-              <option value="hot">热点</option>
+-            </select>
+-          </label>
+-          <label>
+-            <span>分类</span>
+-            <select v-model="editForm.category" class="inp">
+-              <option value="game">游戏</option>
+-              <option value="digital">数码</option>
+-              <option value="nishuihan">逆水寒</option>
+-              <option value="cf">CF</option>
+-            </select>
+-          </label>
+-          <label>
+-            <span>素材链接</span>
+-            <input v-model="editForm.video_url" class="inp" type="text" />
+-          </label>
+-          <label>
+-            <span>标题</span>
+-            <input v-model="editForm.video_title" class="inp" type="text" />
+-          </label>
+-          <label>
+-            <span>标签</span>
+-            <input v-model="editForm.tagsText" class="inp" type="text" placeholder="用逗号分隔" />
+-          </label>
+-          <label class="wide">
+-            <span>摘要</span>
+-            <textarea v-model="editForm.summary" class="inp" rows="4"></textarea>
+-          </label>
+-          <label class="wide">
+-            <span>备注</span>
+-            <textarea v-model="editForm.note" class="inp" rows="3"></textarea>
+-          </label>
+-        </div>
+-        <div class="edit-footer">
+-          <button type="button" class="btn btn-secondary" @click="closeEditIdea">取消</button>
+-          <button type="button" class="btn btn-primary" :disabled="savingEdit" @click="saveIdeaEdit">
+-            {{ savingEdit ? '保存中...' : '保存' }}
+-          </button>
++    <Teleport v-if="boardActive" to="body" :disabled="!desktop">
++      <div v-if="editingIdea" class="edit-mask idea-editor-mask" @click.self="closeEditIdea">
++        <div v-dialog-focus class="edit-dialog" role="dialog" aria-modal="true" aria-label="编辑创意"
++          tabindex="-1" @keydown.esc="dismissOverlay($event, closeEditIdea)">
++          <div class="edit-head">
++            <strong>编辑创意</strong>
++            <button type="button" class="edit-close" aria-label="关闭编辑创意" @click="closeEditIdea">×</button>
++          </div>
++          <div class="edit-grid">
++            <label>
++              <span>平台</span>
++              <select v-model="editForm.platform" class="inp">
++                <option value="douyin">抖音</option>
++                <option value="bilibili">B站</option>
++                <option value="web">网页</option>
++                <option value="hot">热点</option>
++              </select>
++            </label>
++            <label>
++              <span>分类</span>
++              <select v-model="editForm.category" class="inp">
++                <option value="game">游戏</option>
++                <option value="digital">数码</option>
++                <option value="nishuihan">逆水寒</option>
++                <option value="cf">CF</option>
++              </select>
++            </label>
++            <label>
++              <span>素材链接</span>
++              <input v-model="editForm.video_url" class="inp" type="text" />
++            </label>
++            <label>
++              <span>标题</span>
++              <input v-model="editForm.video_title" class="inp" type="text" />
++            </label>
++            <label>
++              <span>标签</span>
++              <input v-model="editForm.tagsText" class="inp" type="text" placeholder="用逗号分隔" />
++            </label>
++            <label class="wide">
++              <span>摘要</span>
++              <textarea v-model="editForm.summary" class="inp" rows="4"></textarea>
++            </label>
++            <label class="wide">
++              <span>备注</span>
++              <textarea v-model="editForm.note" class="inp" rows="3"></textarea>
++            </label>
++          </div>
++          <div class="edit-footer">
++            <button type="button" class="btn btn-secondary" @click="closeEditIdea">取消</button>
++            <button type="button" class="btn btn-primary" :disabled="savingEdit" @click="saveIdeaEdit">
++              {{ savingEdit ? '保存中...' : '保存' }}
++            </button>
++          </div>
+         </div>
+       </div>
+-    </div>
++    </Teleport>
++
+   </div>
+ </template>
+ 
+ <script setup>
+-import { computed, nextTick, onMounted, ref, watch } from 'vue'
++import { computed, nextTick, onActivated, onDeactivated, onMounted, ref, watch } from 'vue'
+ import { staggerReveal, springPop } from '../utils/motion'
+-import { ArrowUpRight, Bookmark, CirclePlay, Crosshair, LayoutGrid, Rows3, SlidersHorizontal, X, Heart, Gamepad2, Laptop, MessageSquare, PenLine, Play, Plus, Search, Swords } from 'lucide-vue-next'
++import { useDeskLayout } from '../composables/useDeskLayout.js'
++import { ArrowUpRight, Bookmark, Sparkles, CirclePlay, Crosshair, LayoutGrid, Rows3, SlidersHorizontal, X, Heart, Gamepad2, Laptop, MessageSquare, PenLine, Play, Plus, Search, Swords } from 'lucide-vue-next'
+ import IdeaActions from './ideas/IdeaActions.vue'
+ import IdeaCommentThread from './ideas/IdeaCommentThread.vue'
+@@ -465,4 +479,38 @@ const compactTabs = computed(() => {
+ })
+ 
++const desktop = useDeskLayout()
++// This module is cached. Mount dialogs outside the page's stacking context
++// only while it is visible so they cannot cover a different workspace.
++const boardActive = ref(true)
++onActivated(() => { boardActive.value = true })
++onDeactivated(() => { boardActive.value = false })
++
++function dismissOverlay(event, close) {
++  if (event.isComposing || event.defaultPrevented) return
++  event.stopPropagation()
++  close()
++}
++const vDialogFocus = {
++  mounted(el) {
++    if (!desktop.value) return
++    el.returnFocus = document.activeElement
++    nextTick(() => {
++      if (el.isConnected && !el.contains(document.activeElement)) el.focus({ preventScroll: true })
++    })
++  },
++  unmounted(el) {
++    if (boardActive.value && el.returnFocus?.isConnected) el.returnFocus.focus({ preventScroll: true })
++  }
++}
++const quickTags = computed(() => {
++  const counts = new Map()
++  for (const idea of ideas.value || []) {
++    if (normalizeIdeaBoardCategory(idea.category) !== activeCategory.value || !Array.isArray(idea.tags)) continue
++    for (const tag of new Set(idea.tags)) {
++      if (tag && tag !== '待人工整理') counts.set(tag, (counts.get(tag) || 0) + 1)
++    }
++  }
++  return [...counts].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([tag]) => tag)
++})
+ const categoryCounts = computed(() => {
+   const counts = { game: 0, digital: 0, nishuihan: 0, cf: 0 }
+@@ -562,4 +610,7 @@ function resetAll() {
+ }
+ const sortMode = ref('latest')
++const leadLabel = computed(() => ({
++  latest: '最新收录', likes: '站内点赞最多', comments: '站内评论最多', favorites: '站内收藏最多', views: '站内浏览最多'
++})[sortMode.value])
+ const ideaPageSize = 24
+ const visibleCount = ref(ideaPageSize)
+@@ -651,6 +702,9 @@ function hasMetric(value) {
+ }
+ 
++function hasPlays(idea) {
++  return hasMetric(idea?.sourcePlayCount) && (idea.platform !== 'douyin' || Number(idea.sourcePlayCount) > 0)
++}
+ function hasSourceMetrics(idea) {
+-  return [idea?.sourcePlayCount, idea?.sourceLikeCount, idea?.sourceCommentCount,
++  return hasPlays(idea) || [idea?.sourceLikeCount, idea?.sourceCommentCount,
+     idea?.sourceFavoriteCount, idea?.sourceShareCount].some(hasMetric)
+ }
+@@ -1340,5 +1394,5 @@ onMounted(() => {
+   position: fixed;
+   inset: 0;
+-  z-index: 200;
++  z-index: 10030;
+   display: flex;
+   align-items: center;
+@@ -2365,2 +2419,4 @@ onMounted(() => {
+ }
+ </style>
++
++<style src="./ideas/collection.css"></style>
+diff --git a/src/modules/OpsModule.vue b/src/modules/OpsModule.vue
+index 0fdf4b1ca89ab8427e4d825425d3bb436a68f48b..0c9a4b0cb8a8b960d24c6cd01040d35c6c0221fe 100644
+--- a/src/modules/OpsModule.vue
++++ b/src/modules/OpsModule.vue
+@@ -1,5 +1,5 @@
+ <template>
+   <div class="ops-module">
+-    <div class="module-page-actionbar ops-actionbar">
++    <div v-if="!desktop" class="module-page-actionbar ops-actionbar">
+       <button class="ai-chat-btn" @click="openAiChat" title="AI分析">🤖 AI分析</button>
+     </div>
+@@ -7,16 +7,21 @@
+     <header class="ops3-dock">
+       <div class="ops3-dock-tier1">
+-        <nav class="ops3-tabs" aria-label="流水看板分组">
+-          <button type="button" class="ops3-tab is-dept" :class="{ active: isDepartmentView }" @click="switchDepartment">部门总览</button>
+-          <button
+-            v-for="g in GROUPS"
+-            :key="g.id"
+-            type="button"
+-            class="ops3-tab"
+-            :class="{ active: !isDepartmentView && !isDataManageView && activeGroup === g.id }"
+-            @click="switchGroup(g.id)">{{ g.label }}</button>
+-        </nav>
++        <DeskMenu :inline="!desktop" label="流水看板分组" class="ops-group">
++          <template #trigger><UsersRound :size="15" />{{ isDataManageView ? '管理数据' : currentGroupLabel }}</template>
++          <template #default="{ close }">
++            <nav class="ops3-tabs" aria-label="流水看板分组">
++              <button type="button" class="ops3-tab is-dept" :class="{ active: isDepartmentView }" @click="switchDepartment(); close()">部门总览</button>
++              <button
++                v-for="g in GROUPS"
++                :key="g.id"
++                type="button"
++                class="ops3-tab"
++                :class="{ active: !isDepartmentView && !isDataManageView && activeGroup === g.id }"
++                @click="switchGroup(g.id); close()">{{ g.label }}</button>
++            </nav>
++          </template>
++        </DeskMenu>
+         <div class="ops3-dock-tools">
+-          <button type="button" class="ops3-tool-btn" :class="{ active: isDataManageView }" @click="switchDataManage">管理数据</button>
++          <button type="button" class="ops3-tool-btn" :class="{ active: isDataManageView }" @click="switchDataManage" title="管理数据" aria-label="管理数据"><Database v-if="desktop" :size="15"/><span>管理数据</span></button>
+         </div>
+       </div>
+@@ -29,28 +34,35 @@
+             </button>
+             <button type="button" :class="{ active: opsTimeScope === 'year' }" @click="switchTimeScope('year')">
+-              <span class="ops3-dot is-tech"></span>年度全景 · 行情分析
++              <span class="ops3-dot is-tech"></span>年度全景<template v-if="!desktop"> · 行情分析</template>
+             </button>
+           </div>
+ 
+-          <label class="ops3-chip-select">
+-            <span>年份</span>
+-            <select v-model.number="selectedYear" @change="onFilterChange">
+-              <option v-for="y in availableYears" :key="y" :value="y">{{ y }}年</option>
+-            </select>
+-          </label>
+-
+-          <div v-if="opsTimeScope === 'month'" class="ops3-month-strip" role="tablist" aria-label="月份快捷切换">
+-            <button
+-              v-for="m in 12"
+-              :key="'qm-' + m"
+-              type="button"
+-              class="ops3-m-btn"
+-              :class="{ active: Number(selectedMonth) === m, hasData: annualMonthHasData[m - 1] }"
+-              @click="selectMonthQuick(m)">{{ m }}月</button>
+-          </div>
+-          <div v-else class="ops3-year-badge">
+-            <span>{{ selectedYear }} 全年 1–12 月多维走势</span>
+-            <em>点击任意月份柱点可直接钻取单月</em>
+-          </div>
++          <DeskMenu :inline="!desktop" label="查看账期" class="ops-period">
++            <template #trigger>
++              <CalendarDays :size="15"/>{{ selectedYear }} 年 {{ opsTimeScope === 'month' ? selectedMonth + ' 月' : '全年' }}
++            </template>
++            <template #default="{ close }">
++              <label class="ops3-chip-select">
++                <span>年份</span>
++                <select v-model.number="selectedYear" aria-label="流水年份" @change="onFilterChange">
++                  <option v-for="y in availableYears" :key="y" :value="y">{{ y }}年</option>
++                </select>
++              </label>
++
++              <div v-if="opsTimeScope === 'month'" class="ops3-month-strip" role="tablist" aria-label="月份快捷切换">
++                <button
++                  v-for="m in 12"
++                  :key="'qm-' + m"
++                  type="button"
++                  class="ops3-m-btn"
++                  :class="{ active: Number(selectedMonth) === m, hasData: annualMonthHasData[m - 1] }"
++                  @click="selectMonthQuick(m); close()">{{ m }}月</button>
++              </div>
++              <div v-else class="ops3-year-badge">
++                <span>{{ selectedYear }} 全年 1–12 月多维走势</span>
++                <em>点击任意月份柱点可直接钻取单月</em>
++              </div>
++            </template>
++          </DeskMenu>
+         </div>
+ 
+@@ -68,5 +80,5 @@
+             @click="strategyExpanded = !strategyExpanded"
+             title="展开/收起本月战略落地事项">
+-            <span>🎯 战略事项</span>
++            <Target v-if="desktop" :size="15"/><span v-else>🎯</span>战略事项
+             <b>{{ strategyCompletedCount }}/{{ strategyItems.length }}</b>
+             <i>{{ strategyExpanded ? '▴' : '▾' }}</i>
+@@ -80,4 +92,5 @@
+           </span>
+ 
++          <button v-if="desktop" type="button" class="ai-chat-btn" @click="openAiChat" title="AI分析" aria-label="AI分析"><Sparkles :size="15"/><span>AI 分析</span></button>
+         </div>
+       </div>
+@@ -1427,4 +1440,8 @@
+ 
+ <script setup>
++import DeskMenu from '../components/DeskMenu.vue'
++import { useDeskLayout } from '../composables/useDeskLayout.js'
++
++import { CalendarDays, Database, Sparkles, Target, UsersRound } from 'lucide-vue-next'
+ import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+ import EChartBox from '../components/EChartBox.vue'
+@@ -1571,4 +1588,5 @@ function resolveCurrentUserGroup() {
+ const initialUserGroup = resolveCurrentUserGroup()
+ const activeGroup = ref(initialUserGroup?.id || GROUPS[0]?.id || 1)
++const desktop = useDeskLayout()
+ const currentGroupLabel = computed(() => isDepartmentView.value ? '部门总览' : (GROUPS.find(g => g.id === activeGroup.value)?.label || ''))
+ 
+diff --git a/src/modules/ProjectAgentModule.vue b/src/modules/ProjectAgentModule.vue
+index a0304d892685407b53b6c3d14598adac6767b58e..d297bda1edf35d59f7590582679ee15c94ef0d01 100644
+--- a/src/modules/ProjectAgentModule.vue
++++ b/src/modules/ProjectAgentModule.vue
+@@ -1,18 +1,33 @@
+ <template>
+-  <div class="project-agent-module webchat uw-root">
++  <div class="project-agent-module webchat uw-root" :class="{ 'uw-standalone': standalone }">
++    <AssistantRail v-if="standalone" :state="workspace" :mode="studioMode" :user="currentUser"
++      :running="running" :busy="!studioReady || !!workRef?.busy" :saving="studioSaving"
++      :allow-sign-out="allowSignOut" :allow-finder="allowFinder"
++      @chat="switchStudio('chat')" @new-chat="startAssistantChat" @capability="openAssistantCapability"
++      @find="$emit('openFinder')" @sign-out="$emit('signOut')"
++      @create="kind => workRef?.createProject(kind)" @open-project="project => workRef?.openProject(project)"/>
+     <div class="uw-switchbar uw-ui uw-row">
+-      <nav class="uw-modes" aria-label="助手模式">
+-        <button :aria-pressed="studioMode==='chat'" @click="switchStudio('chat')"><MessagesSquare/>对话<i v-if="running"></i></button>
+-        <button :aria-pressed="studioMode==='work'" :disabled="!studioReady" @click="switchStudio('work')"><PanelsTopLeft/>工作<i v-if="workRef?.busy"></i></button>
+-      </nav>
+-      <span v-if="studioWarning" class="uw-error">{{ studioWarning }}</span>
+-      <span v-else-if="studioMode==='work'" class="uw-small uw-storage"><HardDrive :size="13"/>{{ studioSaving?'保存中…':'项目保存在此浏览器' }}</span>
++      <strong v-if="standalone && studioMode === 'chat'" class="assistant-heading" :title="lastDraft?.title || '新对话'">{{ lastDraft?.title || '新对话' }}</strong>
++      <div v-if="standalone" v-show="studioMode === 'work'" id="assistant-project-tools"></div>
++      <Teleport :key="standalone ? 'rail-modes' : 'inline-modes'" defer :disabled="!standalone" to="#assistant-modes">
++        <nav class="uw-modes" aria-label="助手模式">
++          <button :aria-pressed="studioMode==='chat'" aria-label="对话" title="对话" @click="switchStudio('chat')"><MessagesSquare/>对话<i v-if="running"></i></button>
++          <button :aria-pressed="studioMode==='work'" :disabled="!studioReady" aria-label="工作" title="工作" @click="switchStudio('work')"><PanelsTopLeft/>工作<i v-if="workRef?.busy"></i></button>
++        </nav>
++      </Teleport>
++      <span v-if="studioWarning" class="uw-error" role="alert" :title="studioWarning">{{ studioWarning }}</span>
++      <span v-else-if="!standalone && studioMode==='work'" class="uw-small uw-storage"><HardDrive :size="13"/>{{ studioSaving?'保存中…':'项目保存在此浏览器' }}</span>
+       <button v-if="studioMode==='chat'" class="uw-plain uw-right" :disabled="running" @click="pickImage"><ImagePlus/>AI 生图</button>
+       <button v-else class="uw-plain uw-right" @click="openSkills('',true)"><Settings2/>写作习惯</button>
++      <button v-if="standalone && studioMode==='chat'" type="button" class="uw-btn webchat-details"
++        :aria-expanded="traceOpen" @click="traceOpen = !traceOpen">
++        <ListTree/>{{ running ? '处理中' : '任务与来源' }}<span v-if="toolSteps.length">{{ toolSteps.length }}</span>
++      </button>
+       <button class="uw-btn" :disabled="!studioReady" @click="openSkills()"><Blocks/>Skill 库</button>
++      <AssistantWindowTools v-if="standalone" :themes="themes" :active="activeTheme" @theme="$emit('changeTheme', $event)" />
+     </div>
+-    <section v-show="studioMode==='chat'" class="agent-shell" :class="{'history-hidden':!historyOpen}">
++    <section v-show="studioMode==='chat'" class="agent-shell" :class="{'history-hidden': !standalone && !historyOpen}">
+       <main class="agent-chat" :class="{ 'attachment-dragging': attachmentDragging }">
+-        <header class="webchat-header">
++        <header v-if="!standalone" class="webchat-header">
+           <button class="webchat-icon" title="展开或收起历史会话" aria-label="展开或收起历史会话" :aria-expanded="historyOpen" @click="historyOpen=!historyOpen">☰</button>
+           <strong>{{ lastDraft?.title||'乌萨奇助手' }}</strong>
+@@ -429,51 +444,53 @@
+         </section>
+ 
+-        <section class="agent-panel draft-panel">
+-          <div class="agent-panel-head">
+-            <strong>历史对话</strong>
+-            <button class="mini-link" type="button" :disabled="running" @click="newConversation">＋ 新对话</button>
+-          </div>
+-          <details v-if="lastDraft" class="current-draft"><summary>当前会话设置</summary>
+-            <input
+-              class="session-title-input"
+-              v-model="sessionTitle"
+-              :disabled="renamingDraft"
+-              @blur="renameCurrentDraft"
+-              @keydown.enter.prevent="renameCurrentDraft" />
+-            <small>会话 #{{ lastDraft.id }} · {{ currentSessionMeta }}</small>
+-            <div class="draft-actions">
+-              <button class="btn btn-ghost btn-sm" type="button" @click="copyLastReply" :disabled="!lastReply">复制</button>
+-              <button class="btn btn-ghost btn-sm" type="button" @click="renameCurrentDraft" :disabled="renamingDraft">命名</button>
++        <Teleport :key="standalone ? 'rail-history' : 'inline-history'" defer :disabled="!standalone" to="#assistant-history">
++          <section class="agent-panel draft-panel">
++            <div class="agent-panel-head">
++              <strong>历史对话</strong>
++              <button v-if="!standalone" class="mini-link" type="button" :disabled="running" @click="newConversation">＋ 新对话</button>
+             </div>
+-            <a v-if="feishuUrl" class="feishu-link" :href="feishuUrl" target="_blank" rel="noreferrer">打开飞书文档</a>
+-          </details>
+-          <input v-model="historySearch" class="webchat-search" placeholder="搜索历史对话" aria-label="搜索历史对话" />
+-          <div v-if="filteredDrafts.length" class="draft-list">
+-            <div
+-              v-for="draft in filteredDrafts"
+-              :key="draft.id"
+-              class="draft-row"
+-              :class="{ active: lastDraft?.id === draft.id }">
+-              <button type="button" class="draft-open" @click="openDraft(draft)">
+-                <span>{{ draft.title || draft.task_type }}</span>
+-                <small>#{{ draft.id }} · {{ formatTime(draft.updated_at || draft.created_at) }} · {{ draftSessionMeta(draft) }}</small>
+-              </button>
+-              <button
+-                type="button"
+-                class="draft-delete"
+-                title="删除会话"
+-                :disabled="deletingDraftIds.has(draft.id)"
+-                @click.stop="deleteDraft(draft)">
+-                {{ deletingDraftIds.has(draft.id) ? '...' : '×' }}
+-              </button>
++            <details v-if="lastDraft" class="current-draft"><summary>当前会话设置</summary>
++              <input
++                class="session-title-input"
++                v-model="sessionTitle"
++                :disabled="renamingDraft"
++                @blur="renameCurrentDraft"
++                @keydown.enter.prevent="renameCurrentDraft" />
++              <small>会话 #{{ lastDraft.id }} · {{ currentSessionMeta }}</small>
++              <div class="draft-actions">
++                <button class="btn btn-ghost btn-sm" type="button" @click="copyLastReply" :disabled="!lastReply">复制</button>
++                <button class="btn btn-ghost btn-sm" type="button" @click="renameCurrentDraft" :disabled="renamingDraft">命名</button>
++              </div>
++              <a v-if="feishuUrl" class="feishu-link" :href="feishuUrl" target="_blank" rel="noreferrer">打开飞书文档</a>
++            </details>
++            <input v-model="historySearch" class="webchat-search" placeholder="搜索历史对话" aria-label="搜索历史对话" />
++            <div v-if="filteredDrafts.length" class="draft-list">
++              <div
++                v-for="draft in filteredDrafts"
++                :key="draft.id"
++                class="draft-row"
++                :class="{ active: lastDraft?.id === draft.id }">
++                <button type="button" class="draft-open" @click="openDraft(draft)">
++                  <span>{{ draft.title || draft.task_type }}</span>
++                  <small>#{{ draft.id }} · {{ formatTime(draft.updated_at || draft.created_at) }} · {{ draftSessionMeta(draft) }}</small>
++                </button>
++                <button
++                  type="button"
++                  class="draft-delete"
++                  title="删除会话"
++                  :disabled="deletingDraftIds.has(draft.id)"
++                  @click.stop="deleteDraft(draft)">
++                  {{ deletingDraftIds.has(draft.id) ? '...' : '×' }}
++                </button>
++              </div>
+             </div>
+-          </div>
+-          <div v-else class="agent-empty">{{historySearch?'没有匹配的对话':'暂无历史对话'}}</div>
+-        </section>
++            <div v-else class="agent-empty">{{historySearch?'没有匹配的对话':'暂无历史对话'}}</div>
++          </section>
++        </Teleport>
+       </aside>
+     </section>
+ 
+     <WorkStudio v-if="studioReady&&workMounted" v-show="studioMode==='work'" ref="workRef"
+-      :visible="studioMode==='work'" :state="workspace" :styles="accountStyleOptions" :skills="allSkills"
++      :visible="studioMode==='work'" :standalone="standalone" :state="workspace" :styles="accountStyleOptions" :skills="allSkills"
+       :styles-loading="stylesLoading" :styles-error="stylesError" :style-reference="selectedStyleReference"
+       :valid="studioValid" :flush="flushStudio" :read-file="readFileAsBase64" @load-styles="loadAccountStyleOptions" @skills="openSkills"/>
+@@ -509,4 +526,13 @@ import { useWorkspaceStorage } from './project-agent/studio/storage'
+ import { builtInSkills, selectedSkills, skillContext } from './project-agent/studio/skills.mjs'
+ import './project-agent/studio/studio.css'
++import AssistantRail from './project-agent/studio/AssistantRail.vue'
++import AssistantWindowTools from './project-agent/studio/AssistantWindowTools.vue'
++import { workModes } from './project-agent/studio/model.mjs'
++
++const props = defineProps({
++  standalone: Boolean, currentUser: Object, themes: Array, activeTheme: String,
++  allowFinder: Boolean, allowSignOut: Boolean
++})
++defineEmits(['changeTheme', 'openFinder', 'signOut'])
+ 
+ const taskLabels = {
+@@ -669,4 +695,18 @@ const { showToast } = useToast()
+ const {state:workspace,ready:studioReady,valid:studioValid,flush:flushStudio,saving:studioSaving,warning:studioWarning}=useWorkspaceStorage()
+ const workRef=ref(null),skillRef=ref(null),workMounted=ref(false),studioMode=ref('chat')
++function startAssistantChat() {
++  if (running.value) return
++  newConversation()
++  weeklyOpen.value = false
++  traceOpen.value = false
++  historySearch.value = ''
++  nextTick(() => composerInputRef.value?.focus())
++}
++function openAssistantCapability(id) {
++  const capability = agentCapabilities.find(item => item.id === id)
++  if (running.value || !capability) return
++  if (id !== 'weekly_report') weeklyOpen.value = false
++  selectCapability(capability)
++}
+ const chatSkillIds=ref([]),allSkills=computed(()=>[...workspace.value.skills,...builtInSkills])
+ const chatSkills=computed(()=>selectedSkills(allSkills.value,chatSkillIds.value))
+@@ -683,6 +723,20 @@ function switchStudio(mode){
+ watch(studioReady,ready=>{
+   if(!ready||!studioValid())return
++  const work = props.standalone && new URL(window.location.href).searchParams.get('work')
++  if (work && workModes.some(item => item.id === work)) {
++    goWork(work)
++    return
++  }
+   try{if(sessionStorage.getItem('usagi_assistant_mode:'+currentAuthSignature())==='work')switchStudio('work')}catch{}
+ })
++// Only the type of work is shareable. Draft IDs, topics and prompts stay private.
++watch([studioMode, () => workspace.value.mode, () => props.standalone, studioReady], () => {
++  if (!props.standalone || !studioReady.value || !studioValid()) return
++  const url = new URL(window.location.href)
++  if (url.pathname !== '/assistant') return
++  if (studioMode.value === 'work') url.searchParams.set('work', workspace.value.mode)
++  else url.searchParams.delete('work')
++  if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url)
++}, { flush: 'post' })
+ function goWork(kind){
+   if(!workRef.value?.busy)workspace.value.mode=kind
+@@ -4441,2 +4495,4 @@ onBeforeUnmount(() => {
+ }
+ </style>
++
++<style src="./project-agent/studio/standalone.css"></style>
+diff --git a/src/modules/ScheduleModule.vue b/src/modules/ScheduleModule.vue
+index d6921b1f74f8de6e5a54995abb5ba6490560af45..fcd231b2a0ae16935467a3e3d692d1c04c3198af 100644
+--- a/src/modules/ScheduleModule.vue
++++ b/src/modules/ScheduleModule.vue
+@@ -3,4 +3,16 @@
+     <ToolNav v-model="scheduleSection" :items="scheduleViews" name="排期视图" class="planner-nav">
+       <div v-if="scheduleSection !== DEPARTMENT_TODO_TAB" class="planner-actions">
++        <DeskMenu v-if="desktop && canViewAllGroups && scheduleSection !== 'account'" label="切换内容小组" class="planner-group-trigger">
++          <template #trigger><UsersRound :size="15"/>{{ activeGroupLabel }}</template>
++          <template #default="{ close }">
++            <div class="planner-groups" role="group" aria-label="内容小组">
++              <button v-for="g in scheduleViewGroups" :key="g.id" type="button" class="group-tab"
++                :aria-pressed="activeGroup === g.id" :class="{ active: activeGroup === g.id }"
++                @click="activeGroup = g.id; close()">
++                <i aria-hidden="true"></i>{{ g.label }}
++              </button>
++            </div>
++          </template>
++        </DeskMenu>
+         <label v-if="viewMode === 'week'" class="planner-compact">
+           <input type="checkbox" v-model="compactWeek" />
+@@ -20,5 +32,5 @@
+       </div>
+     </ToolNav>
+-    <div v-if="canViewAllGroups && ![DEPARTMENT_TODO_TAB, 'account'].includes(scheduleSection)"
++    <div v-if="!desktop && canViewAllGroups && ![DEPARTMENT_TODO_TAB, 'account'].includes(scheduleSection)"
+       class="planner-groups" role="group" aria-label="内容小组">
+       <button v-for="g in scheduleViewGroups" :key="g.id" type="button" class="group-tab"
+@@ -372,4 +384,5 @@
+       <div class="week-nav">
+         <div class="planner-dates">
++          <span v-if="desktop && !canViewAllGroups" class="planner-current-group"><UsersRound :size="14"/>{{ activeGroupLabel }}</span>
+           <button type="button" class="week-arrow" aria-label="上一周" @click="weekOffset--"><ChevronLeft :size="16"/></button>
+           <strong class="week-label">{{ weekRangeLabel }}</strong>
+@@ -392,7 +405,7 @@
+         </button>
+         <PlannerSearch v-model="weekQuery" label="搜索当前五周的排期" placeholder="账号、选题或成员"/>
+-        <button class="account-order-trigger" type="button" :disabled="accountOrderLoading" @click="openAccountOrderModal">
++        <button class="account-order-trigger" type="button" title="账号排序" aria-label="账号排序" :disabled="accountOrderLoading" @click="openAccountOrderModal">
+           <SlidersHorizontal :size="15" />
+-          {{ accountOrderLoading ? '同步中…' : (sharedHiddenAccounts.length ? `账号排序 · 已隐藏 ${sharedHiddenAccounts.length}` : '账号排序') }}
++          <span class="account-order-label">{{ accountOrderLoading ? '同步中…' : (sharedHiddenAccounts.length ? `账号排序 · 已隐藏 ${sharedHiddenAccounts.length}` : '账号排序') }}</span>
+         </button>
+       </div>
+@@ -929,4 +942,7 @@
+ 
+ <script setup>
++import DeskMenu from '../components/DeskMenu.vue'
++import { useDeskLayout } from '../composables/useDeskLayout.js'
++
+ import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+ import {
+@@ -2281,4 +2297,5 @@ const departmentLanes = computed(() => visibleTodoGroups.value.map(group => ({
+ })))
+ const lastContentGroup = ref(activeGroup.value)
++const desktop = useDeskLayout()
+ const scheduleViews = computed(() => {
+   const sections = [
+diff --git a/src/modules/TrafficPlanModule.vue b/src/modules/TrafficPlanModule.vue
+index 47be2ab484cc9e3a69a6c4c9874eddf55508590e..94a50a0daf66a9e10bd1b5561b65c902a4c4497b 100644
+--- a/src/modules/TrafficPlanModule.vue
++++ b/src/modules/TrafficPlanModule.vue
+@@ -72,6 +72,9 @@
+       <div class="tp-main">
+         <template v-if="selectedProject">
+-          <section class="tp-paper tp-summary">
++          <section class="tp-paper tp-summary" :class="{ 'tp-summary-desk': desktop }">
+             <header>
++              <div v-if="desktop" class="tp-dial" :style="ringStyle(overviewProgress)" aria-hidden="true">
++                <CirclePlay :size="21" />
++              </div>
+               <div class="tp-title">
+                 <div>
+@@ -84,4 +87,5 @@
+                 </p>
+               </div>
++              <i v-if="desktop" class="tp-mascot" aria-hidden="true"></i>
+               <div class="tp-title-actions">
+                 <button class="tp-button" type="button" @click="openEditProject(selectedProject)"><PencilLine :size="14"/>编辑项目</button>
+@@ -97,5 +101,5 @@
+             <div class="tp-numbers">
+               <div class="tp-play">
+-                <span>总播放进度 <b>{{ formatPercent(overviewProgress) }}</b></span>
++                <span>总播放进度 <b>{{ desktop && !selectedProject.targetMetrics.play ? '未设目标' : formatPercent(overviewProgress) }}</b></span>
+                 <strong>{{ formatWan(selectedProject.currentMetrics.play) }} <em>/ {{ formatWan(selectedProject.targetMetrics.play) }}</em></strong>
+                 <span class="tp-track" :title="'申请播放 ' + formatWan(selectedProject.appliedMetrics.play)">
+@@ -104,13 +108,13 @@
+                 </span>
+               </div>
+-              <div><span>一期申请进度</span>
+-                <strong>{{ formatPercent(projectPhaseOneProgress(selectedProject)) }}</strong>
++              <div><span><TrendingUp v-if="desktop" :size="15"/>一期申请进度</span>
++                <strong>{{ desktop && !selectedProject.targetMetrics.play ? '—' : formatPercent(projectPhaseOneProgress(selectedProject)) }}</strong>
+                 <small>已申请 {{ formatWan(projectPhaseOneApplied(selectedProject)) }}</small>
+               </div>
+-              <div><span>实时 CPM</span>
++              <div><span><Gauge v-if="desktop" :size="15"/>实时 CPM</span>
+                 <strong :class="{high: projectTargetCpm(selectedProject) > 0 && packageCpm(selectedProject) > projectTargetCpm(selectedProject)}">{{ formatCpm(packageCpm(selectedProject)) }}</strong>
+                 <small>目标 {{ formatNumber(projectTargetCpm(selectedProject)) }}</small>
+               </div>
+-              <div><span>项目毛利率</span>
++              <div><span><Coins v-if="desktop" :size="15"/>项目毛利率</span>
+                 <strong :class="{high:projectGrossMargin(selectedProject)<0}">{{ formatPercent(projectGrossMargin(selectedProject)) }}</strong>
+                 <small>维护成本 {{ formatMoney(selectedProject.maintenanceCost) }}</small>
+@@ -119,4 +123,7 @@
+             <footer>
+               <span>累计申请 {{ formatWan(selectedProject.appliedMetrics.play) }}</span>
++              <span v-if="desktop && selectedProject.targetMetrics.play" class="tp-gap-label">
++                {{ projectPlayGap(selectedProject) > 0 ? '距目标还差 ' + formatWan(projectPlayGap(selectedProject)) : '播放已达标' }}
++              </span>
+               <span class="tp-legend"><i></i> 申请 <b></b> 实际</span>
+               <template v-if="monitorViewMode !== 'group'">
+@@ -150,5 +157,5 @@
+           </section>
+ 
+-          <section class="tp-executions tp-paper">
++          <section class="tp-executions tp-paper" :class="{ 'tp-compact': desktop && executionRows.length <= 3 }">
+             <header>
+               <h4>{{ monitorViewMode === 'group' ? '本组账号' : '账号执行' }}</h4>
+@@ -175,5 +182,5 @@
+               </div>
+             </header>
+-            <ExecutionRows ref="executionList" :rows="executionRows" :gap="matrixViewMode==='gap'" :project-id="selectedProject.projectId"
++            <ExecutionRows ref="executionList" :single="singleAccount" :rows="executionRows" :gap="matrixViewMode==='gap'" :project-id="selectedProject.projectId"
+               @cover="startGapApply" @apply="startApply">
+               <template #tracking="{execution}">
+@@ -188,5 +195,5 @@
+                      <div v-if="canEditExecutionLink(execution)" class="traffic-exec-link-editor">
+                        <textarea
+-                         class="inp"
++                         class="inp" aria-label="发布文案"
+                          rows="2"
+                          :value="executionLinkValue(execution)"
+@@ -838,4 +845,5 @@ import {
+ } from './traffic-plan/formatters'
+ import { computed, defineAsyncComponent, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
++import { useDeskLayout } from '../composables/useDeskLayout.js'
+ import { usePolling } from '../composables/usePolling'
+ import { useConfirm } from '../composables/useConfirm'
+@@ -844,5 +852,5 @@ import { USAGI_TASK_TYPES } from '../composables/usagiTasks.mjs'
+ import { staggerReveal, springPop } from '../utils/motion'
+ import {
+-  Activity, Archive, ArrowDownWideNarrow, CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronsDownUp,
++  Activity, Archive, ArrowDownWideNarrow, CirclePlay, Coins, Gauge, TrendingUp, CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronsDownUp,
+   ChevronsUpDown, CloudDownload, Database, Ellipsis, KeyRound, Layers3, LayoutGrid, List, ListChecks, Maximize2,
+   PencilLine, Plus, RefreshCw, Search, Send, Trash2, UsersRound, X
+@@ -1345,4 +1353,7 @@ const projectCards = computed(() => visibleProjects.value.map(project => {
+   }
+ }))
++const desktop = useDeskLayout()
++const singleAccount = computed(() => desktop.value && monitorViewMode.value !== 'group'
++  && matrixViewMode.value === 'full' && selectedProject.value?.executions?.length === 1)
+ const selectedRisk = computed(() => projectRiskState(selectedProject.value))
+ const overviewProgress = computed(() => progress(selectedProject.value?.currentMetrics?.play, selectedProject.value?.targetMetrics?.play))
+@@ -5592,2 +5603,3 @@ onMounted(() => {
+ <style scoped src="./traffic-plan/styles/violet-and-matrix.css"></style>
+ <style scoped src="./traffic-plan/styles/desk.css"></style>
++<style src="./traffic-plan/styles/project.css"></style>
+diff --git a/src/modules/XgltDashboardModule.vue b/src/modules/XgltDashboardModule.vue
+index 45fb1cfe1cd850edbe3a95070a4f06f4a529a198..7588b84d372db38ef7478c3c42e3a99a51818cec 100644
+--- a/src/modules/XgltDashboardModule.vue
++++ b/src/modules/XgltDashboardModule.vue
+@@ -13,5 +13,5 @@
+       </div>
+       <div class="hero-actions">
+-        <span :class="['auth-pill', data.authorized && !data.needs_reauth ? 'online' : 'offline']">
++        <span :title="latestLabel" :class="['auth-pill', data.authorized && !data.needs_reauth ? 'online' : 'offline']">
+           <i></i>{{ data.needs_reauth ? 'ERP 需重新授权' : (data.authorized ? 'ERP 已连接' : 'ERP 待连接') }}
+         </span>
+@@ -26,12 +26,20 @@
+         <strong class="scope-heading"><CalendarRange :size="15"/>统计区间</strong>
+         <div class="preset-tabs">
+-          <button v-for="item in presets" :key="item.id" :class="{ active: preset === item.id }" @click="selectPreset(item.id)">{{ item.label }}</button>
+-        </div>
+-        <div class="date-range">
+-          <input type="date" aria-label="统计开始日期" v-model="period.start_date" @change="useCustomRange" />
+-          <span class="range-sep">至</span>
+-          <input type="date" aria-label="统计结束日期" v-model="period.end_date" @change="useCustomRange" />
+-          <button class="btn-query" @click="applyPeriod">查询</button>
++          <button v-for="item in (desktop ? presets.filter(p => p.id !== 'custom') : presets)" :key="item.id" :class="{ active: preset === item.id }" @click="selectPreset(item.id)">{{ item.label }}</button>
+         </div>
++        <DeskMenu :inline="!desktop" label="自定义统计区间" class="xglt-stat-date"
++          :class="{ selected: preset === 'custom' }" :title="'统计区间 ' + period.start_date + ' 至 ' + period.end_date">
++          <template #trigger>
++            <CalendarRange :size="15" /><span>{{ shortPeriod(period) }}</span>
++          </template>
++          <template #default="{ close }">
++            <div class="date-range">
++              <input type="date" aria-label="统计开始日期" v-model="period.start_date" @change="useCustomRange" />
++              <span class="range-sep">至</span>
++              <input type="date" aria-label="统计结束日期" v-model="period.end_date" @change="useCustomRange" />
++              <button class="btn-query" @click="applyPeriod(); close()">查询</button>
++            </div>
++          </template>
++        </DeskMenu>
+       </div>
+ 
+@@ -41,12 +49,22 @@
+         </div>
+         <div class="publish-filter-controls">
+-          <input type="date" v-model="publishPeriod.start_date" aria-label="发布开始日期" />
+-          <span class="range-sep">至</span>
+-          <input type="date" v-model="publishPeriod.end_date" aria-label="发布结束日期" />
+-          <button class="publish-filter-apply" @click="applyPublishPeriod">应用</button>
+-          <button v-if="publishPeriod.start_date || publishPeriod.end_date" class="ghost" @click="clearPublishPeriod">清除</button>
+-          <small v-if="!publishPeriod.start_date && !publishPeriod.end_date">不限发布时间</small>
+-          <span class="results-scope" role="status">{{ loading ? '正在更新' : unappliedDates ? '日期待应用' : data.latest ? latestLabel : '' }}</span>
+-          <button class="export-button" :disabled="exporting || loading || !data.latest || unappliedDates || requestFailed" @click="exportCurrentTable"><Download :size="14"/>{{ exporting ? '导出中…' : '导出表格' }}</button>
++          <DeskMenu :inline="!desktop" label="按发布日期筛选" class="xglt-publish-date" align="end"
++            :class="{ selected: publishPeriod.start_date || publishPeriod.end_date }">
++            <template #trigger>
++              <CalendarDays :size="15" /><span>发布 · {{ shortPeriod(publishPeriod) }}</span>
++            </template>
++            <template #default="{ close }">
++              <div class="publish-date-fields" :style="desktop ? undefined : { display: 'contents' }">
++                <input type="date" v-model="publishPeriod.start_date" aria-label="发布开始日期" />
++                <span class="range-sep">至</span>
++                <input type="date" v-model="publishPeriod.end_date" aria-label="发布结束日期" />
++                <button class="publish-filter-apply" @click="applyPublishPeriod(); close()">应用</button>
++                <button v-if="publishPeriod.start_date || publishPeriod.end_date" class="ghost" @click="clearPublishPeriod(); close()">清除</button>
++                <small v-if="!publishPeriod.start_date && !publishPeriod.end_date">不限发布时间</small>
++              </div>
++            </template>
++          </DeskMenu>
++          <span class="results-scope" :class="{ pending: unappliedDates || loading }" :title="latestLabel" role="status">{{ loading ? '正在更新' : unappliedDates ? '日期待应用' : data.latest ? latestLabel : '' }}</span>
++          <button class="export-button" :title="unappliedDates ? '请先应用日期，再导出表格' : '导出表格'" :disabled="exporting || loading || !data.latest || unappliedDates || requestFailed" @click="exportCurrentTable"><Download :size="14"/>{{ exporting ? '导出中…' : '导出表格' }}</button>
+         </div>
+       </div>
+@@ -234,4 +252,7 @@
+ 
+ <script setup>
++import DeskMenu from '../components/DeskMenu.vue'
++import { useDeskLayout } from '../composables/useDeskLayout.js'
++
+ import { CalendarDays, CalendarRange, Download, Link2, LoaderCircle, RefreshCw } from 'lucide-vue-next'
+ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+@@ -250,4 +271,5 @@ const accountGroup = ref('content_six')
+ const dimension = ref('creator')
+ const defaultAccountGroups = [{ id: 'content_six', label: '内容六组' }, { id: 'tech', label: '技术组' }]
++const desktop = useDeskLayout()
+ const presets = [{ id: 'month', label: '本月' }, { id: 'yesterday', label: '昨日' }, { id: 'lastMonth', label: '上月' }, { id: '7d', label: '近7天' }, { id: '30d', label: '近30天' }, { id: 'year', label: '今年' }, { id: 'custom', label: '自定义' }]
+ const preset = ref('month')
+@@ -258,4 +280,13 @@ const appliedDates = ref('')
+ const dateKey = () => [period.start_date,period.end_date,publishPeriod.start_date,publishPeriod.end_date].join('|')
+ const unappliedDates = computed(() => appliedDates.value && appliedDates.value !== dateKey())
++function shortPeriod({ start_date: from, end_date: to }) {
++  if (!from && !to) return '不限'
++  if (!from || !to) return from ? from + ' 起' : '截至 ' + to
++  if (from === to) return from
++  const short = date => date.slice(5).replace('-', '/')
++  return from.slice(0, 4) === to.slice(0, 4)
++    ? from.slice(0, 4) + ' · ' + short(from) + ' – ' + short(to)
++    : from + ' – ' + to
++}
+ const showSnapshot = computed(() => Boolean(!loading.value && !requestFailed.value && data.latest))
+ const recentPeriods = computed(() => (data.available_periods || []).filter(row => row.start_date && row.end_date).slice(0,3))
+diff --git a/src/modules/project-agent/studio/WorkStudio.vue b/src/modules/project-agent/studio/WorkStudio.vue
+index 64827c7556895fadc8b86f8bdaa722049f64567a..a10b7fa3b77201a904b9060d382841d1edf51eb3 100644
+--- a/src/modules/project-agent/studio/WorkStudio.vue
++++ b/src/modules/project-agent/studio/WorkStudio.vue
+@@ -1,20 +1,22 @@
+ <template>
+   <section class="uw-work uw-ui" aria-label="乌萨奇工作">
+-    <header class="uw-work-head uw-row">
+-      <div class="uw-work-modes" aria-label="工作类型">
+-        <button v-for="item in workModes" :key="item.id" :aria-pressed="p.kind===item.id" :disabled="busy" @click="changeMode(item.id)">
+-          <component :is="modeIcons[item.id]"/>{{ item.title }}
+-        </button>
+-      </div>
+-      <div class="uw-project-pick uw-row uw-right">
+-        <FolderOpen/>
+-        <select :value="p.id" :disabled="busy" aria-label="项目历史" @change="openProject(projects.find(item=>item.id===$event.target.value))">
+-          <option v-for="item in projects" :key="item.id" :value="item.id">{{ projectName(item) }}</option>
+-        </select>
+-        <button class="uw-icon" :disabled="busy" title="重命名项目" aria-label="重命名项目" @click="rename"><PencilLine/></button>
+-        <button class="uw-icon" :disabled="busy" title="删除当前项目" aria-label="删除当前项目" @click="remove"><Trash2/></button>
+-      </div>
+-      <button class="uw-btn" :disabled="busy" @click="createProject()"><Plus/>新项目</button>
+-    </header>
++    <Teleport :key="standalone ? 'rail-project-tools' : 'inline-project-tools'" defer :disabled="!standalone" to="#assistant-project-tools">
++      <header class="uw-work-head uw-row">
++        <div class="uw-work-modes" aria-label="工作类型">
++          <button v-for="item in workModes" :key="item.id" :aria-pressed="p.kind===item.id" :disabled="busy" @click="changeMode(item.id)">
++            <component :is="modeIcons[item.id]"/>{{ item.title }}
++          </button>
++        </div>
++        <div class="uw-project-pick uw-row uw-right">
++          <FolderOpen/>
++          <select :value="p.id" :disabled="busy" aria-label="项目历史" @change="openProject(projects.find(item=>item.id===$event.target.value))">
++            <option v-for="item in projects" :key="item.id" :value="item.id">{{ projectName(item) }}</option>
++          </select>
++          <button class="uw-icon" :disabled="busy" title="重命名项目" aria-label="重命名项目" @click="rename"><PencilLine/></button>
++          <button class="uw-icon" :disabled="busy" title="删除当前项目" aria-label="删除当前项目" @click="remove"><Trash2/></button>
++        </div>
++        <button class="uw-btn uw-head-new" :disabled="busy" title="新项目" aria-label="新项目" @click="createProject()"><Plus/><span>新项目</span></button>
++      </header>
++    </Teleport>
+     <div class="uw-columns" :class="{wide:widePanel}">
+       <main class="uw-conversation">
+@@ -226,5 +228,5 @@ import OutlineMap from './OutlineMap.vue'
+ const props=defineProps({
+   state:Object,skills:Array,styles:Array,stylesLoading:Boolean,stylesError:String,styleReference:Function,
+-  readFile:Function,valid:Function,flush:Function,visible:Boolean
++  readFile:Function,valid:Function,flush:Function,visible:Boolean,standalone:Boolean
+ })
+ const emit=defineEmits(['skills','load-styles'])
+@@ -311,4 +313,4 @@ watch(()=>[p.value.id,props.visible],()=>{
+   nextTick(toEnd)
+ },{immediate:true})
+-defineExpose({createProject,busy,project:p})
++defineExpose({createProject,openProject,busy,project:p})
+ </script>
+diff --git a/src/modules/traffic-plan/ExecutionRows.vue b/src/modules/traffic-plan/ExecutionRows.vue
+index aba386d81bbde2a7b80315e1738c8bc3a8722892..70c73297d09ad4396ddeca9557abf9daf0809413 100644
+--- a/src/modules/traffic-plan/ExecutionRows.vue
++++ b/src/modules/traffic-plan/ExecutionRows.vue
+@@ -1,4 +1,4 @@
+ <template>
+-  <div ref="list" class="runs" :class="{cards:gap}" :aria-label="gap ? '播放差额速览' : '账号执行清单'">
++  <div ref="list" class="runs" :class="{cards:gap, single}" :aria-label="gap ? '播放差额速览' : '账号执行清单'">
+     <div v-if="!gap" class="run-grid run-captions" aria-hidden="true">
+       <span>账号 / 档期</span><span>实际播放 / 目标</span><span>播放差额</span><span>跟进状态</span><span>操作</span>
+@@ -10,4 +10,5 @@
+           :title="row.name+' · '+row.project" @click="toggle(row.id)">
+           <ChevronRight :size="15" class="fold"/>
++          <i v-if="single" class="run-avatar" aria-hidden="true">{{ Array.from(row.name)[0] }}</i>
+           <span><strong>{{ row.name }}</strong><small>{{ row.date }} · {{ row.group }}</small></span>
+         </button>
+@@ -37,5 +38,5 @@
+         <div class="context">
+           <span>{{ row.project }}</span>
+-          <span>{{ row.applicationCount ? '已申请 ' + row.applicationCount + ' 期' : '待申请' }}</span>
++          <span>{{ row.applicationCount ? '已申请 ' + row.applicationCount + ' 期' : row.planned > 0 ? '已有申请量' : '待申请' }}</span>
+           <span>申请播放 {{ formatWan(row.planned) }}</span>
+           <span v-if="gap && row.crm">{{ row.crm }}</span>
+@@ -43,5 +44,8 @@
+           <slot name="tracking" :execution="row.source"/>
+         </div>
+-        <p v-if="row.badge.title" class="hint">{{ row.badge.title }}</p>
++        <p v-if="single && row.planned > 0 && !row.actual" class="run-reminder">
++          <Info :size="16" />已有申请量，暂未记录到播放。补差额前请先核对作品链接和监控数据。
++        </p>
++        <p v-else-if="row.badge.title" class="hint">{{ row.badge.title }}</p>
+         <slot name="details" :execution="row.source"/>
+       </div>
+@@ -53,8 +57,8 @@
+ <script setup>
+ import { ref, watch, computed } from 'vue'
+-import { ChevronRight } from 'lucide-vue-next'
++import { ChevronRight, Info } from 'lucide-vue-next'
+ import { formatNumber, formatPercent, formatWan } from './formatters'
+ 
+-const props = defineProps({ rows: { type:Array, required:true }, gap:Boolean, projectId:[String,Number] })
++const props = defineProps({ rows: { type:Array, required:true }, single:Boolean, gap:Boolean, projectId:[String,Number] })
+ defineEmits(['apply','cover'])
+ const expanded = ref(new Set())
+@@ -68,5 +72,8 @@ function toggleAll() {
+   expanded.value = new Set(allOpen.value ? [] : props.rows.map(row => row.id))
+ }
+-watch(() => props.projectId, () => expanded.value.clear())
++// Open a one-account project once, without reopening it on polling or resort.
++watch([() => props.projectId, () => props.single ? props.rows[0]?.id : null], ([, singleId]) => {
++  expanded.value = new Set(singleId == null ? [] : [singleId])
++}, { immediate: true })
+ watch([() => props.projectId, () => props.gap, () => props.rows.map(row => row.id).join('|')], () => {
+   if (list.value) list.value.scrollTop = 0

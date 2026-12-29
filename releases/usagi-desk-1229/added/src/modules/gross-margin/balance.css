@@ -1,0 +1,90 @@
+/* The quote and line items set the row height. Price editing, preview and the
+   cost list scroll inside the same row without moving the export actions. */
+@media (min-width: 961px) {
+  html[data-workspace-theme] .module[data-module] .gm-desk {
+    gap: 11px;
+    .tool-nav > button { min-height: 50px; }
+    .style-workbench-native,.gross-margin-workbench-page { overflow: visible; }
+    .gm-layout.gross-margin-workspace {
+      height: auto; max-height: none; min-height: 0; gap: 12px;
+      grid-template-rows: minmax(0,auto); align-items: stretch;
+      > :is(.gm-source,.gm-out,.gm-rates) {
+        height: auto; min-height: 0; max-height: none; margin: 0; gap: 12px; align-self: stretch;
+        position: relative; inset: auto; box-sizing: border-box;
+      }
+      /* Cap the scrollable source itself. An auto grid track still uses the
+         intrinsic size of long platform tables if only its parent is capped. */
+      > .gm-source { max-height: max(450px, 100dvh - 164px); overflow: auto; }
+      > :is(.gm-out,.gm-rates) { contain: size; padding: 14px; }
+      :is(.gm-out-scroll,.gm-rates-list) { min-height: 0; }
+      .gm-quote { padding: 16px 18px 17px; }
+      .gm-quote .field-hint.idle { display: none; }
+      .gm-quote .gross-price-summary-form { gap: 15px; }
+      .gm-heading { margin: 0 0 13px; }
+      .gm-heading h2 { font-weight: 660; color: var(--text); }
+      .gm-heading h2 svg { background: var(--brand-wash); border-radius: 7px; box-sizing: content-box; padding: 5px; }
+      .gm-services { padding: 15px 18px 13px; min-height: max-content; }
+      .gm-services .gm-heading h2 svg { color: var(--secondary); background: color-mix(in srgb,var(--secondary) 10%,var(--surface)); }
+      .gm-services .gross-maintenance-table :is(th,td) { padding-block: 8px; }
+      .gm-services .gross-maintenance-table th { color: var(--text-dim); }
+      .gm-services .gross-maintenance-table tr.has-qty td.gm-col-subtotal { font-weight: 670; color: var(--primary); }
+      .gm-view { border-radius: 11px; }
+      .gm-view button { padding: 6px; font-size: 13px; min-height: 30px; }
+      .gm-results {
+        gap: 0; padding: 15px 13px; background:
+          radial-gradient(ellipse at 95% 0%, color-mix(in srgb,#edbb65 17%, transparent), transparent 60%),
+          linear-gradient(110deg, var(--brand-wash), var(--surface2));
+      }
+      .gm-results > div { gap: 4px; }
+      .gm-results strong { font-size: clamp(18px,1.9cqw,25px); overflow-wrap: anywhere; }
+      .gm-totals { padding: 14px 4px; gap: 11px; }
+      .gm-breakdown { padding-top: 12px; }
+      .gm-breakdown h3 { display: flex; color: var(--text); align-items: center; justify-content: space-between; }
+      .gm-breakdown h3 small { font-size: 12px; font-weight: 450; color: var(--text-muted); margin: 0; }
+      .gm-breakdown button { padding: 5px 4px; }
+      .gm-first-entry p { font-size: 13px; margin: 8px 0 11px; }
+      .gm-first-entry > div { display: grid; grid-template-columns: repeat(3,1fr); gap: 7px; }
+      .gm-first-entry button {
+        display: flex; justify-content: center; align-items: center; font-size: 13px;
+        border-radius: 8px; border: 1px solid var(--border); color: var(--text-dim);
+        background: var(--panel-bg-soft); min-width: 0; height: 34px;
+      }
+      .gm-first-entry button:hover { color: var(--primary); background: var(--active-bg); border-color: var(--brand-edge); }
+      :is(.gm-review,.gm-out-scroll,.gm-rates-list) { flex: 1 1 0; min-height: 118px; overflow: auto; scrollbar-width: thin; }
+      .gm-review textarea { flex: 1; min-height: 0; }
+      .gm-out footer,.gm-rates footer { padding: 11px 0 0; margin: 0; gap: 10px; }
+      .gross-result-tools { grid-template-columns: 1fr 1.06fr; gap: 8px; }
+      .gross-result-tools :is(.gross-template-entry,.gross-export-option) {
+        display: flex; align-items: center; min-width: 0; justify-content: center; padding: 9px 6px; gap: 8px;
+      }
+      .gross-export-option input { flex: none; width: 15px; height: 15px; min-height: 0; margin: 0; accent-color: var(--primary); }
+      .gross-result-tools strong { font-size: 13px; color: var(--text); }
+      .gross-result-tools small { display: block; color: var(--text-muted); line-height: 1.4; font-size: 12px; }
+      .gross-template-entry-copy { display: flex; min-width: 0; gap: 6px; }
+      .gross-template-entry-copy svg { display: none; }
+      .gross-template-entry-action { color: var(--primary); font-weight: 550; }
+      .gm-export { height: 39px; min-height: 39px; width: 100%; }
+    }
+    @container ledger (max-width: 1100px) {
+      .gm-layout.gross-margin-workspace {
+        .gm-quote,.gm-services { padding-inline: 13px; }
+        > :is(.gm-out,.gm-rates) { padding: 12px; }
+        .gross-template-entry-action { display: none; }
+        .gm-results { padding-inline: 10px; }
+        .gm-totals { padding-block: 12px; }
+      }
+    }
+  }
+}
+@media (min-width: 961px) and (max-height: 830px) {
+  html[data-workspace-theme] .module[data-module] .gm-desk .gm-layout.gross-margin-workspace {
+    .gm-heading { margin-bottom: 9px; }
+    .gm-quote,.gm-services { padding-block: 12px; }
+    .gm-services .gross-maintenance-table :is(th,td) { padding-block: 5px; }
+    .gm-results { padding-block: 11px; }
+    .gm-quote .gross-price-summary-form { gap: 10px; }
+    .gm-first-entry button { height: 28px; }
+    .gm-out { gap: 9px; }
+    .gm-out footer { gap: 8px; padding-top: 8px; }
+  }
+}

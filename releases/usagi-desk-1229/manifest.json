@@ -1,0 +1,190 @@
+{
+  "name": "usagi-desk-1229",
+  "before": {
+    "indexSHA256": "1ce2edb13a67352915055ffd8493927d9062d2a99495a43b4c3ff9e1fd12c2ad",
+    "sourceSHA256": "56e2915d4a830cbe3b16025b8c597f3c89277cf15b03b11a444c7bbc9cc4acec",
+    "numFiles": 462
+  },
+  "after": {
+    "indexSHA256": "6831a2430bc08811c67ed0601453e039706d5a36249495d32fcbe395eedcf27b",
+    "sourceSHA256": "f45c6ac41f308a111148c39d5f577762b878e77237e9d9ed927595f2c5ae291f",
+    "numFiles": 471
+  },
+  "patchSHA256": "79a389dea8bd45df6600ab37ddb14aecb5a44f378df2871c687320acd26c73db",
+  "files": [
+    {
+      "path": "src/App.vue",
+      "before": "bad0b1907aad8394062f23249a05f0e8a39366c61fef06993a4dea70f65a092b",
+      "after": "69c4dcf5a97b05d3d3e001a76b2fad7d7322a87a5eae83f11545e5b044e94401",
+      "rawSHA256": "69c4dcf5a97b05d3d3e001a76b2fad7d7322a87a5eae83f11545e5b044e94401",
+      "crlf": false
+    },
+    {
+      "path": "src/components/DeskMenu.vue",
+      "before": null,
+      "after": "b852a5e3b02d8e125a8e47cb2576ed13f8ac2ffe10a2b4cc3c935c671c2b8ab9",
+      "rawSHA256": "b852a5e3b02d8e125a8e47cb2576ed13f8ac2ffe10a2b4cc3c935c671c2b8ab9",
+      "crlf": false
+    },
+    {
+      "path": "src/composables/p0Resilience.test.mjs",
+      "before": "746b17296abbf68dde6db7d7ccc23159f7bcb0e91a7853ce65433ba7c40fe623",
+      "after": "3a0b596f79993806257f0bfdd6511633f816165e0356dcee723f7cac8f19c1a7",
+      "rawSHA256": "ac8675c0ef64d61027e4710080c9322d31495dc3027de640da1b1fd56124fdb1",
+      "crlf": true,
+      "crlfLines": [
+        506
+      ]
+    },
+    {
+      "path": "src/composables/useDeskLayout.js",
+      "before": null,
+      "after": "4fe2a393e3edf0704ffbcfd1cd134cd5140237dbbe0e9f35dd40d642a7cbd7f9",
+      "rawSHA256": "4fe2a393e3edf0704ffbcfd1cd134cd5140237dbbe0e9f35dd40d642a7cbd7f9",
+      "crlf": false
+    },
+    {
+      "path": "src/composables/useNavigation.js",
+      "before": "b9da93690ebec2b9c91889312189121c75bd7039532aaff1cd1dc3cefb603bf6",
+      "after": "a4ffc682875536d3f8eb8980b8117954103c7cf9fbe1ef733d4609c3f261e4ab",
+      "rawSHA256": "a4ffc682875536d3f8eb8980b8117954103c7cf9fbe1ef733d4609c3f261e4ab",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/AccountDataDashboardModule.vue",
+      "before": "9fae0179dabb2d8b4796a9829fcd4d8d5c30718ccfca7c8c6adaebd078d32c9c",
+      "after": "aa1167b623f86b46d3be1cd1f576978b9a704ae9aa7574d24c8b9ba3c6e45ea7",
+      "rawSHA256": "aa1167b623f86b46d3be1cd1f576978b9a704ae9aa7574d24c8b9ba3c6e45ea7",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/DeliveryDashboardModule.vue",
+      "before": "63aa4ba07c9dd71d3fcd13263c0c47f51a087bc48d4bcb120b4f3d6c4ab7ca4e",
+      "after": "2f6037428bc981b2b5dd2b01538d64687b9b5a59d540f04f83e940b0ad3a9756",
+      "rawSHA256": "2f6037428bc981b2b5dd2b01538d64687b9b5a59d540f04f83e940b0ad3a9756",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/DeliveryDateRangeFilter.vue",
+      "before": "3298f76ab7833f8d663e5e6f069ef3120c88e404318d09022364fc80d231f9b0",
+      "after": "586145be59fa8fe982b44990d2ff09851a1aed5768ef9f9846e69509da5ef44f",
+      "rawSHA256": "586145be59fa8fe982b44990d2ff09851a1aed5768ef9f9846e69509da5ef44f",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/gross-margin/balance.css",
+      "before": null,
+      "after": "22b4001710eb9719c1daae4bc003c6d72acbba29f88f0da75b4a1873e39b984b",
+      "rawSHA256": "22b4001710eb9719c1daae4bc003c6d72acbba29f88f0da75b4a1873e39b984b",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/GrossMarginModule.vue",
+      "before": "9c5d44603c7019ec693fa3b8228fe5e6b6d58c9a268f33d7c36b2da2d36e4192",
+      "after": "b8def2b32de80593ec2c4b2b9090604e86b414e1f88bd8c81f2f4a6078973fd3",
+      "rawSHA256": "b8def2b32de80593ec2c4b2b9090604e86b414e1f88bd8c81f2f4a6078973fd3",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/IdeaBoardModule.vue",
+      "before": "ef241a23bb9f6409769a1970ee64083ca334e0b2edbc005b66e206ec69cf3e1e",
+      "after": "eda8b16dcaa5494c030aefcbc308ee0458398a6e9a80cbd527fe3c38b0e3be47",
+      "rawSHA256": "eda8b16dcaa5494c030aefcbc308ee0458398a6e9a80cbd527fe3c38b0e3be47",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/ideas/collection.css",
+      "before": null,
+      "after": "1ca1bb06c39f58b21a0a04e00b73e6878f6524a57d35134faefa625852cc5705",
+      "rawSHA256": "1ca1bb06c39f58b21a0a04e00b73e6878f6524a57d35134faefa625852cc5705",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/OpsModule.vue",
+      "before": "7acecf9f9d259d2f300900a888c7993f49b2eae4ed3c60a50c2bcc2e8b54ae91",
+      "after": "b75e8fc5caa5978070efa208d1faf083324e830db30706d177c9edf099da0cbe",
+      "rawSHA256": "b75e8fc5caa5978070efa208d1faf083324e830db30706d177c9edf099da0cbe",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/project-agent/studio/AssistantRail.vue",
+      "before": null,
+      "after": "955ca6cfb56c824e34b081d89d6bca7b903ad28fe9a10e32540415be9565cf7d",
+      "rawSHA256": "955ca6cfb56c824e34b081d89d6bca7b903ad28fe9a10e32540415be9565cf7d",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/project-agent/studio/AssistantWindowTools.vue",
+      "before": null,
+      "after": "0edf25ad385ec7563382a7f3f86ec4c2bddf24f9410ae4637e4b9deecad0f103",
+      "rawSHA256": "0edf25ad385ec7563382a7f3f86ec4c2bddf24f9410ae4637e4b9deecad0f103",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/project-agent/studio/standalone.css",
+      "before": null,
+      "after": "b675ac8b52a6e069966b48b03688f5e338217438d361bf034dd5258718737745",
+      "rawSHA256": "b675ac8b52a6e069966b48b03688f5e338217438d361bf034dd5258718737745",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/project-agent/studio/WorkStudio.vue",
+      "before": "f5db66dda24eac35b705621b1caa6733d7b4fdd35d6a81700aa035a9ed310678",
+      "after": "4479d6ccea20799a5a33cc599835a4154e70edb3f86b985b1ce187060257011c",
+      "rawSHA256": "4479d6ccea20799a5a33cc599835a4154e70edb3f86b985b1ce187060257011c",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/ProjectAgentModule.vue",
+      "before": "466159155d809385af4c9a4df83ea532988c50f080b846be20ab69ffdee046f6",
+      "after": "fe4814a507c455bfd33d2a7c85cfa2e5ca4e5dda7940c4cf978f789c18e88cec",
+      "rawSHA256": "fe4814a507c455bfd33d2a7c85cfa2e5ca4e5dda7940c4cf978f789c18e88cec",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/ScheduleModule.vue",
+      "before": "7ce41dc26b6bf26beb58df5d693711995a52daeddcf1b7691069296cba02aced",
+      "after": "b36410c1bedf3ddb52479a654861ced05bd1b76fc3d4b4bdbaed351f3b55e4a7",
+      "rawSHA256": "b36410c1bedf3ddb52479a654861ced05bd1b76fc3d4b4bdbaed351f3b55e4a7",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/traffic-plan/ExecutionRows.vue",
+      "before": "2dea32b99e43f10ea9fe8c5b27e720cd09b77c3385c7254c8beda32307c5e3eb",
+      "after": "ca7b07a1676dc96322e07e40c0573acfb2874dfe5390315219a5cc37e8fa353b",
+      "rawSHA256": "ca7b07a1676dc96322e07e40c0573acfb2874dfe5390315219a5cc37e8fa353b",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/traffic-plan/styles/project.css",
+      "before": null,
+      "after": "568659b9374fce621689bbf3415483bc1548a159f77061797289b0f5b68ae4dd",
+      "rawSHA256": "568659b9374fce621689bbf3415483bc1548a159f77061797289b0f5b68ae4dd",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/TrafficPlanModule.vue",
+      "before": "c7d6b04d8e1ea9dc8fe53de28ca38171a506402d6d659c1b2989648c135ec050",
+      "after": "8834a6734aca69de53605b2cc6dc6c8bc83460cbad6685c2d41383907581a74d",
+      "rawSHA256": "8834a6734aca69de53605b2cc6dc6c8bc83460cbad6685c2d41383907581a74d",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/XgltDashboardModule.vue",
+      "before": "b5149468a6ce6302b0b7d32831b614ec5e1bdb113b51a7f9c0bd2c73b7f6c2a9",
+      "after": "4cda827c6330c4deec41da35e17d157b148b61b5b4c38fdd560557a75db87748",
+      "rawSHA256": "4cda827c6330c4deec41da35e17d157b148b61b5b4c38fdd560557a75db87748",
+      "crlf": false
+    },
+    {
+      "path": "src/styles/studio/desk.css",
+      "before": null,
+      "after": "1744ce44e4291361801eeed32c22753f3a548b730b40bbe338e03da54de45fb7",
+      "rawSHA256": "ccb1f44c169610f17f8b1b7fbfb607891d9a2c09ea6565be2dcb9fb44c01e58f",
+      "crlf": true,
+      "crlfLines": [
+        320
+      ]
+    }
+  ]
+}
