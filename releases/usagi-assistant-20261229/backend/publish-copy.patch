@@ -1,0 +1,13 @@
+--- a/server/style-workbench/lib/publish-copy.ts
++++ b/server/style-workbench/lib/publish-copy.ts
+@@ -28,5 +28,9 @@
+ };
+ 
+-export async function generatePublishCopy(input: PublishCopyInput, options: { signal?: AbortSignal } = {}): Promise<PublishCopyResult> {
++export async function generatePublishCopy(input: PublishCopyInput & { researchOnly?: boolean }, options: { signal?: AbortSignal } = {}): Promise<PublishCopyResult> {
++  if (input.researchOnly === true && input.platform === "douyin") {
++    const { researchDouyin } = require("./assistant-research.ts") as typeof import("./assistant-research");
++    return researchDouyin(input.topicHint, options);
++  }
+   const normalized = normalizePublishCopyInput(input);
+   throwIfAborted(options.signal);

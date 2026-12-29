@@ -1,0 +1,12 @@
+{
+  "base": {
+    "server/style-workbench/lib/publish-copy.ts": "283e1ff6dda6b03f7d863ab48c58faf314b956027ff50f49eb63fd609f403937"
+  },
+  "after": {
+    "server/style-workbench/lib/publish-copy.ts": "89db2d116bc5edd4be31bc183efdec50f81facb75e000b1b3b8cda3455d18931",
+    "server/style-workbench/lib/assistant-research.ts": "97a83fbdf7600e8cedec6fd7c97ba8c726008e28d39f40ea71f12aab9a9d46a1",
+    "server/style-workbench/lib/assistant-research.test.cjs": "3d151512f461cd703eeade6904267c53f23abf0e9c0e15265df9f6abdf2fc61c"
+  },
+  "patchSHA256": "bc126b2f35edbf15a4f750fbc6cbe2857ef26164eac9c3cde1a9f30617d30052",
+  "encoding": "UTF-8 LF"
+}
