@@ -1,0 +1,751 @@
+{
+  "name": "usagi-desktop-20261229",
+  "before": {
+    "indexSHA256": "07e21a39f8948490b7db5d7edfae779384c9475ee306f9461af4b8001765b6ad",
+    "sourceSHA256": "67ae8211d77cbb9eecefedd03172f8b844002650ae9a73b9280de83d062c6b9d",
+    "numFiles": 364
+  },
+  "after": {
+    "indexSHA256": "340fa82ef61b051c3183dd5e6a59601bcc5037ba98a201f06a74e352d7f2ac88",
+    "sourceSHA256": "1f1b3fcb98e54c3058d9c3f68c6f32aa99187358da29563c8aadf1d6487a1b7b",
+    "numFiles": 426
+  },
+  "patchSHA256": "5e37944088d71a7f2dfcc1de5a668a1985a0f98a83820ca14bdb7c2cbcb18b3b",
+  "files": [
+    {
+      "path": "index.html",
+      "before": "4139c84430fc3ff8c80a9425f948ec435909ed1225f6fc41a6dec2c790cfe36f",
+      "after": "7984bc5416e02be8ff1a4ff3f5f400f7f6a8a67de9f709a43465319ca4f21d9e",
+      "rawSHA256": "7984bc5416e02be8ff1a4ff3f5f400f7f6a8a67de9f709a43465319ca4f21d9e",
+      "crlf": false
+    },
+    {
+      "path": "src/App.vue",
+      "before": "d755f6c3fcc9b7266fb011cab73f316d3f5aab4e9ad5fcc8a5213c7ec7b35291",
+      "after": "f01f397f3b2342943a54f77fdf55153c131a4c36c0120605b52cbfa641b437b7",
+      "rawSHA256": "f01f397f3b2342943a54f77fdf55153c131a4c36c0120605b52cbfa641b437b7",
+      "crlf": false
+    },
+    {
+      "path": "src/assets/workspace/usagi-golden.webp",
+      "before": null,
+      "after": "262dc994fd99e0886a067a92ffbc39b5d2c532c24f98714c6da6b06b49ac7703",
+      "rawSHA256": "262dc994fd99e0886a067a92ffbc39b5d2c532c24f98714c6da6b06b49ac7703",
+      "crlf": false
+    },
+    {
+      "path": "src/assets/workspace/usagi-lunch.webp",
+      "before": null,
+      "after": "35580b1849193efee92b38c8f02a9848ffc1638c04d23a994e2e27424dd82089",
+      "rawSHA256": "35580b1849193efee92b38c8f02a9848ffc1638c04d23a994e2e27424dd82089",
+      "crlf": false
+    },
+    {
+      "path": "src/assets/workspace/usagi-midnight.webp",
+      "before": null,
+      "after": "caed1c46e05972c8f39b5314e1fccf0e2ed01a734cf0ed80600a5eb457061435",
+      "rawSHA256": "caed1c46e05972c8f39b5314e1fccf0e2ed01a734cf0ed80600a5eb457061435",
+      "crlf": false
+    },
+    {
+      "path": "src/assets/workspace/usagi-painter.webp",
+      "before": null,
+      "after": "b4e58eb84da71d61e14c565ed3b7cb60a34c5f355f3e1b99f3e4853aeba4eb8f",
+      "rawSHA256": "b4e58eb84da71d61e14c565ed3b7cb60a34c5f355f3e1b99f3e4853aeba4eb8f",
+      "crlf": false
+    },
+    {
+      "path": "src/assets/workspace/usagi-teatime.webp",
+      "before": null,
+      "after": "2ea8a433bbacab9bee17e01afe6f0df03ab070df72d1b313d325445112291ec2",
+      "rawSHA256": "2ea8a433bbacab9bee17e01afe6f0df03ab070df72d1b313d325445112291ec2",
+      "crlf": false
+    },
+    {
+      "path": "src/assets/workspace/usagi-twilight.webp",
+      "before": null,
+      "after": "ff15a7f4de0fda8926c9d9e1d0d88a82a0f695de708ba3e39bb6d523445af390",
+      "rawSHA256": "ff15a7f4de0fda8926c9d9e1d0d88a82a0f695de708ba3e39bb6d523445af390",
+      "crlf": false
+    },
+    {
+      "path": "src/assets/workspace/usagi-valley.webp",
+      "before": null,
+      "after": "0fc5686b0ff7d18c5f5c5734f2afba0c8e2b0af3502c4c505375c00c68884934",
+      "rawSHA256": "0fc5686b0ff7d18c5f5c5734f2afba0c8e2b0af3502c4c505375c00c68884934",
+      "crlf": false
+    },
+    {
+      "path": "src/components/BaseToast.vue",
+      "before": "abdcb2db7d6d4a6c4aded2770e9f6c4b9d90f30d4ae2807d5bac63fe806e0d64",
+      "after": "3cf392736764369c67e0236298d9408b479af47489a7982f66f4c4c18e1c66a5",
+      "rawSHA256": "370117de76fcc9f9e11eb91a144a8496848cac56ef2453a8fa39e60ebafd9f05",
+      "crlf": true
+    },
+    {
+      "path": "src/components/ChatBubble.vue",
+      "before": "2b0b59c1dcb19474a309a504f1c6b9648db066dc3491ae315f150136175b6a72",
+      "after": "00463f5f9e6a30121d92fab35605f2caa74143502b834984fabca42649434278",
+      "rawSHA256": "00463f5f9e6a30121d92fab35605f2caa74143502b834984fabca42649434278",
+      "crlf": false
+    },
+    {
+      "path": "src/components/drawerFocus.mjs",
+      "before": null,
+      "after": "77d582f8d9e8bdeabe3ba72c7c063433cc871a0e1148be36f2a04ba37eadcd27",
+      "rawSHA256": "77d582f8d9e8bdeabe3ba72c7c063433cc871a0e1148be36f2a04ba37eadcd27",
+      "crlf": false
+    },
+    {
+      "path": "src/components/NavIcon.vue",
+      "before": "b8a75a1f88960b5ec7102504d5d78dd3cd7cdefc26acaf6b0b4bab2ca8f70cdc",
+      "after": "538c5cf07e3bd48ca03745c3cab4940af582e97bedeaeb088bb014d095adad82",
+      "rawSHA256": "538c5cf07e3bd48ca03745c3cab4940af582e97bedeaeb088bb014d095adad82",
+      "crlf": false
+    },
+    {
+      "path": "src/components/paperIcons.mjs",
+      "before": null,
+      "after": "3bd478370a88dbb4d876b18b484e82b44ee05c9ef03499ab1f4fb5029f9e751f",
+      "rawSHA256": "3bd478370a88dbb4d876b18b484e82b44ee05c9ef03499ab1f4fb5029f9e751f",
+      "crlf": false
+    },
+    {
+      "path": "src/components/ToolEmpty.vue",
+      "before": null,
+      "after": "4d2dce775c9b09ce6078b3dd811c8480e557b4a97c96f5f50b898113583d6791",
+      "rawSHA256": "4d2dce775c9b09ce6078b3dd811c8480e557b4a97c96f5f50b898113583d6791",
+      "crlf": false
+    },
+    {
+      "path": "src/components/ToolNav.vue",
+      "before": null,
+      "after": "d9f7e7a0837a7e55dca5c22b5c9f0f0ec3d85f01e6342c75590cd3d8a9873cd4",
+      "rawSHA256": "d9f7e7a0837a7e55dca5c22b5c9f0f0ec3d85f01e6342c75590cd3d8a9873cd4",
+      "crlf": false
+    },
+    {
+      "path": "src/components/UsagiCelebration.vue",
+      "before": "c759273e4de6b3213b20f1bf0fe365fa2a2b1f50bf71e34b779060ba017b7d3e",
+      "after": "8ceb9dc09c1c5aa0f13466728820af145f7d0f5f36211da548ded592edc5bb5e",
+      "rawSHA256": "8ceb9dc09c1c5aa0f13466728820af145f7d0f5f36211da548ded592edc5bb5e",
+      "crlf": false
+    },
+    {
+      "path": "src/components/WorkdayBanner.vue",
+      "before": null,
+      "after": "25fc82e2d8587baf2ae48e3dd1b2a2c7ad19715c9e4c5705d5d0a2aec0d8a626",
+      "rawSHA256": "25fc82e2d8587baf2ae48e3dd1b2a2c7ad19715c9e4c5705d5d0a2aec0d8a626",
+      "crlf": false
+    },
+    {
+      "path": "src/components/workdayIllustrations.js",
+      "before": null,
+      "after": "4099a35f318818c0c641f9f9f77cc19cbd414844970be51dfa2581fdb592840c",
+      "rawSHA256": "4099a35f318818c0c641f9f9f77cc19cbd414844970be51dfa2581fdb592840c",
+      "crlf": false
+    },
+    {
+      "path": "src/components/WorkspaceDrawer.vue",
+      "before": null,
+      "after": "2032cc65a97019b2ff6083fc4533a61e32ca011c7429d6f164f5d34d244069e6",
+      "rawSHA256": "2032cc65a97019b2ff6083fc4533a61e32ca011c7429d6f164f5d34d244069e6",
+      "crlf": false
+    },
+    {
+      "path": "src/components/WorkspaceFinder.vue",
+      "before": null,
+      "after": "d2da58d1b4460271c085d18dcd698cf0a8055b183caab67d9911674a9a80060a",
+      "rawSHA256": "d2da58d1b4460271c085d18dcd698cf0a8055b183caab67d9911674a9a80060a",
+      "crlf": false
+    },
+    {
+      "path": "src/composables/useClipboard.js",
+      "before": "c8afc21d862326c1f7499211ba3b198cfe6c5b5ecd6c3c0ff30175e33a28a2f5",
+      "after": "c836b5819ea187bd3351fbc7681aa6cdddfbe40a5207d80fa6a0a815cfe85d23",
+      "rawSHA256": "54cf29b224632754feb09902b607ef61d0f2ec2f94c5dd20ea2808584150503e",
+      "crlf": true
+    },
+    {
+      "path": "src/composables/useNavigation.js",
+      "before": "e1ffd179ea43bc729ed230d0ae0bce12e51364320ce6721c18a63528e4910099",
+      "after": "b9da93690ebec2b9c91889312189121c75bd7039532aaff1cd1dc3cefb603bf6",
+      "rawSHA256": "b9da93690ebec2b9c91889312189121c75bd7039532aaff1cd1dc3cefb603bf6",
+      "crlf": false
+    },
+    {
+      "path": "src/composables/useToast.js",
+      "before": "75d5993e83991ab1d16ae15ec040065a717c2446d68b79e00dc4d6a295e2809e",
+      "after": "5ffce4c103836d58405431d08a1718a69cb613111fcfe514bc3275b6b5d08457",
+      "rawSHA256": "5ffce4c103836d58405431d08a1718a69cb613111fcfe514bc3275b6b5d08457",
+      "crlf": false
+    },
+    {
+      "path": "src/composables/useWorkspaceLinks.js",
+      "before": null,
+      "after": "10bf698c9625b8964a4c0547b0a23291cb42be8a9c76ed72dc8a095267853f74",
+      "rawSHA256": "10bf698c9625b8964a4c0547b0a23291cb42be8a9c76ed72dc8a095267853f74",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/account-data/styles/dashboard.css",
+      "before": "88ccbfdd650e1fe4a13eb2f28da06f5da1ec21db0a846125bbdbfeec2349043b",
+      "after": "71e8478bef07b5278b4f79bf200ab1323ca09d1c6c494dd55be4b9c69d6a457c",
+      "rawSHA256": "71e8478bef07b5278b4f79bf200ab1323ca09d1c6c494dd55be4b9c69d6a457c",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/account-library.css",
+      "before": null,
+      "after": "abe5e1759570b4230651777b5f8df4df5bb43c61fe0385cf904416ddb5e9ca38",
+      "rawSHA256": "abe5e1759570b4230651777b5f8df4df5bb43c61fe0385cf904416ddb5e9ca38",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/AccountDataDashboardModule.vue",
+      "before": "9e5de26d57b10298f57952069087e4294defaa88ba1a532b067d836e8978c3c6",
+      "after": "b9eb71603834f5751c36de565af04d37d95bb687f57b709dfdd70e852b56947b",
+      "rawSHA256": "b9eb71603834f5751c36de565af04d37d95bb687f57b709dfdd70e852b56947b",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/admin/audit.css",
+      "before": null,
+      "after": "f46a8c014151e2ace0184f3c3b4ec078dba37139c505392b032e31f4ae316210",
+      "rawSHA256": "f46a8c014151e2ace0184f3c3b4ec078dba37139c505392b032e31f4ae316210",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/admin/memberFilters.mjs",
+      "before": null,
+      "after": "f137279f6ff265aa0469275dbb6eb1229959361573e4cc40cdcb220ede0c26ea",
+      "rawSHA256": "f137279f6ff265aa0469275dbb6eb1229959361573e4cc40cdcb220ede0c26ea",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/admin/memberFilters.test.mjs",
+      "before": null,
+      "after": "634b2ad578a7b8bcbc9336c7ee2e1b77806dcd36e43e796d31b1c5fd1e67fa61",
+      "rawSHA256": "634b2ad578a7b8bcbc9336c7ee2e1b77806dcd36e43e796d31b1c5fd1e67fa61",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/admin/members.css",
+      "before": null,
+      "after": "c3f4115068e435c0dd698e618220082933a1d651e885f632a36bc1d893ea1d85",
+      "rawSHA256": "c3f4115068e435c0dd698e618220082933a1d651e885f632a36bc1d893ea1d85",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/AdminUsersModule.vue",
+      "before": "34adcf64e2e42c9ff5225b59105934f7c88adc798fa51fbe565eca9ddf5706c7",
+      "after": "d22d44b6364cb0b328f7b6d81bdd9f01824b5ad624ee460787a290c86555765b",
+      "rawSHA256": "9e64a5c15ecf07ea8d23893cbb01b02d2dda48dbf1927fed6e915755cc6441aa",
+      "crlf": true
+    },
+    {
+      "path": "src/modules/DouyinHotlistFullModule.vue",
+      "before": "7da460286a0ea84fed968332e7403b89072f88d431bfe3eb94f0211b220e37ad",
+      "after": "7b0efa035ea13c9aeb681e773bf93e9e720b5766f86dfdda92bd15243084556c",
+      "rawSHA256": "7b0efa035ea13c9aeb681e773bf93e9e720b5766f86dfdda92bd15243084556c",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/DouyinHotlistLiteModule.vue",
+      "before": "904cabae37ed2337c568a422be37ee876d4b6188ed55eca88dd03b1982cd9600",
+      "after": "ec214658afc796d97ea86127014681dcb900b9185345225039844228905049f7",
+      "rawSHA256": "ec214658afc796d97ea86127014681dcb900b9185345225039844228905049f7",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/DouyinHotlistModule.vue",
+      "before": "731321e1da02fe02583f0ef90941ee6a855b00862b86557fab032a3bd7c0033d",
+      "after": "9ef8ebcb82332525286d357bac63c2aa396f4ba8c253bcd457e5074390aa1bfc",
+      "rawSHA256": "9ef8ebcb82332525286d357bac63c2aa396f4ba8c253bcd457e5074390aa1bfc",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/gross-margin/ledger.css",
+      "before": null,
+      "after": "7963cdff27c323eccddb2cc114f19a998766a3f214c4dcf980055b0f35968f2c",
+      "rawSHA256": "7963cdff27c323eccddb2cc114f19a998766a3f214c4dcf980055b0f35968f2c",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/GrossMarginModule.vue",
+      "before": "2165670510b481c81e71ee38f290d760c70485f23e60f4b2c99e96318e7486cc",
+      "after": "9c5d44603c7019ec693fa3b8228fe5e6b6d58c9a268f33d7c36b2da2d36e4192",
+      "rawSHA256": "9c5d44603c7019ec693fa3b8228fe5e6b6d58c9a268f33d7c36b2da2d36e4192",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/home/agenda.mjs",
+      "before": null,
+      "after": "e771ecf7cc8d0ee44e1e2dc4fb2073627589fdc0f27b3f533df06ec627e76117",
+      "rawSHA256": "e771ecf7cc8d0ee44e1e2dc4fb2073627589fdc0f27b3f533df06ec627e76117",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/home/agenda.test.mjs",
+      "before": null,
+      "after": "581d8e001519c883816d153ae3bfecb26f1746210113859f61c642b570b6fdca",
+      "rawSHA256": "581d8e001519c883816d153ae3bfecb26f1746210113859f61c642b570b6fdca",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/home/scenes.mjs",
+      "before": null,
+      "after": "d9d22bbd6595b034dbf5d91437d6c972647741d1fa77cf9a966707808d932a2c",
+      "rawSHA256": "d9d22bbd6595b034dbf5d91437d6c972647741d1fa77cf9a966707808d932a2c",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/home/scenes.test.mjs",
+      "before": null,
+      "after": "ad8ed35a6b413b6df7514364128c0ff91a6fc1868649388c5b82a52b1456dcd5",
+      "rawSHA256": "ad8ed35a6b413b6df7514364128c0ff91a6fc1868649388c5b82a52b1456dcd5",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/home/today.css",
+      "before": null,
+      "after": "e2c08f4dc0d270fc12c72874c62c75f458db4b13296e6ebc7502505d9dcf024d",
+      "rawSHA256": "e2c08f4dc0d270fc12c72874c62c75f458db4b13296e6ebc7502505d9dcf024d",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/home/TodayAgenda.vue",
+      "before": null,
+      "after": "97469b519f461f1dea855a0cecdc6622db23fa3022a29ff4c0161ce5b1e0aa4a",
+      "rawSHA256": "97469b519f461f1dea855a0cecdc6622db23fa3022a29ff4c0161ce5b1e0aa4a",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/home.css",
+      "before": null,
+      "after": "3eaed33a672b09bfbdc7d83aa1bb5c4d59d3118147bce1780f7add3b6c9d3815",
+      "rawSHA256": "3eaed33a672b09bfbdc7d83aa1bb5c4d59d3118147bce1780f7add3b6c9d3815",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/HotspotRankingModule.vue",
+      "before": "e9dd52f4dd1f880e7eec37e6cebd447e3fdcab0b854e4340f5a814fa89773c64",
+      "after": "0768b3b8bef2f6f221d61d0fb51590e7b622e8c7802d0579c8f93cd843ecc3b9",
+      "rawSHA256": "0768b3b8bef2f6f221d61d0fb51590e7b622e8c7802d0579c8f93cd843ecc3b9",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/IdeaBoardModule.vue",
+      "before": "45c4385d491a6e9f18d6e7a2637ab239391a3c6a0d73f03986e4b1427d12266e",
+      "after": "ef241a23bb9f6409769a1970ee64083ca334e0b2edbc005b66e206ec69cf3e1e",
+      "rawSHA256": "ef241a23bb9f6409769a1970ee64083ca334e0b2edbc005b66e206ec69cf3e1e",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/ideas/hotlist-screen.css",
+      "before": null,
+      "after": "cc77b9629aaaaa09b48f185793f3449f921265f28c4cdba97299d6671f8e474f",
+      "rawSHA256": "cc77b9629aaaaa09b48f185793f3449f921265f28c4cdba97299d6671f8e474f",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/ideas/HotlistScreen.vue",
+      "before": null,
+      "after": "5baeb52f9a22b3ee2a9344a86e7d975e923642b174152d03fa6be5f6b809c634",
+      "rawSHA256": "5baeb52f9a22b3ee2a9344a86e7d975e923642b174152d03fa6be5f6b809c634",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/ideas/idea-gallery.css",
+      "before": null,
+      "after": "c25e0d88ac1c82f2256e0935196ff0146efb06f2b7c38784fdf8b48d1e86749e",
+      "rawSHA256": "c25e0d88ac1c82f2256e0935196ff0146efb06f2b7c38784fdf8b48d1e86749e",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/ideas/IdeaActions.vue",
+      "before": "80038286f20c5549b0b278f99ef9d3b298049be6cede588e2bf3862a06f2602f",
+      "after": "aaf248d787d42806efacb27e76c76b1278fbc9963ab2508e291fd2928f2adbd8",
+      "rawSHA256": "aaf248d787d42806efacb27e76c76b1278fbc9963ab2508e291fd2928f2adbd8",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/ideas/IdeaVideoFeed.vue",
+      "before": "69afa1ebc121628947d0abc7a9f850ffe5e1c09ba1959b0c4aba8bae42f325d1",
+      "after": "09abd4918cb843d0bf643ad65533192695fc5609e06e335a8bd961cf01ac2bd3",
+      "rawSHA256": "09abd4918cb843d0bf643ad65533192695fc5609e06e335a8bd961cf01ac2bd3",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/ideas/playback.mjs",
+      "before": null,
+      "after": "78686c5050f7f58cf3e1726e416a2c9c22fbf53745409643d1535cfb2beb5b2b",
+      "rawSHA256": "78686c5050f7f58cf3e1726e416a2c9c22fbf53745409643d1535cfb2beb5b2b",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/ideas/playback.test.mjs",
+      "before": null,
+      "after": "d9335b84bbe12253465cd01d4283439c673baab490b27d7617eba45376ee8605",
+      "rawSHA256": "d9335b84bbe12253465cd01d4283439c673baab490b27d7617eba45376ee8605",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/ideas/VideoQueue.vue",
+      "before": null,
+      "after": "036a923df17ee60e6165d3d5f8912c6f162a9f02db60f8e73ca9434ba8d490c9",
+      "rawSHA256": "036a923df17ee60e6165d3d5f8912c6f162a9f02db60f8e73ca9434ba8d490c9",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/imagegen/art-studio.css",
+      "before": null,
+      "after": "2fd005229bdd9598f9a0ae5cf140b14758fca3ab389cd93180a76cfa77b13db4",
+      "rawSHA256": "2fd005229bdd9598f9a0ae5cf140b14758fca3ab389cd93180a76cfa77b13db4",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/imagegen/artwork-gallery.css",
+      "before": null,
+      "after": "117bbb5e0eacba74e6ef7b85daf18b6d06ce17a2e1a3f9da4091802c7816c48c",
+      "rawSHA256": "117bbb5e0eacba74e6ef7b85daf18b6d06ce17a2e1a3f9da4091802c7816c48c",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/imagegen/ArtworkGallery.vue",
+      "before": null,
+      "after": "26210eb1895eebdb997596d3c3129518558fcc75142a9fe3684b88e94d0be499",
+      "rawSHA256": "26210eb1895eebdb997596d3c3129518558fcc75142a9fe3684b88e94d0be499",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/imagegen/CreationStart.vue",
+      "before": null,
+      "after": "172fe4d1edb641d0f14cb63bf3691d6f76e475b28ee834d8721d222e667f6d3a",
+      "rawSHA256": "172fe4d1edb641d0f14cb63bf3691d6f76e475b28ee834d8721d222e667f6d3a",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/imagegen/creationStarters.mjs",
+      "before": null,
+      "after": "8931c034b40b803eb5b1ec45b954efe7b5772e8cbc4a1fc03eb5a6fa4c603bc9",
+      "rawSHA256": "8931c034b40b803eb5b1ec45b954efe7b5772e8cbc4a1fc03eb5a6fa4c603bc9",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/imagegen/creationStarters.test.mjs",
+      "before": null,
+      "after": "09de2c7be01c4d64697369d06b9e1d181beef3cd4f69fc765a1ba1f98fab5c29",
+      "rawSHA256": "09de2c7be01c4d64697369d06b9e1d181beef3cd4f69fc765a1ba1f98fab5c29",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/imagegen/CreativeCanvas.vue",
+      "before": "728a809a3c4a741ff1f20e1727cc733e18754a450ba55ec4b7544f6f6816f159",
+      "after": "4cad2a4609bc8eb945491c2ec828386e0c1877cb1f64e836224ba9e0e9587645",
+      "rawSHA256": "4cad2a4609bc8eb945491c2ec828386e0c1877cb1f64e836224ba9e0e9587645",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/imagegen/ImageWorkspace.vue",
+      "before": "066c68bebffd50c3b1d7e67e7e5d713ef5e284bb9c5252663bad14b5fb31e989",
+      "after": "17651491d337e5d9d1c166986295c2080c99f209b60daa9cb9e7d2dbcf08595a",
+      "rawSHA256": "17651491d337e5d9d1c166986295c2080c99f209b60daa9cb9e7d2dbcf08595a",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/ImagegenEntry.vue",
+      "before": "f9c5e816bca17c72be31e2df030b9385075365247066d4dea27b9ef67fc7dc52",
+      "after": "99e3a597a65c2c921afddae9b1cc928578a255c6b3fc21b86f240d1efe21251a",
+      "rawSHA256": "99e3a597a65c2c921afddae9b1cc928578a255c6b3fc21b86f240d1efe21251a",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/ManualHotlistPanel.vue",
+      "before": "4df082c71217129328fc4f2d508f844265ecbc704a5d12b5f08d4326f951f373",
+      "after": "48981bf01629ea37c49b7c8d4cb6cc5b783b9a4ca02c7bf1f94700656d995cc4",
+      "rawSHA256": "48981bf01629ea37c49b7c8d4cb6cc5b783b9a4ca02c7bf1f94700656d995cc4",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/MaterialModule.vue",
+      "before": "02533d3c6f451803dfd18738cf8e7b9f7dbc8a1df1afe76aa9e4668f4abd58e9",
+      "after": "66ffa0a6ce73baad6e8584a766f7c574f75062c27f2d61c778299df2a7ce782c",
+      "rawSHA256": "66ffa0a6ce73baad6e8584a766f7c574f75062c27f2d61c778299df2a7ce782c",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/materials/asset-browser.css",
+      "before": null,
+      "after": "73184173cfc79ebe172a01013de03f677c9dd082cae27c1c12f7eb04675cf5ab",
+      "rawSHA256": "73184173cfc79ebe172a01013de03f677c9dd082cae27c1c12f7eb04675cf5ab",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/materials/useMaterialLibrary.js",
+      "before": "482af05d7173a46c72ebf7dd530acdf6bd06b4120a758e6c4fb92ef802bbee90",
+      "after": "e6e64ab474c0da50f0e74ed6119b46b5abf4bd6cca8e7d4f20123fca87b4325f",
+      "rawSHA256": "e6e64ab474c0da50f0e74ed6119b46b5abf4bd6cca8e7d4f20123fca87b4325f",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/OperationLogModule.vue",
+      "before": "c34104aa0160f979e96c64931477f8d452d337a0ba6361e4d8c7c151a1207c43",
+      "after": "8cd9c0a72c2d3f387791e880a33a78538401c6604e6d4dbdcbc8a922cd97ff7e",
+      "rawSHA256": "8cd9c0a72c2d3f387791e880a33a78538401c6604e6d4dbdcbc8a922cd97ff7e",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/OpsModule.vue",
+      "before": "0d68b802cc0e7c3ec101abf81819f75e15c2e6111871e4b07a59c07fe881837a",
+      "after": "7acecf9f9d259d2f300900a888c7993f49b2eae4ed3c60a50c2bcc2e8b54ae91",
+      "rawSHA256": "7acecf9f9d259d2f300900a888c7993f49b2eae4ed3c60a50c2bcc2e8b54ae91",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/performance/goal-desk.css",
+      "before": null,
+      "after": "11e212b2a42a89079e01ef3d04316a5a62e059dc48aeb0b8cbb81bde5625b371",
+      "rawSHA256": "11e212b2a42a89079e01ef3d04316a5a62e059dc48aeb0b8cbb81bde5625b371",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/performance/ScoreCards.vue",
+      "before": null,
+      "after": "0f94c56bdbf2e9d25c3d1cc40916f737a91610e96100f6c44bcc10f3ebad0949",
+      "rawSHA256": "0f94c56bdbf2e9d25c3d1cc40916f737a91610e96100f6c44bcc10f3ebad0949",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/PmPerformanceModule.vue",
+      "before": "55e6b26827101c79eabdf9dd1b15645995e5e0e780033f2893b96d15a3e81ca6",
+      "after": "af952731a5e74203636881f0736c17bc10ddb8db7722aadc118e7c5eb6241304",
+      "rawSHA256": "af952731a5e74203636881f0736c17bc10ddb8db7722aadc118e7c5eb6241304",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/posttools/production-desk.css",
+      "before": null,
+      "after": "3472ab7fb6f1a69838773931d25e60e05c476346483c06bca9d4b14ed18dfdff",
+      "rawSHA256": "3472ab7fb6f1a69838773931d25e60e05c476346483c06bca9d4b14ed18dfdff",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/PostToolsModule.vue",
+      "before": "2bc4887dfd8df4fc8399bc27d653a1cdde5d8bd153370d3ba519f2d2ed88bd67",
+      "after": "43b8ef3b08270cb5a6f7fe57716134d14b0604655596e32b18f99d0d07136901",
+      "rawSHA256": "43b8ef3b08270cb5a6f7fe57716134d14b0604655596e32b18f99d0d07136901",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/publish-desk.css",
+      "before": null,
+      "after": "abf633b32a33a83f53867bf8f9f193d05818a8c5616fee202f3f1416d8e5f6b4",
+      "rawSHA256": "abf633b32a33a83f53867bf8f9f193d05818a8c5616fee202f3f1416d8e5f6b4",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/schedule/DepartmentTodos.vue",
+      "before": null,
+      "after": "4ebace6b8f5dbb9376c7c846178daccc9a64472e1a793eab25cb55ed4195d713",
+      "rawSHA256": "4ebace6b8f5dbb9376c7c846178daccc9a64472e1a793eab25cb55ed4195d713",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/schedule/plannerFilters.mjs",
+      "before": null,
+      "after": "2d1367916ea0d756e96987bc6a26b861ae91295aa707af7adda17cff1adeebd1",
+      "rawSHA256": "2d1367916ea0d756e96987bc6a26b861ae91295aa707af7adda17cff1adeebd1",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/schedule/plannerFilters.test.mjs",
+      "before": null,
+      "after": "d86454a7afae89fca1cf9b1b5169d4a9c8b132297e2c119596b8f0ecdd099f35",
+      "rawSHA256": "d86454a7afae89fca1cf9b1b5169d4a9c8b132297e2c119596b8f0ecdd099f35",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/schedule/PlannerSearch.vue",
+      "before": null,
+      "after": "163ec940ee9a6c1b6fd2766b423ce48afeb258ad2623a063fd9e0309ddd9b24f",
+      "rawSHA256": "163ec940ee9a6c1b6fd2766b423ce48afeb258ad2623a063fd9e0309ddd9b24f",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/schedule/styles/planner.css",
+      "before": null,
+      "after": "3d252cab7c9729eb717b806c7e8f35e3b575eb4eaf7ce211d102193410833c9f",
+      "rawSHA256": "3d252cab7c9729eb717b806c7e8f35e3b575eb4eaf7ce211d102193410833c9f",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/schedule/styles/todos.css",
+      "before": "174591c189daeb110c019ca748adbca39583645be084389b1d3865327c4a051f",
+      "after": "07e8ccf54f4a9d591c37bd77f0c4e58d4950b45d0a0991c9f09ea35ecba9ec42",
+      "rawSHA256": "07e8ccf54f4a9d591c37bd77f0c4e58d4950b45d0a0991c9f09ea35ecba9ec42",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/schedule/useScheduleBoard.js",
+      "before": "3e348a9896cbd89f291ec04d9213347ea8679f7949674d07a4a38a848bf4dfc7",
+      "after": "32fb159149b7a7d3b289554a11fa59a7c4f275ef1ac9c6d899f4e673150857aa",
+      "rawSHA256": "32fb159149b7a7d3b289554a11fa59a7c4f275ef1ac9c6d899f4e673150857aa",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/ScheduleModule.vue",
+      "before": "7af697b38904f6ea1befc744cd059a7098daa5b9a2ef949275d2746c4acafd84",
+      "after": "98b1faf11c2498ba06ef14e423d1229e065a47a4d4f538be0c3fa5d0eca929c4",
+      "rawSHA256": "98b1faf11c2498ba06ef14e423d1229e065a47a4d4f538be0c3fa5d0eca929c4",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/signed-schedule/styles/agency-planner.css",
+      "before": null,
+      "after": "bfaf81f87b13ae5395772d3c561ba50aa0dd02ad07ea1080b7792f6b6e3ede75",
+      "rawSHA256": "bfaf81f87b13ae5395772d3c561ba50aa0dd02ad07ea1080b7792f6b6e3ede75",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/SignedScheduleModule.vue",
+      "before": "920515124c207f3df3da63a1e8acd076d7f9ae362ac58600ed110862a4f83612",
+      "after": "976f9b11119fd8ac42e318464beeb4466cbf729a16e83644f93c88ec2f17e650",
+      "rawSHA256": "976f9b11119fd8ac42e318464beeb4466cbf729a16e83644f93c88ec2f17e650",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/StyleLibraryModule.vue",
+      "before": "cc3c33dfa4b1300b94b6c11e9e676496d3cddde68ee32c3a3f85be5330aeae94",
+      "after": "caff34935be82a8e31243e1c2106ef874ec836ee3745e7b19dc52af694a2d892",
+      "rawSHA256": "caff34935be82a8e31243e1c2106ef874ec836ee3745e7b19dc52af694a2d892",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/StyleProjectWorkbenchModule.vue",
+      "before": "20bf50de9a96cdd04174b8ceb5c94521f429e8ed2e6eed617dc0f9a2cef17779",
+      "after": "30894243d02ab8cc7cf7708ae3afa02a88fa193db9fa7220812d09f07368ff9f",
+      "rawSHA256": "30894243d02ab8cc7cf7708ae3afa02a88fa193db9fa7220812d09f07368ff9f",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/tools/CommentGeneratorPanel.vue",
+      "before": "fe247f1b6582a81cd82f5ddb498ce37270ca2d0d81af61b5cf90596197bd13ac",
+      "after": "253f082d5c454b9ccae26236de46ed1b53fb7c89b31bc5d2f69fe10487428c54",
+      "rawSHA256": "253f082d5c454b9ccae26236de46ed1b53fb7c89b31bc5d2f69fe10487428c54",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/tools/creative-tools.css",
+      "before": null,
+      "after": "bb69ecffa64b2db3ad192153e58345ab9870d470e4d7600dcee00821770d449f",
+      "rawSHA256": "bb69ecffa64b2db3ad192153e58345ab9870d470e4d7600dcee00821770d449f",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/ToolsModule.vue",
+      "before": "48c754fe424301f61b6e020c6d1fa853447e0f5afc4d2defd895064786fa5539",
+      "after": "c8a36d4926c2017b7f5063c59ef02f6a20d509cc4792edf05609eca9e74b8236",
+      "rawSHA256": "c8a36d4926c2017b7f5063c59ef02f6a20d509cc4792edf05609eca9e74b8236",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/traffic-plan/ExecutionRows.vue",
+      "before": null,
+      "after": "2dea32b99e43f10ea9fe8c5b27e720cd09b77c3385c7254c8beda32307c5e3eb",
+      "rawSHA256": "2dea32b99e43f10ea9fe8c5b27e720cd09b77c3385c7254c8beda32307c5e3eb",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/traffic-plan/styles/desk.css",
+      "before": null,
+      "after": "8afe96a70dce264a726ccfb7153e567d0347676653790eb399e83292df39fb5d",
+      "rawSHA256": "8afe96a70dce264a726ccfb7153e567d0347676653790eb399e83292df39fb5d",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/traffic-plan/styles/execution-rows.css",
+      "before": null,
+      "after": "67d088454a5b133ed0ce51225276d95ebcd72e9cf642758b9831ba94c5cc01f4",
+      "rawSHA256": "67d088454a5b133ed0ce51225276d95ebcd72e9cf642758b9831ba94c5cc01f4",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/TrafficPlanModule.vue",
+      "before": "cca6d6fb66425d0ef940e8d6af740f17ea6dd34d79874319b82a231c6b749361",
+      "after": "c7d6b04d8e1ea9dc8fe53de28ca38171a506402d6d659c1b2989648c135ec050",
+      "rawSHA256": "c7d6b04d8e1ea9dc8fe53de28ca38171a506402d6d659c1b2989648c135ec050",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/VideoPublishModule.vue",
+      "before": "616343dbcb357b19e2a3e174851181ce46ed5997b437de0c928e7f851f041039",
+      "after": "9a5ba18718e49f4c6a7b1716d0d1b91e12ab8db279175f818cc48257ba41666c",
+      "rawSHA256": "9a5ba18718e49f4c6a7b1716d0d1b91e12ab8db279175f818cc48257ba41666c",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/WorkflowModule.vue",
+      "before": "81c473ba66305b22fe8d4d4aa68a491bfd56c38a036d8b57f84d3e3ba759a42e",
+      "after": "fe5bb5cbedf7fab2379d13bb5e345899ee40fae116b6d1eb0d229b07928205af",
+      "rawSHA256": "fe5bb5cbedf7fab2379d13bb5e345899ee40fae116b6d1eb0d229b07928205af",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/WorkspaceHome.vue",
+      "before": null,
+      "after": "fb3ff72b235095710cf8f0d98fde53fd9f7e2dfc4b5563079f16178774e06d74",
+      "rawSHA256": "fb3ff72b235095710cf8f0d98fde53fd9f7e2dfc4b5563079f16178774e06d74",
+      "crlf": false
+    },
+    {
+      "path": "src/style.css",
+      "before": "e5350b7404be2db906c8c902d67b143b0d3d753b1cd7ce6d5dde279eac70caf1",
+      "after": "a4013511fe54334a3f9cef31768d7364d5258d0ce764652de43b8d3c02fc8b35",
+      "rawSHA256": "a4013511fe54334a3f9cef31768d7364d5258d0ce764652de43b8d3c02fc8b35",
+      "crlf": false
+    },
+    {
+      "path": "src/styles/studio/butter.css",
+      "before": null,
+      "after": "3682b91c3edc60a977b0d585ce82e9b1ec3b0a01e0c03f91fe5bebc94f479f95",
+      "rawSHA256": "3682b91c3edc60a977b0d585ce82e9b1ec3b0a01e0c03f91fe5bebc94f479f95",
+      "crlf": false
+    },
+    {
+      "path": "src/styles/studio/content.css",
+      "before": null,
+      "after": "d9bbd4a90a90e9850e72c3b6cdd244fe8cedffe2196626fc1f3127bc131b7f42",
+      "rawSHA256": "d9bbd4a90a90e9850e72c3b6cdd244fe8cedffe2196626fc1f3127bc131b7f42",
+      "crlf": false
+    },
+    {
+      "path": "src/styles/studio/dashboards.css",
+      "before": null,
+      "after": "5e20ee60b751ddbd0baa60312424f918c0a2b620d2dd2f4aacec5de69703d721",
+      "rawSHA256": "5e20ee60b751ddbd0baa60312424f918c0a2b620d2dd2f4aacec5de69703d721",
+      "crlf": false
+    },
+    {
+      "path": "src/styles/studio/entrance.css",
+      "before": null,
+      "after": "ce44412e236210589f6494c7532ffdd95dc2ff5f20842459c15a94a2f2ccf1fb",
+      "rawSHA256": "ce44412e236210589f6494c7532ffdd95dc2ff5f20842459c15a94a2f2ccf1fb",
+      "crlf": false
+    },
+    {
+      "path": "src/styles/workspace.css",
+      "before": null,
+      "after": "e198d10b51c19b580c7e2c5b569d9062802e0e0f2351cfef8c0b302d90792054",
+      "rawSHA256": "e198d10b51c19b580c7e2c5b569d9062802e0e0f2351cfef8c0b302d90792054",
+      "crlf": false
+    },
+    {
+      "path": "src/utils/chartTheme.js",
+      "before": "e07e5883cdf1b8aec15b4c03f624fa200700558f3e9772346570b2e8897e5fe9",
+      "after": "ce6c32bd056dd999dcb2d2604ffe051f03d5ac3b3484e57cb04b1723e70e15db",
+      "rawSHA256": "ce6c32bd056dd999dcb2d2604ffe051f03d5ac3b3484e57cb04b1723e70e15db",
+      "crlf": false
+    }
+  ]
+}

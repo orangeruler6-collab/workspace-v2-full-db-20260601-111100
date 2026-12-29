@@ -1,0 +1,86 @@
+.module .image-workspace.art-studio {
+  --art-width:clamp(860px,69vw,1230px);
+  --art-gap:clamp(14px,1.6vw,26px);
+  container:image-studio / inline-size;
+  border:none; border-radius:0; box-shadow:none; background:transparent; min-width:0;
+  height:100%; overflow:hidden;
+}
+.module .art-studio.image-workspace :deep(.workspace-header) {
+  background:var(--iw-card); padding:10px 14px; gap:10px; min-height:60px;
+  box-shadow:0 2px 5px #19384905; border:1px solid var(--border); border-radius:14px; flex-wrap:wrap;
+}
+.module .art-studio :deep(.workspace-header .workspace-tabs) {
+  background:none; gap:3px; padding:0; min-width:0; max-width:100%; border-radius:0; scrollbar-width:thin;
+}
+.module .art-studio :deep(.workspace-tabs button) {
+  min-height:36px; border-radius:9px; font-size:14px; font-weight:550; color:var(--text-dim);
+  padding:7px 11px; align-items:center; white-space:nowrap;
+}
+.module .art-studio :deep(.workspace-header .workspace-tabs button.active) {
+  background:var(--accent-soft,var(--success-bg)); color:var(--primary); box-shadow:none; font-weight:700;
+}
+.module .art-studio :deep(.workspace-header .workspace-tabs button:hover:not(.active)) { background:var(--iw-soft); color:var(--text); }
+.module .art-studio :deep(.workspace-tabs button span) { color:var(--iw-muted); font-size:12px; }
+.module .art-studio :deep(.workspace-header .header-actions) { margin-left:auto; min-width:0; gap:8px; }
+.module .art-studio :deep(.header-actions>button) { padding:8px 10px; border-radius:9px; font-weight:500; }
+.module .art-studio :deep(.header-actions .new-creation) { background:var(--primary); color:var(--primary-text,#fff); border-color:transparent; }
+.module .art-studio :deep(.header-actions .new-creation:hover) { filter:brightness(.95); }
+.module .art-studio :deep(.header-actions .creation-trigger) { display:flex; align-items:center; gap:6px; height:36px; width:148px; border-radius:9px; }
+.module .art-studio :deep(.creation-trigger strong) { font-size:13px; font-weight:550; }
+.module .art-studio :deep(.creation-trigger small) { display:none; }
+.module .art-studio :deep(.header-actions .save-status) { white-space:nowrap; padding-right:4px; font-size:12px; }
+.module .art-studio :deep(.workspace-main:not(.has-composer)) { margin-top:var(--art-gap); border-radius:15px; }
+.module .art-studio :deep(.workspace-main.has-composer) { min-height:0; }
+.module .art-studio.is-starting :deep(.creation-feed) {
+  height:100%; display:flex; flex-direction:column; align-items:center; overflow:auto;
+  padding:clamp(18px,3vh,40px) 2px 18px; scrollbar-width:thin;
+}
+.module .art-studio.image-workspace :deep(section.composer:not(.is-collapsed)) {
+  width:min(100% - 4px,var(--art-width)); max-width:var(--art-width);
+  padding:16px 19px 12px; margin:10px auto 18px; border-radius:18px;
+  background:var(--iw-card); box-shadow:0 4px 18px #1744660a,0 1px 3px #17446605; border-color:var(--border-mid);
+}
+.module .art-studio.image-workspace :deep(section.composer:not(.is-collapsed):focus-within) {
+  border-color:color-mix(in srgb,var(--primary) 68%,var(--border));
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--primary) 7%,transparent),0 4px 20px #1744660d;
+}
+.module .art-studio :deep(.composer-label) { display:flex; align-items:center; justify-content:flex-start; gap:14px; }
+.module .art-studio :deep(.composer .composer-label>span) { font-size:14px; font-weight:650; color:var(--text); }
+.module .art-studio :deep(.composer-label .keyboard-hint) { margin-right:auto; font-size:12px; font-weight:400; color:var(--iw-muted); }
+.module .art-studio :deep(.composer .composer-label button) { display:inline-flex; align-items:center; font-size:13px; color:var(--primary); }
+.module .art-studio :deep(.composer .prompt-editor) { font-size:15px; line-height:1.7; min-height:70px; padding-block:4px; }
+.module .art-studio :deep(.composer-toolbar) { gap:8px; align-items:center; }
+.module .art-studio :deep(.composer-toolbar :is(.tool-action,.preference-trigger)) { font-size:13px; border-radius:9px; }
+.module .art-studio :deep(.composer .generate-button:has(>span)) {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; width:auto; height:39px;
+  border-radius:10px; font-weight:600; font-size:14px; padding:8px 15px; white-space:nowrap;
+  background:var(--primary); color:#fff; box-shadow:0 3px 9px #075f6218;
+}
+.module .art-studio :deep(.composer .generate-button:disabled) { opacity:.46; box-shadow:none; }
+.module .art-studio :deep(.composer .generate-button:enabled:hover) { filter:brightness(.93); }
+.module .art-studio :deep(.composer .settings-popover) { max-height:min(530px,100dvh - 265px); }
+.module .art-studio :deep(.creation-feed .generation-batch) { background:var(--iw-card); border-radius:16px; }
+.module .art-studio :deep(.creation-feed article .batch-heading p) { font-size:14px; }
+.module .art-studio :deep(.creation-feed .batch-images) { gap:14px; }
+.module .art-studio :deep(.creation-feed .batch-images .output-image) { border-radius:11px; }
+.module .art-studio :deep(.creation-feed .output-footer button) { font-size:12px; min-height:30px; }
+@container image-studio (max-width:1160px) {
+  .module .art-studio :deep(.workspace-tabs button) { padding-inline:9px; font-size:13px; gap:5px; }
+  .module .art-studio :deep(.workspace-header .header-actions) { gap:6px; }
+  .module .art-studio :deep(.header-actions .creation-trigger) { width:126px; }
+  .module .art-studio :deep(.header-actions .legacy-label) { display:none; }
+  .module .art-studio :deep(.header-actions .save-status:not(.warning)) { display:none; }
+  .module .art-studio :deep(.workspace-tabs button span) { display:none; }
+}
+@container image-studio (max-width:940px) {
+  .module .art-studio :deep(.workspace-header .workspace-tabs button) { padding-inline:8px; }
+  .module .art-studio :deep(.header-actions .creation-trigger) { width:116px; }
+  .module .art-studio :deep(.workspace-header .header-actions > button) { padding-inline:8px; }
+  .module .art-studio :deep(.header-actions .announcement-trigger) { font-size:0; gap:0; }
+  .module .art-studio :deep(.composer-toolbar .composer-options) { gap:4px; flex-wrap:wrap; }
+}
+@media(max-height:780px) {
+  .module .art-studio.is-starting :deep(.creation-feed) { padding-top:14px; padding-bottom:9px; }
+  .module .art-studio.image-workspace :deep(section.composer:not(.is-collapsed)) { margin:8px auto 5px; padding-block:12px 10px; }
+  .module .art-studio :deep(.composer .prompt-editor) { min-height:43px; }
+}
