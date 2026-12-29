@@ -1,0 +1,188 @@
+/* The shell owns the layout. A palette supplies ink, surfaces and three levels
+   of emphasis: hover, selected and primary action. */
+:root[data-workspace-theme] {
+  color-scheme: light;
+  --page-bg: #f5f5f6;
+  --bg: var(--page-bg);
+  --bg-card: #fff;
+  --surface: var(--bg-card);
+  --surface2: #f2f2f4;
+  --surface3: #eaeaec;
+  --text: #303039;
+  --text-dim: #51515c;
+  --text-muted: #696b76;
+  --border: #e5e5e9;
+  --border-mid: #d4d4db;
+  --divider: #eeeef1;
+  --primary: #89582e;
+  --primary-dark: #724421;
+  --primary-light: #9f6934;
+  --on-primary: #fff;
+  --secondary: #337364;
+  --accent: var(--primary);
+  --active-bg: #fbf0d9;
+  --accent-soft: #fcf6eb;
+  --accent-mark: #d4a35c;
+  --border-bright: color-mix(in srgb, var(--accent-mark) 78%, var(--text));
+  --primary-gradient: linear-gradient(115deg,var(--primary-light),var(--primary));
+  --primary-gradient-hover: linear-gradient(115deg,var(--primary),var(--primary-dark));
+  --primary-shadow: color-mix(in srgb,var(--primary) 10%,transparent);
+  --primary-shadow-hover: color-mix(in srgb,var(--primary) 17%,transparent);
+  --focus-ring: color-mix(in srgb,var(--accent-mark) 24%,transparent);
+  --shadow: 0 1px 2px #29263d04, 0 4px 14px #29263d06;
+  --shadow-lg: 0 3px 12px #2322350a, 0 16px 44px #2322351a;
+  --topbar-bg: var(--bg-card);
+  --sidebar-bg: #fffefa;
+  --shell-glow: transparent;
+  --brand-text: var(--text);
+  --brand-shadow: none;
+  --brand-filter: none;
+  --panel-bg: var(--bg-card);
+  --panel-bg-hover: var(--accent-soft);
+  --panel-bg-soft: #f9f9fa;
+  --panel-feature: linear-gradient(110deg, var(--accent-soft), var(--bg-card) 80%);
+  --card-bg: var(--bg-card);
+  --card-bg-hover: var(--panel-bg-hover);
+  --card-border: var(--border);
+  --card-border-hover: var(--border-mid);
+  --card-header-bg: var(--panel-bg-soft);
+  --select-menu-bg: var(--bg-card);
+  --input-bg: var(--bg-card);
+  --input-border: var(--border-mid);
+  --control-bg: var(--bg-card);
+  --control-bg-hover: var(--accent-soft);
+  --row-bg: var(--bg-card);
+  --row-bg-hover: var(--accent-soft);
+  --chip-bg: var(--surface2);
+  --chip-border: var(--border);
+  --success-text: #33705d;
+  --success-bg: #eaf6ef;
+  --success-border: #c8e5d5;
+  --status-bg: var(--success-bg);
+  --status-border: var(--success-border);
+  --warning-text: #865925;
+  --warning-bg: #fcf3df;
+  --warning-border: #eddab5;
+  --danger-text: #a84550;
+  --danger-bg: #fceff0;
+  --danger-border: #f2cdd1;
+  --toast-bg: var(--surface);
+  --toast-success-bg: var(--success-bg);
+  --theme-accent-3: var(--primary-light);
+  --theme-shadow: var(--shadow);
+  --accent-cyan: var(--secondary);
+  --usagi-cream: #fcf1dc;
+  --usagi-yellow: #efd599;
+  --usagi-ink: #513b2b;
+  --usagi-orange: #92592f;
+  --usagi-mint: #93c7ae;
+  --usagi-pink: #e8a9a8;
+  --butter: #f2d79f;
+  --butter-hover: #edcb88;
+  --butter-edge: #e4c48c;
+  --butter-ink: #52391f;
+  --butter-shadow: 0 1px 2px #251e3010, inset 0 1px #ffffff54;
+  --note-paper: #fcf5e4;
+}
+:root[data-workspace-theme=usagi] {
+  --page-bg: #f7f5f5;
+  --sidebar-bg: #fffaf8;
+  --surface2: #f4f1f1;
+  --surface3: #ebe6e7;
+  --panel-bg-soft: #fbf9f9;
+  --text: #382f35;
+  --text-dim: #594e55;
+  --text-muted: #74656a;
+  --border: #eae4e5;
+  --divider: #f1ebeb;
+  --primary: #994e59;
+  --primary-dark: #823c48;
+  --primary-light: #a95961;
+  --active-bg: #fbe8e4;
+  --accent-soft: #fdf3f0;
+  --accent-mark: #cf8588;
+  --butter: #f5ceba;
+  --butter-hover: #f2bfaa;
+  --butter-edge: #e7b8a4;
+  --butter-ink: #5b352d;
+  --note-paper: #fff4df;
+}
+:root[data-workspace-theme=apple] {
+  --page-bg: #f2f5f4;
+  --sidebar-bg: #fafffc;
+  --surface2: #eef3f0;
+  --surface3: #e2ebe6;
+  --panel-bg-soft: #f6f9f7;
+  --text: #273632;
+  --text-dim: #445954;
+  --text-muted: #60706c;
+  --border: #dfe7e3;
+  --border-mid: #ccd9d3;
+  --divider: #eaf0ed;
+  --primary: #933d53;
+  --primary-dark: #792d40;
+  --primary-light: #a85067;
+  --active-bg: #f6e8eb;
+  --accent-soft: #fbf3f5;
+  --accent-mark: #ac5264;
+  --butter: #316551;
+  --butter-hover: #275744;
+  --butter-edge: #2b5d4b;
+  --butter-ink: #fff;
+  --note-paper: #edf6ef;
+}
+:root[data-workspace-theme=violet] {
+  color-scheme: dark;
+  --page-bg: #191923;
+  --bg-card: #252633;
+  --sidebar-bg: #20202c;
+  --topbar-bg: #21212d;
+  --surface2: #303140;
+  --surface3: #393948;
+  --panel-bg-soft: #2a2b39;
+  --input-bg: #20212c;
+  --text: #f3f2f9;
+  --text-dim: #d1cfdf;
+  --text-muted: #b0adc2;
+  --border: #3b3c4b;
+  --border-mid: #504f63;
+  --divider: #353645;
+  --primary: #c8bbfc;
+  --primary-dark: #7657ae;
+  --primary-light: #dbd2ff;
+  --primary-gradient: linear-gradient(115deg,#795ebe,#6b4eac);
+  --primary-gradient-hover: linear-gradient(115deg,#7257b8,#6041a1);
+  --on-primary: #2b2048;
+  --active-bg: #403857;
+  --accent-soft: #343048;
+  --accent-mark: #ac97f2;
+  --secondary: #9fdbcc;
+  --success-text: #a7e4c9;
+  --success-bg: #283f3c;
+  --success-border: #3c5652;
+  --danger-text: #ffb3be;
+  --danger-bg: #482f3c;
+  --danger-border: #673e4e;
+  --warning-text: #f0cf95;
+  --warning-bg: #42392f;
+  --warning-border: #62513a;
+  --butter: #c2b1f1;
+  --butter-hover: #d3c4fe;
+  --butter-edge: #ae9cde;
+  --butter-ink: #251d40;
+  --note-paper: #353140;
+  --shadow: 0 2px 8px #0001;
+  --shadow-lg: 0 10px 36px #0004;
+}
+
+/* Reuse the existing holiday artwork without its old navigation styles. */
+html[data-workspace-theme=apple] .christmas-decorations,
+html[data-workspace-theme=apple] #app:not(:has(.login-overlay)) ~ .christmas-eggs {
+  display: block; position: fixed; inset: 0; z-index: 105; pointer-events: none; user-select: none; overflow: hidden;
+}
+html[data-workspace-theme=apple] .christmas-garland { height: 52px; }
+html[data-workspace-theme=apple] .christmas-star-button { top: 21px; }
+html[data-workspace-theme=apple] .christmas-snow:not(.christmas-snow-gust) { opacity: calc(.38 * var(--snow-opacity)); }
+@media (prefers-reduced-motion: reduce) {
+  html[data-workspace-theme=apple] .christmas-snow { display: none; }
+}
