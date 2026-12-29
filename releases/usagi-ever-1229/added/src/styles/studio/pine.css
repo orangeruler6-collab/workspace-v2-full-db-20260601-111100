@@ -1,0 +1,219 @@
+/* Desktop palettes share the same geometry. Navigation uses its own ink so
+   flyouts, dialogs and user controls keep the workspace surface contrast. */
+@media (min-width: 961px) {
+  html:root[data-workspace-theme] {
+    --pine-wash: color-mix(in srgb, var(--secondary) 9%, var(--surface));
+    --berry-wash: color-mix(in srgb, var(--primary) 9%, var(--surface));
+    --honey-wash: color-mix(in srgb, var(--warning-text) 10%, var(--surface));
+    --quiet-ink: color-mix(in srgb, var(--text-muted) 74%, var(--text));
+    --sheet-shadow: 0 2px 5px #30261904, 0 1px 1px #30261904;
+    --sheet-line: color-mix(in srgb, var(--border) 88%, var(--text-muted));
+    --sheet-hero: linear-gradient(110deg,var(--berry-wash),var(--surface) 56%,var(--pine-wash));
+    --shadow: var(--sheet-shadow);
+    /* One uninterrupted masthead, including the brand area when the sidebar floats. */
+    .workspace-topbar.topbar {
+      background: var(--mast); border-bottom: 1px solid var(--mast-edge);
+      box-shadow: 0 2px 8px #1716230d;
+    }
+    .workspace-topbar .topbar-left { position: relative; border-right: none; background: transparent; box-shadow: none; }
+    .workspace-topbar .topbar-left::after {
+      content: ''; position: absolute; width: 1px; height: 20px; right: 0; top: calc(50% - 10px); background: var(--mast-line);
+    }
+    .workspace-topbar .topbar-logo-name,.workspace-topbar .workspace-path strong {
+      color: var(--mast-title); -webkit-text-fill-color: currentColor; text-shadow: none; font-size: 16px;
+    }
+    .workspace-topbar :is(.workspace-path span,.topbar-time,.workspace-search,.workspace-icon) { color: var(--mast-label); }
+    .workspace-topbar .workspace-search { background: var(--mast-field); border-color: var(--mast-line); border-radius: 11px; }
+    .workspace-topbar .workspace-search kbd { background: var(--mast-field); border-color: var(--mast-line); color: inherit; border-radius: 6px; }
+    .workspace-topbar .workspace-appearance > .workspace-icon { background: var(--mast-hover); color: var(--mast-title); border-radius: 50%; }
+    .workspace-topbar :is(.workspace-search,.workspace-icon):is(:hover,[aria-expanded=true]) { background: var(--mast-hover); color: var(--mast-title); }
+    .workspace-topbar :is(.workspace-search,.workspace-icon,.topbar-logo-button):focus-visible { outline: 2px solid var(--mast-title); outline-offset: 1px; }
+    .workspace-topbar .appearance-menu { width: 224px; border-radius: 15px; }
+    .appearance-menu .appearance-choice { font-size: 14px; height: 37px; }
+    .appearance-menu .appearance-choice i { display: block; width: 26px; height: 18px; border-radius: 6px; box-shadow: inset 0 0 0 1px #3532411f; }
+    .sidebar {
+      background: linear-gradient(165deg,var(--sidebar-bg),var(--nav-base)); border-right: 1px solid var(--nav-edge);
+      .nav-category-title { color: var(--nav-muted); font-weight: 550; }
+      .nav-item,.nav-item.parent.expanded,.account-name,.sidebar-controls > span { color: var(--nav-ink); }
+      .nav-item .nav-icon { color: var(--nav-soft); }
+      .nav-item .nav-label { color: inherit; }
+      .nav-chevron,.nav-launch,.sidebar-pin-button,.account-edit,.account-status { color: var(--nav-soft); }
+      .nav-children { border-color: var(--nav-line); }
+      .sidebar-nav { scrollbar-color: var(--nav-line) transparent; }
+      .nav-item:hover,.account-edit:hover,.sidebar-pin-button:hover { background: var(--nav-hover); color: var(--nav-ink); }
+      .nav-item.active {
+        background: var(--nav-current); color: var(--nav-title);
+        box-shadow: inset 0 0 0 1px var(--nav-frame),inset 3px 0 var(--nav-marker),0 2px 4px #25211c0d; position: relative;
+      }
+      .nav-item.active :is(.nav-icon,.nav-chevron,.nav-launch) { color: var(--nav-title); }
+      .sidebar-account {
+        margin: 6px 10px 12px; padding: 9px 10px; border: 1px solid var(--nav-line);
+        border-radius: 12px; background: var(--nav-account);
+      }
+      .account-avatar { background: var(--nav-avatar); border: 0; }
+      :is(button,a):focus-visible { outline: 2px solid var(--nav-muted); outline-offset: 1px; }
+    }
+    .workspace-home {
+      .home-links button[data-home-entry="projectAgent"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 630; }
+      .home-links button[data-home-entry="projectAgent"]:hover { background: color-mix(in srgb,var(--primary) 89%,var(--text)); }
+      .day-card { box-shadow: var(--sheet-shadow); border-radius: 15px; }
+      .day-card.quest { background: linear-gradient(180deg,var(--quest-bg),var(--surface) 80px); border-color: var(--quest-edge); }
+      .day-card.todo { background: linear-gradient(180deg,var(--todo-bg),var(--surface) 80px); border-color: var(--todo-edge); }
+      .day-card.memo { background: linear-gradient(130deg,var(--paper-start),var(--note-paper)); border-color: var(--paper-line); }
+      .day-card.memo h2 { color: var(--warning-text); }
+      .quest h2 { color: var(--quest-title); }
+      .todo h2 { color: var(--secondary); }
+      .quest h2 svg { color: var(--on-primary); background: var(--quest-title); }
+      .todo h2 svg { color: var(--on-primary); background: var(--secondary); }
+      .memo h2 svg { color: var(--on-primary); background: var(--warning-text); }
+      .quest-views { background: color-mix(in srgb,var(--quest-title) 11%,var(--surface)); }
+      .quest-line time.current { background: var(--quest-bg); color: var(--quest-title); }
+      .todo .marked { color: var(--star); }
+      .todo .todo-form { background: color-mix(in srgb,var(--todo-bg) 42%,var(--surface)); border-color: var(--todo-edge); }
+      .home-row h2::before { background: var(--primary); }
+      .workday-banner:not(.night) .day-summary .due { padding: 3px 9px; background: var(--due-bg); color: var(--due-ink); border-radius: 7px; font-weight: 570; font-size: 13px; }
+    }
+    .workspace-topbar .assistant-launcher { overflow: visible; }
+    .workspace-topbar .assistant-launcher .sticker-sprite { filter: drop-shadow(0 1px 2px #2722192b); }
+    .sidebar .nav-category-title { letter-spacing: .045em; }
+    .sidebar .nav-item:not(.nav-child) { min-height: 38px; }
+    .sidebar .sidebar-nav { scrollbar-width: thin; }
+  }
+  html:root[data-workspace-theme=studio] {
+    --page-bg: #f3f2ee;
+    --bg-card: #fffefa;
+    --surface2: #f2f1eb;
+    --surface3: #eae9e1;
+    --border: #e3e1d7;
+    --border-mid: #d5d2c6;
+    --divider: #edece4;
+    --panel-bg-soft: #f8f7f2;
+    --text: #2d3735;
+    --text-dim: #4c5653;
+    --text-muted: #646b65;
+    --active-bg: #f6e9d5;
+    --accent-soft: #fbf5ea;
+    --primary: #81502d;
+    --primary-light: #986435;
+    --secondary: #346c5e;
+    --topbar-bg: #406356;
+    --mast: linear-gradient(105deg,#345348,#4b7060 60%,#3d625a);
+    --mast-edge: #c9b17b; --mast-line: #f6e9b545; --mast-hover: #fff4d50d; --mast-field: #133d333b;
+    --mast-title: #fffef3; --mast-label: #f1f6e9;
+    --sidebar-bg: #f7efdb; --nav-base: #faf6ec; --nav-line: #dacdb3; --nav-edge: #e0d7c1;
+    --nav-ink: #393e35; --nav-soft: #5d6456; --nav-muted: #796044; --nav-hover: #f0e5cb;
+    --nav-current: linear-gradient(110deg,#f1d397,#f6dfad); --nav-title: #51361b; --nav-frame: #e4c081;
+    --nav-marker: #b87e39; --nav-account: #fffef4a3; --nav-avatar: #f4e7c6;
+    --quest-bg: #fbead7; --quest-edge: #e9d9c2; --quest-title: #8f4928;
+    --todo-bg: #e1efe0; --todo-edge: #d3e2cf; --star: #be7820;
+    --paper-start: #fff1cb; --note-paper: #fffae9; --paper-line: #eadbb8;
+    --due-bg: #ffe8d1; --due-ink: #9b3b21;
+    --butter: #edd09a;
+  }
+  html:root[data-workspace-theme=usagi] {
+    --page-bg: #f6f1ef;
+    --bg-card: #fffdfa;
+    --surface2: #f5eeeb;
+    --surface3: #efe6e2;
+    --panel-bg-soft: #faf5f1;
+    --border: #eadfd9;
+    --border-mid: #d9cac3;
+    --divider: #f0e9e4;
+    --primary: #904955;
+    --primary-light: #a15661;
+    --text-muted: #706068;
+    --active-bg: #f7e2df;
+    --accent-soft: #fcf0ea;
+    --secondary: #34685d;
+    --topbar-bg: #f8ded3;
+    --mast: linear-gradient(108deg,#f4d3ca,#fbe8da 54%,#f5d6d2);
+    --mast-label: #673d49; --mast-title: #502d3a; --mast-edge: #e4bdb9;
+    --mast-line: #9f5a663e; --mast-hover: #ffffffa6; --mast-field: #fff8f297;
+    --sidebar-bg: #624354; --nav-base: #493747; --nav-line: #f2c2ba4a; --nav-edge: #604354;
+    --nav-ink: #fff6ee; --nav-soft: #ebd7db; --nav-muted: #f8cbbc; --nav-hover: #ffebde1b;
+    --nav-current: linear-gradient(108deg,#ffd6be,#f4bcad); --nav-title: #552c38; --nav-frame: #fcd9c2;
+    --nav-marker: #fff1c1; --nav-account: #311c303e; --nav-avatar: #ffebdb;
+    --quest-bg: #fbe2de; --quest-edge: #eed5ce; --quest-title: #964253;
+    --todo-bg: #dff2e9; --todo-edge: #cee4d9; --star: #be701f;
+    --paper-start: #ffefd3; --note-paper: #fff8e9; --paper-line: #ecdbc2;
+    --due-bg: #ffded2; --due-ink: #983d4f;
+    .workspace-home .workday-banner:not(.night) { background: linear-gradient(108deg,#fff0ec 4%,#fff3e4 58%,#ffebd5); color: #562d3b; }
+    .workspace-home .workday-banner.night { background: linear-gradient(108deg,#332846,#443353 55%,#5d4364); }
+    .workspace-home .valley-art { --frame: 3.52; background-position: right 54%; }
+    .workspace-home .starfield { display: none; }
+    --butter: #efc6ad;
+    --butter-hover: #edbda0;
+    --butter-edge: #dfb39a;
+  }
+  html:root[data-workspace-theme=violet] {
+    --page-bg: #1a1c26;
+    --bg-card: #262935;
+    --topbar-bg: #363551;
+    --mast: linear-gradient(104deg,#302d4d 1%,#494267 54%,#303752);
+    --mast-title: #fbf9ff; --mast-label: #ede8ff; --mast-edge: #706487; --mast-line: #ddd5ff49;
+    --mast-hover: #eee4ff22; --mast-field: #19182c55;
+    --sidebar-bg: #25223a; --nav-base: #1e2131; --nav-line: #b6a7ff45; --nav-edge: #464360;
+    --nav-ink: #eeecff; --nav-soft: #c3c3e0; --nav-muted: #b5b0d7; --nav-hover: #f0eaff11;
+    --nav-current: linear-gradient(108deg,#64548a,#4d436e); --nav-title: #fffaff; --nav-frame: #a595d862;
+    --nav-marker: #d2bfff; --nav-account: #34354d; --nav-avatar: #ead5ba;
+    --quest-bg: #413448; --quest-edge: #504052; --quest-title: #f8b5c3;
+    --todo-bg: #283f44; --todo-edge: #3a5056; --star: #edbc7a;
+    --paper-start: #433846; --note-paper: #352f3c; --paper-line: #544653;
+    --due-bg: #513c54; --due-ink: #ffd2ba;
+    .workspace-home .workday-banner { background: linear-gradient(112deg,#282742,#31335d 56%,#3f416a); }
+    .workspace-home .workday-banner .valley-art { --frame: 3.56; filter: none; background-position: right 50%; mask-image: linear-gradient(to right,transparent,#000 28%); }
+    .workspace-home .starfield { display: none; }
+    .login-overlay .login-v2-stage .login-v2-hero { background: linear-gradient(125deg,#26243c,#383762 72%); color: #f2eaff; }
+    .login-overlay .login-v2-hero .login-v2-greeting { background: #ffffff0d; color: #ffdcac; border-color: #f7dc9533; }
+    --surface2: #323543;
+    --panel-bg-soft: #2d303d;
+    --text: #eeedf7;
+    --text-dim: #d1d2e1;
+    --text-muted: #b2b4c9;
+    --border: #404250;
+    --divider: #383a49;
+    --sheet-shadow: 0 1px 3px #09091726;
+  }
+  html:root[data-workspace-theme=apple] {
+    --page-bg: #f5f5f0;
+    --sidebar-bg: #335753;
+    --topbar-bg: #842f3e;
+    --festive-gold: #f4d08f;
+    --mast: linear-gradient(105deg,#732d3c 4%,#963e45 48%,#792e3c);
+    --mast-line: #f5ddaa47; --mast-title: #fffcf3; --mast-label: #ffefda;
+    --mast-field: #27192924; --mast-edge: #d8b27a; --mast-hover: #ffead526;
+    --nav-base: #2d4e4c; --nav-line: #f5ddaa47; --nav-edge: #314e48;
+    --nav-ink: #f8f8ed; --nav-soft: #d4dfd4; --nav-muted: #e1d4af; --nav-hover: #fbf3da19;
+    --nav-current: linear-gradient(110deg,#a64140,#993541); --nav-title: #fff; --nav-frame: #f7cb8870;
+    --nav-marker: var(--festive-gold); --nav-account: #112d2d61; --nav-avatar: #f8ecd6;
+    --quest-bg: #fdebe2; --quest-edge: #e9d7ce; --quest-title: #953738;
+    --todo-bg: #e0f1e8; --todo-edge: #d2e2d7; --star: #be701f;
+    --paper-start: #fff2cd; --note-paper: #fff9e7; --paper-line: #ebdec0;
+    --due-bg: #ffe0ce; --due-ink: #963a2f;
+    --text: #283535;
+    --text-dim: #475454;
+    --text-muted: #5b6662;
+    --surface2: #f0f1ec;
+    --divider: #eaece5;
+    --border: #e1e3d9;
+    --border-mid: #d1d5ca;
+    --panel-bg-soft: #f7f8f4;
+    --primary: #a63738;
+    --secondary: #267367;
+    --active-bg: #f9e7df;
+    --sheet-shadow: 0 2px 5px #21362906, 0 1px 2px #21362906;
+    .sidebar .nav-item.active :is(.nav-icon,.nav-chevron) { color: #ffe2a7; }
+    .workspace-home .workday-banner.spring:not(.night) h1 { color: #243f40; }
+    .workspace-path { flex-shrink: 0; margin-right: 0; }
+    .workspace-glints { display: none; }
+    .spring-space { flex: 1 1 0; margin-right: 15px; min-width: 0; height: 100%; container: lanterns / inline-size; }
+    .spring-lanterns {
+      border: none; background: transparent; cursor: pointer; margin-inline: auto; border-radius: 9px;
+      padding: 0; height: 100%; width: 100%; max-width: 380px; display: block;
+    }
+    @container lanterns (max-width: 173px) {
+      .spring-lanterns { display: none; }
+    }
+    .workspace-topbar .spring-lanterns:focus-visible { outline: 1px solid var(--festive-gold); outline-offset: -3px; }
+  }
+}
