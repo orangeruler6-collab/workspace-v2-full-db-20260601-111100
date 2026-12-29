@@ -1,0 +1,59 @@
+{
+  "base": "e79ef2b7bf06cb6dc0383d2dd5f9b18d59739b6a",
+  "indexSHA256": "44e0ffde5c13a298d89af4b2db27ef077e1fe2f4df8e97ac98b1ce4df631e02a",
+  "reproducibleAssets": 458,
+  "sourceTests": {
+    "passed": 373,
+    "total": 374,
+    "knownFailures": [
+      "all groups and assignments match the current organization source"
+    ],
+    "lint": "Existing strategy errors and WarmSelect warning unchanged."
+  },
+  "api": {
+    "manifestSHA256": "0f672ce3687be5293f9c1b1778c433a8c3cb27c531235b8a6617b7f2dd731e0a",
+    "testsPassed": 18,
+    "productionComparison": "Read-only comparison with the saved plan. No personal metrics included."
+  },
+  "browserChecks": [
+    "desk-boards:apple",
+    "desk-boards:usagi",
+    "desk-boards:studio",
+    "desk-boards:violet",
+    "check-lanes:apple",
+    "check-lanes:usagi",
+    "check-lanes:studio",
+    "check-lanes:violet",
+    "tp-look:apple",
+    "tp-look:usagi",
+    "tp-look:studio",
+    "tp-look:violet",
+    "signed-four:apple",
+    "signed-four:usagi",
+    "signed-four:studio",
+    "signed-four:violet",
+    "rest-preview:apple",
+    "rest-preview:usagi",
+    "rest-preview:studio",
+    "rest-preview:violet",
+    "kpi-roundtrip:apple",
+    "kpi-roundtrip:usagi",
+    "kpi-roundtrip:studio",
+    "kpi-roundtrip:violet",
+    "pet-default:apple",
+    "pet-default:usagi",
+    "pet-default:studio",
+    "pet-default:violet",
+    "tk-panel:apple",
+    "tk-panel:usagi",
+    "tk-panel:studio",
+    "tk-panel:violet",
+    "clear-actions:apple",
+    "zoom-check:apple",
+    "signed-widths:apple",
+    "clear-actions:usagi",
+    "clear-actions:studio",
+    "clear-actions:violet"
+  ],
+  "fixtures": "Isolated browser contexts, temporary SQLite performance plans and simulated service responses. No email or video submissions. The vendor was checked separately with its public example."
+}

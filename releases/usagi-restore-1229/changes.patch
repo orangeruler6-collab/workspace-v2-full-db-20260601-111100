@@ -1,0 +1,2713 @@
+diff --git a/src/App.vue b/src/App.vue
+index 87817400086ad063d44809ec025ff56bdf4ebb52..bfa2ff1371710d0a589ddefbe598030d63a3d4f7 100644
+--- a/src/App.vue
++++ b/src/App.vue
+@@ -46,5 +46,5 @@
+             <button v-if="isLoggedIn && authUser?.role !== 'guest'" type="button"
+               class="appearance-choice" @click="toggleFloatingPet">
+-              <Bot :size="16" />{{ floatingPet && !chatBubbleHidden ? '把助手收进顶栏' : '显示桌面助手' }}
++              <Bot :size="16" />{{ floatingPet && !chatBubbleHidden ? '把助手收进顶栏' : '显示乌萨奇桌宠' }}
+             </button>
+             <button type="button" class="appearance-choice appearance-egg" @click="closeAppearance(true); showSpringWish = true">
+@@ -769,6 +769,10 @@ const { enabled: canUseHome, entries: workspaceEntries, shortcuts: homeShortcuts
+   useWorkspaceLinks(authUser, groupedNavSections, activeModule)
+ const finderMode = ref('')
+-const floatingPet = ref(false)
+-try { floatingPet.value = localStorage.getItem('usagi:studio:float') === '1' } catch {}
++// Desktop defaults to the floating pet. Only an explicit dock choice hides it.
++const floatingPet = ref(desktop.value)
++try {
++  const saved = localStorage.getItem('usagi:studio:float')
++  if (saved !== null) floatingPet.value = saved === '1'
++} catch {}
+ function toggleFloatingPet() {
+   const show = chatBubbleHidden.value || !floatingPet.value
+diff --git a/src/api/profit.js b/src/api/profit.js
+index b25fea76a490dbada11a02f9a0a1cf07f8272dbb..a699a74c107f0fe4c299ae57d465165932a11749 100644
+--- a/src/api/profit.js
++++ b/src/api/profit.js
+@@ -1,3 +1,3 @@
+-import { request } from './client'
++import { assertCurrentSession, getAuthToken, notifyUnauthorized, request } from './client'
+ 
+ export function listProfits(grp, options = {}) {
+@@ -21,13 +21,42 @@ export function getProfitStats(grp, options = {}) {
+ }
+ 
+-export function listProfitTargets() {
+-  return request('/api/profits/targets')
++export function fetchProfitKpiTargets(year, signal) {
++  return request('/api/profits/kpi-targets', {
++    query: { year },
++    signal
++  })
+ }
+ 
+-export function saveProfitTarget(payload) {
+-  return request('/api/profits/targets/save', {
+-    method: 'POST',
+-    body: payload
++// Subscribe with the same bearer session as the snapshot. Never put the
++// credential in the event URL. Frames carry a revision only, not KPI values.
++export async function watchProfitKpi(year, signal, onRevision) {
++  const token = getAuthToken()
++  const response = await fetch('/api/profits/kpi-targets/events?year=' + encodeURIComponent(year), {
++    headers: { Accept: 'text/event-stream', Authorization: 'Bearer ' + token },
++    cache: 'no-store',
++    signal
+   })
++  assertCurrentSession(token)
++  notifyUnauthorized(response.status, false, token)
++  if (!response.ok || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
++    throw new Error('邮件 KPI 暂时无法同步')
++  }
++  const reader = response.body.getReader()
++  const decoder = new TextDecoder()
++  let partial = ''
++  try {
++    while (!signal.aborted) {
++      const { done, value } = await reader.read()
++      if (done) return
++      assertCurrentSession(token)
++      const lines = (partial + decoder.decode(value, { stream: true })).split('\n')
++      partial = lines.pop()
++      for (const line of lines) {
++        if (line.startsWith('data:') && !signal.aborted) onRevision(line.slice(5).trim())
++      }
++    }
++  } finally {
++    await reader.cancel().catch(() => {})
++  }
+ }
+ 
+diff --git a/src/components/ChatBubble.vue b/src/components/ChatBubble.vue
+index e03d545a691dc68763166f7afff22d0cc56d8552..9e0f01164362f9e60f98455076f1f01ea142ea8f 100644
+--- a/src/components/ChatBubble.vue
++++ b/src/components/ChatBubble.vue
+@@ -1,4 +1,4 @@
+ <template>
+-  <div v-if="!isHidden" ref="chatRootRef" class="usagi-chat" :class="[petMoodClass, `dock-${dockedEdge}`, { dragging: dragState.dragging, 'is-snapping': isSnapping, 'has-running-tasks': runningTasks.length > 0 }]" :style="chatPositionStyle">
++  <div v-if="!isHidden" ref="chatRootRef" class="usagi-chat" :class="[petMoodClass, `dock-${dockedEdge}`, { 'clear-actions': clearBottomActions && !chatPositions.pet, dragging: dragState.dragging, 'is-snapping': isSnapping, 'has-running-tasks': runningTasks.length > 0 }]" :style="chatPositionStyle">
+     <!-- Priority 0: Usagi Smart Download Prompt Bubble -->
+     <UsagiDownloadPromptBubble
+@@ -680,4 +680,7 @@ const activeModuleLabel = computed(() => {
+ const modelLabel = computed(() => '模型 ' + DEFAULT_MODEL)
+ const petMoodClass = computed(() => 'pet-' + petMood.value)
++const clearBottomActions = computed(() => props.desktop && !open.value && !props.compact &&
++  ['styleGrossMargin', 'trafficPlan'].includes(props.activeModule))
++
+ const chatPositionStyle = computed(() => {
+   if (!chatPosition.value) return null
+@@ -1588,5 +1591,5 @@ function defaultChatPosition(rect) {
+   return clampPosition(
+     viewport.width - rect.width - 18,
+-    viewport.height - rect.height - 18,
++    viewport.height - rect.height - (clearBottomActions.value ? Math.min(214, viewport.height * 0.33) : 18),
+     rect.width,
+     rect.height
+@@ -2155,4 +2158,10 @@ async function send() {
+ }
+ 
++/* CSS positions the pet before the first drag. Keep bottom actions reachable
++   and respect saved dock coordinates afterwards. */
++.usagi-chat.clear-actions:not([style]) {
++  bottom: min(214px, 33dvh);
++}
++
+ .usagi-chat[style] {
+   right: auto;
+diff --git a/src/modules/IdeaBoardModule.vue b/src/modules/IdeaBoardModule.vue
+index 8e80d6f7a0ae4887b7e17a7248b4b60618ec3259..22fec7579342dd423b2d924c96c5f79d3a68384c 100644
+--- a/src/modules/IdeaBoardModule.vue
++++ b/src/modules/IdeaBoardModule.vue
+@@ -97,5 +97,5 @@
+               </button>
+               <button type="button" :aria-pressed="layout === 'detail'" title="详细信息" @click="layout='detail'">
+-                <Rows3 :size="15" />详细
++                <Rows3 :size="15" />{{ desktop ? '经典' : '详细' }}
+               </button>
+             </div>
+@@ -158,4 +158,5 @@
+               <span v-if="!desktop || layout !== 'gallery'" class="cover-platform">{{ platformLabel(idea.platform).replace(/^\S+\s*/, '') }}</span>
+   
++              <span v-if="classicCards && idea.localMediaUrl" class="cover-local-badge">站内播放</span>
+               <button v-if="idea.localMediaUrl" type="button" class="cover-play" aria-label="打开视频连播" title="打开视频连播" @click.stop="openMediaViewer(idea)"><Play :size="19" fill="currentColor" /></button>
+               <span v-if="!desktop && layout === 'gallery' && hasMetric(idea.sourceLikeCount)" class="idea-cover-likes">
+@@ -175,14 +176,14 @@
+                 </span>
+               </div>
+-              <div v-else class="source-line">
++              <div v-else class="source-line" :class="{ 'classic-source': classicCards }">
+                 <span class="source-avatar">
+                   <img v-if="idea.sourceAuthorAvatar" :src="idea.sourceAuthorAvatar" alt="" loading="lazy" decoding="async" />
+                   <span v-else>{{ (idea.sourceAuthorName || sourceHostname(idea) || '源').slice(0, 1) }}</span>
+                 </span>
+-                <span class="source-copy" :title="idea.sourceAuthorName ? '原作者 · ' + idea.sourceAuthorName : '原作者'"><strong>{{ idea.sourceAuthorName || (idea.platform === 'web' ? sourceHostname(idea) : '待识别') }}</strong><small v-if="formatSourceDate(idea.sourcePublishedAt)">{{ formatSourceDate(idea.sourcePublishedAt) }}</small></span>
++                <span class="source-copy" :title="idea.sourceAuthorName ? '原作者 · ' + idea.sourceAuthorName : '原作者'"><small v-if="classicCards">原作者</small><strong>{{ idea.sourceAuthorName || (idea.platform === 'web' ? sourceHostname(idea) : '待识别') }}</strong><small v-if="formatSourceDate(idea.sourcePublishedAt)">{{ formatSourceDate(idea.sourcePublishedAt) }}</small></span>
+                 <span v-if="idea.entry_type === 'weekly'" class="tier-badge" :class="'tier-' + idea.tier">{{ idea.tier }}</span>
+               </div>
+ 
+-              <div v-if="idea.target_account || needsManualReview(idea)" class="idea-card-labels">
++              <div v-if="classicCards || idea.target_account || needsManualReview(idea)" class="idea-card-labels">
+                 <span v-if="idea.target_account" class="target-account">{{ idea.target_account }}</span>
+                 <span v-if="needsManualReview(idea)" class="manual-review-badge">待人工整理</span>
+@@ -209,8 +210,22 @@
+ 
+               <div v-if="idea.comments?.[0]" class="comment-preview">
+-                <MessageSquare :size="14" aria-hidden="true" /><p><b>{{ idea.comments[0].user_name }}</b> {{ idea.comments[0].text }}</p>
++                <span v-if="classicCards">评</span><MessageSquare v-else :size="14" aria-hidden="true" /><p><b>{{ idea.comments[0].user_name }}</b> {{ idea.comments[0].text }}</p>
+               </div>
+ 
+-              <footer class="idea-card-footer">
++              <footer v-if="classicCards" class="idea-card-footer">
++                <span class="collector-profile">
++                  <i aria-hidden="true">{{ getAvatar(idea.display_user_name || idea.user_name) }}</i>
++                  <span><strong>{{ idea.display_user_name || idea.user_name || '匿名成员' }}</strong><small>{{ formatTime(idea.created_at) }}</small></span>
++                </span>
++                <div class="card-site-actions">
++                  <span class="card-site-label">站内动作</span>
++                  <IdeaActions :idea="idea" :saving-like="isSavingReaction(idea.id, 'like')" :saving-bookmark="isSavingReaction(idea.id, 'bookmark')"
++                    :comments-expanded="cardCommentId === idea.id" :comment-controls="cardCommentId === idea.id ? `card-comments-${idea.id}` : undefined"
++                    @reaction="kind => toggleReaction(idea, kind)" @comment="toggleCardComments(idea)" />
++                  <button type="button" class="idea-write-btn" title="带入这条选题去对话写作" @click.stop="writeWithIdea(idea)">✦ 去写稿</button>
++                  <span class="card-views" :title="`站内浏览 ${idea.click_count || 0} 次`">浏览 {{ formatMetric(idea.click_count || 0) }}</span>
++                </div>
++              </footer>
++              <footer v-else class="idea-card-footer">
+                 <span class="collector-profile" :title="[idea.display_user_name || idea.user_name || '匿名成员', formatTime(idea.created_at)].join(' · ')">
+                   <i aria-hidden="true">{{ (idea.display_user_name || idea.user_name || '匿').slice(0, 1) }}</i>
+@@ -592,9 +607,15 @@ const feedItems = computed(() => (mediaFeed.value?.items || []).map(item => {
+   return fresh?.localMediaUrl ? fresh : item
+ }))
+-const layoutKey = 'usagi.ideaboard.layout'
++// Desktop opens on the original full cards. The compact view is opt-in.
++const layoutKey = desktop.value ? 'usagi.ideaboard.cards' : 'usagi.ideaboard.layout'
+ function loadLayout() {
+-  try { return window.localStorage.getItem(layoutKey) === 'detail' ? 'detail' : 'gallery' } catch { return 'gallery' }
++  try {
++    const saved = window.localStorage.getItem(layoutKey)
++    if (saved === 'detail' || saved === 'gallery') return saved
++  } catch {}
++  return desktop.value ? 'detail' : 'gallery'
+ }
+ const layout = ref(loadLayout())
++const classicCards = computed(() => desktop.value && layout.value === 'detail')
+ const unavailableCovers = ref(new Set())
+ watch(layout, value => {
+@@ -1856,4 +1877,5 @@ onMounted(() => {
+ .source-avatar img { width: 100%; height: 100%; object-fit: cover; }
+ .source-copy { min-width: 0; display: grid; grid-template-columns: minmax(0, auto) max-content; align-items: baseline; column-gap: 5px; row-gap: 1px; }
++.classic-source .source-copy { grid-template-columns: auto minmax(0, 1fr); }
+ .source-copy strong { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+ .source-copy small { color: var(--text-muted, #667085); font-size: 8px; }
+diff --git a/src/modules/OpsModule.vue b/src/modules/OpsModule.vue
+index f169db3520ce3217dae0c243db02ac52a6d7bbe0..4433388c5ed382537df6ea59ab8d8e302ecc70cc 100644
+--- a/src/modules/OpsModule.vue
++++ b/src/modules/OpsModule.vue
+@@ -499,11 +499,11 @@
+       <div class="ops3-hero-grid">
+         <!-- HERO COCKPIT: MARGIN TARGET PROGRESS WITH GAUGE + PACE BENCHMARK -->
+-        <article class="ops3-cockpit" :class="['tone-' + marginCockpit.statusTone, { 'ops-goal': desktop }]">
+-          <div v-if="!desktop" class="ops3-cockpit-left">
++        <article class="ops3-cockpit" :class="'tone-' + marginCockpit.statusTone">
++          <div class="ops3-cockpit-left">
+             <div class="ops3-cockpit-kicker">
+               <span>毛利目标进度</span>
+-              <em class="ops3-status-chip" :class="'tone-' + marginCockpit.statusTone">{{ marginCockpit.statusLabel }}</em>
++              <em v-if="marginCockpit.hasTarget" class="ops3-status-chip" :class="'tone-' + marginCockpit.statusTone">{{ marginCockpit.statusLabel }}</em>
+             </div>
+-            <div class="ops3-gauge-wrap">
++            <div class="ops3-gauge-wrap" role="img" :aria-label="marginCockpit.hasTarget ? '毛利达成率 ' + marginCockpit.rate + '%' : mailKpiLabel">
+               <EChartBox :option="marginGaugeOption" :height="172" />
+             </div>
+@@ -512,41 +512,19 @@
+           <div class="ops3-cockpit-right">
+             <div class="ops3-cockpit-head">
+-              <div class="ops-goal-income">
+-                <span class="ops3-cockpit-sub">{{ currentGroupLabel }} · {{ selectedYear }}年{{ opsTimeScope === 'year' ? '全年' : selectedMonth + '月' }}毛利{{ desktop ? '' : '达成' }}</span>
++              <div>
++                <span class="ops3-cockpit-sub">{{ currentGroupLabel }} · {{ selectedYear }}年{{ opsTimeScope === 'year' ? '全年' : selectedMonth + '月' }}毛利达成</span>
+                 <div class="ops3-cockpit-money">
+                   <strong><AnimatedNumber :value="Math.round(marginCockpit.actual)" prefix="￥" /></strong>
+-                  <span v-if="!desktop && marginCockpit.hasTarget">/ 目标 ￥{{ Math.round(marginCockpit.target).toLocaleString() }}</span>
+-                  <span v-else-if="!desktop" class="is-unset">尚未设定目标</span>
+                 </div>
+               </div>
+-              <MetricArc v-if="desktop" :label="marginCockpit.hasTarget ? '达成率' : '时间进度'"
+-                :value="marginCockpit.hasTarget ? marginCockpit.actual : marginCockpit.timePacePct"
+-                :total="marginCockpit.hasTarget ? marginCockpit.target : 100" />
+-              <div class="ops3-target-editor">
+-                <label>
+-                  <span>{{ opsTimeScope === 'year' ? '年目标' : '月目标' }} ￥</span>
+-                  <input
+-                    :key="isDepartmentView ? 'department' : 'group'"
+-                    type="number"
+-                    min="0"
+-                    :step="isDepartmentView ? 10000 : 5000"
+-                    :aria-label="opsTimeScope === 'year' ? '毛利年目标' : '毛利月目标'"
+-                    :placeholder="desktop ? '待填写' : ''"
+-                    v-model.number="goalInput"
+-                    @change="isDepartmentView ? saveDepartmentTargets() : saveProfitTarget()"
+-                    @keyup.enter="$event.target.blur()"
+-                  />
+-                </label>
+-                <button
+-                  v-if="!marginCockpit.hasTarget && marginCockpit.suggestedTarget > 0"
+-                  type="button"
+-                  class="ops3-quick-target"
+-                  @click="applySuggestedTarget">
+-                  沿用参考 ￥{{ Math.round(marginCockpit.suggestedTarget / 10000) }} 万
+-                </button>
++              <div class="ops3-kpi" :data-state="mailKpi.state" :title="mailKpiDescription">
++                <span class="ops3-kpi-source"><Mail :size="13" aria-hidden="true" />邮件 KPI</span>
++                <strong role="status" aria-live="polite">{{ mailKpiLabel }}</strong>
++                <button v-if="mailKpi.state === 'error'" type="button" @click="retryMailKpi">重试</button>
+               </div>
+-              <span v-if="desktop && marginCockpit.hasTarget" class="ops3-status-chip" :class="'tone-' + marginCockpit.statusTone">{{ marginCockpit.statusLabel }}</span>
+             </div>
+-            <div v-if="!desktop || marginCockpit.hasTarget" class="ops3-ruler">
++
++            <!-- SEGMENTED MILESTONE PROGRESS RULER WITH TIME PACE MARKER -->
++            <div v-if="marginCockpit.hasTarget" class="ops3-ruler">
+               <div class="ops3-ruler-track">
+                 <div class="ops3-ruler-fill" :style="{ width: Math.min(100, Math.max(0, marginCockpit.rate)) + '%' }"></div>
+@@ -556,5 +534,5 @@
+                   :style="{ left: marginCockpit.timePacePct + '%' }"
+                   :title="'时间进度 ' + marginCockpit.timePacePct + '%'">
+-                  <i :style="desktop ? { transform: 'translateX(-' + marginCockpit.timePacePct + '%)' } : undefined">时间 {{ marginCockpit.timePacePct }}%</i>
++                  <i>时间 {{ marginCockpit.timePacePct }}%</i>
+                 </span>
+               </div>
+@@ -565,5 +543,5 @@
+ 
+             <!-- 3 QUANT SPRINT METRICS -->
+-            <div v-if="!desktop || marginCockpit.hasTarget" class="ops3-sprint-row">
++            <div class="ops3-sprint-row">
+               <div class="ops3-sprint-cell">
+                 <span>{{ marginCockpit.surplus > 0 ? '已超额完成' : '距目标差额' }}</span>
+@@ -573,7 +551,7 @@
+               </div>
+               <div class="ops3-sprint-cell">
+-                <span>{{ desktop ? '与时间进度比' : '时间进度对照' }}</span>
++                <span>时间进度对照</span>
+                 <strong v-if="marginCockpit.paceDelta !== null" :class="marginCockpit.paceDelta >= 0 ? 'is-good' : 'is-warn'">
+-                  {{ marginCockpit.paceDelta === 0 ? '持平' : (marginCockpit.paceDelta > 0 ? '超前 ' : '落后 ') + Math.abs(marginCockpit.paceDelta) + 'pt' }}
++                  {{ marginCockpit.paceDelta >= 0 ? '超前 +' + marginCockpit.paceDelta + 'pt' : '落后 ' + marginCockpit.paceDelta + 'pt' }}
+                 </strong>
+                 <strong v-else>时间已过 {{ marginCockpit.timePacePct }}%</strong>
+@@ -591,20 +569,17 @@
+           <article class="ops3-qcard is-primary">
+             <div class="ops3-qcard-top">
+-              <span v-if="desktop">{{ opsMetric === 'margin' ? '综合毛利率' : '总流水' }}</span>
+-              <span v-else>{{ opsMetric === 'margin' ? (isDepartmentView ? '部门总毛利 / 流水' : currentGroupLabel + '毛利 / 流水') : (isDepartmentView ? '部门总流水 / 毛利' : currentGroupLabel + '流水 / 毛利') }}</span>
++              <span>{{ opsMetric === 'margin' ? (isDepartmentView ? '部门总毛利 / 流水' : currentGroupLabel + '毛利 / 流水') : (isDepartmentView ? '部门总流水 / 毛利' : currentGroupLabel + '流水 / 毛利') }}</span>
+               <span class="ops3-qbadge" :class="activeHeaderTrend.cls">{{ activeHeaderTrend.text }}</span>
+             </div>
+             <div class="ops3-qcard-mid">
+-              <strong v-if="desktop && opsMetric === 'margin'" class="ops3-qnum">{{ activeScopeSummary.revenue ? activeScopeSummary.marginRate + '%' : '—' }}</strong>
+-              <strong v-else class="ops3-qnum"><AnimatedNumber :value="Math.round(opsMetric === 'margin' ? activeScopeSummary.margin : activeScopeSummary.revenue)" prefix="￥" /></strong>
++              <strong class="ops3-qnum"><AnimatedNumber :value="Math.round(opsMetric === 'margin' ? activeScopeSummary.margin : activeScopeSummary.revenue)" prefix="￥" /></strong>
+               <div class="ops3-qsub-bar">
+                 <div class="ops3-thin-bar"><i :style="{ width: Math.min(100, Math.max(activeScopeSummary.marginRate > 0 ? 6 : 0, activeScopeSummary.marginRate)) + '%' }"></i></div>
+-                <small v-if="desktop && opsMetric === 'margin'">有效商单 {{ activeScopeSummary.orderCount }} 笔</small>
+-                <small v-else>综合毛利率 {{ desktop && !activeScopeSummary.revenue ? '—' : activeScopeSummary.marginRate + '%' }}</small>
++                <small>综合毛利率 {{ activeScopeSummary.marginRate }}%</small>
+               </div>
+             </div>
+             <div class="ops3-qfoot">
+               <span>{{ opsMetric === 'margin' ? '总流水' : '部门毛利' }} <b>￥{{ Math.round(opsMetric === 'margin' ? activeScopeSummary.revenue : activeScopeSummary.margin).toLocaleString() }}</b></span>
+-              <span v-if="!desktop || opsMetric !== 'margin'">{{ activeScopeSummary.orderCount }} 笔有效单</span>
++              <span>{{ activeScopeSummary.orderCount }} 笔有效单</span>
+             </div>
+           </article>
+@@ -612,5 +587,5 @@
+           <article class="ops3-qcard">
+             <div class="ops3-qcard-top">
+-              <span>{{ desktop ? '商单概况' : '均单毛利与商单' }}</span>
++              <span>均单毛利 &amp; 有效商单</span>
+               <em>{{ activeScopeSummary.accountCount }} 个活跃账号</em>
+             </div>
+@@ -630,10 +605,10 @@
+           <article class="ops3-qcard ops3-core-mix">
+             <div class="ops3-qcard-top">
+-              <span>{{ desktop ? (opsMetric === 'margin' ? '赛道毛利' : '赛道流水') : '核心赛道' + opsMetricLabel + '分布' }}</span>
+-              <em>{{ desktop ? '仅一口价' : '已剔除非一口价表' }}</em>
++              <span>核心赛道{{ opsMetricLabel }}分布</span>
++              <em>已剔除非一口价表</em>
+             </div>
+             <div class="ops3-track-bars">
+               <div
+-                v-for="item in visibleTrackBars"
++                v-for="item in coreTrackBars"
+                 :key="item.name"
+                 class="ops3-track-row"
+@@ -645,5 +620,5 @@
+                 <div class="ops3-thin-bar"><i :style="{ width: Math.max((opsMetric === 'margin' ? item.margin : item.revenue) > 0 ? 5 : 0, opsMetric === 'margin' ? item.marginShare : item.share) + '%' }"></i></div>
+               </div>
+-              <div v-if="!visibleTrackBars.length" class="ops3-empty-mini">当前周期暂无细分赛道记录</div>
++              <div v-if="!coreTrackBars.length" class="ops3-empty-mini">当前周期暂无细分赛道记录</div>
+             </div>
+           </article>
+@@ -1033,5 +1008,5 @@
+                   <h3>{{ currentGroupLabel }} 业务占比</h3>
+                 </div>
+-                <span class="ops3-head-meta">{{ desktop && !(profitSummary.target > 0) ? '目标待填写' : `完成率 ${desktop ? marginCockpit.rate : profitSummary.rate}%` }}</span>
++                <span class="ops3-head-meta">{{ !marginCockpit.hasTarget ? mailKpiLabel : `完成率 ${marginCockpit.rate}%` }}</span>
+               </header>
+               <div class="ops3-biz-layout">
+@@ -1442,7 +1417,7 @@ import DeskMenu from '../components/DeskMenu.vue'
+ import { useDeskLayout } from '../composables/useDeskLayout.js'
+ 
+-import { CalendarDays, Database, Sparkles, Target, UsersRound } from 'lucide-vue-next'
++import { CalendarDays, Database, Mail, Sparkles, Target, UsersRound } from 'lucide-vue-next'
+ import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+-import MetricArc from '../components/MetricArc.vue'
++import { useProfitKpi } from './ops/useProfitKpi'
+ import EChartBox from '../components/EChartBox.vue'
+ import AnimatedNumber from '../components/AnimatedNumber.vue'
+@@ -1454,10 +1429,8 @@ import {
+   deleteProfit,
+   listProfitStrategyItems,
+-  listProfitTargets,
+   listProfits,
+   parseProfitFile,
+   parseProfitText as parseProfitInput,
+   pullProfitsFromWecom,
+-  saveProfitTarget as saveProfitTargetRemote,
+   saveProfitStrategyItem as saveProfitStrategyItemRemote,
+   syncProfitRecords,
+@@ -1465,5 +1438,5 @@ import {
+ } from '../api/profit'
+ import { resolveProfitGroup } from './ops/profitOrganization.mjs'
+-import { GROUPS, GROUP_TARGETS, PROFIT_BUSINESS_TYPES, PROFIT_PLATFORM_OPTIONS, PROFIT_RATES, PROFIT_TYPE_LABELS } from './ops/constants'
++import { GROUPS, PROFIT_BUSINESS_TYPES, PROFIT_PLATFORM_OPTIONS, PROFIT_RATES, PROFIT_TYPE_LABELS } from './ops/constants'
+ import { arrayBufferToBase64, calcMargin, toProfitRow } from './ops/utils'
+ import { parseProfitConfirmationText } from './ops/profitTextRules.mjs'
+@@ -1596,6 +1569,4 @@ const selectedYear = ref(currentYear)
+ const selectedMonth = ref(new Date().getMonth() + 1)
+ const availableYears = [currentYear + 1, currentYear, currentYear - 1, currentYear - 2]
+-const profitTargets = ref(loadProfitTargets())
+-const targetDraft = ref(0)
+ const strategyItems = ref([])
+ const strategyLoading = ref(false)
+@@ -1605,9 +1576,4 @@ const newStrategyText = ref('')
+ let strategyLoadToken = 0
+ const strategyCompletedCount = computed(() => strategyItems.value.filter(item => item.completed).length)
+-const departmentTargetDraft = reactive({
+-  revenue: 0,
+-  margin: 0
+-})
+-const profitTargetsLoaded = ref(false)
+ const profitImportMode = ref('single')
+ const isDepartmentView = ref(!initialUserGroup)
+@@ -1651,148 +1617,27 @@ const exportFieldSelection = reactive(
+ )
+ 
+-function targetKey(groupId = activeGroup.value, year = selectedYear.value, month = selectedMonth.value) {
+-  return `${groupId}:${year}:${month || 'all'}`
+-}
+-
+-function departmentTargetKey(year = selectedYear.value, month = selectedMonth.value) {
+-  return `department:${year}:${month || 'all'}`
+-}
+-
+-function normalizeTargetEntry(value) {
+-  if (value && typeof value === 'object') {
+-    const margin = Number(value.marginTarget ?? value.target ?? value.margin ?? 0) || 0
+-    const revenue = Number(value.revenueTarget ?? value.revenue ?? 0) || 0
+-    return { target: margin, marginTarget: margin, revenueTarget: revenue }
+-  }
+-  const margin = Number(value) || 0
+-  return { target: margin, marginTarget: margin, revenueTarget: 0 }
+-}
+-
+-function marginTargetValue(value) {
+-  return normalizeTargetEntry(value).marginTarget
+-}
+-
+-function revenueTargetValue(value) {
+-  return normalizeTargetEntry(value).revenueTarget
+-}
+-
+-function loadProfitTargets() {
+-  try {
+-    const raw = localStorage.getItem('usagi_profit_targets')
+-    return raw ? JSON.parse(raw) : {}
+-  } catch {
+-    return {}
+-  }
+-}
+-
+-function persistProfitTargets() {
+-  try {
+-    localStorage.setItem('usagi_profit_targets', JSON.stringify(profitTargets.value))
+-  } catch {}
+-}
+-
+-async function loadRemoteProfitTargets() {
+-  try {
+-    const data = await listProfitTargets()
+-    if (data && data.targets && typeof data.targets === 'object') {
+-      profitTargets.value = { ...profitTargets.value, ...data.targets }
+-      if (data.detailTargets && typeof data.detailTargets === 'object') {
+-        profitTargets.value = { ...profitTargets.value, ...data.detailTargets }
+-      }
+-      persistProfitTargets()
+-      syncTargetDraft()
+-    }
+-  } catch (e) {
+-    console.warn('[ops] load profit targets failed', e)
+-  } finally {
+-    profitTargetsLoaded.value = true
+-  }
+-}
+-
+-function currentProfitTarget() {
+-  const value = profitTargets.value[targetKey()]
+-  if (value !== undefined && value !== null && value !== '') return marginTargetValue(value)
+-  return GROUP_TARGETS[activeGroup.value] || 0
+-}
+-
+-function currentDepartmentTargets() {
+-  const value = profitTargets.value[departmentTargetKey()]
+-  return normalizeTargetEntry(value)
+-}
+-
+-// Keep the editable draft separate from the saved amount and suggested target.
+-const goalInput = computed({
+-  get() {
+-    const value = isDepartmentView.value ? departmentTargetDraft.margin : targetDraft.value
+-    return desktop.value && value === 0 ? '' : value
+-  },
+-  set(value) {
+-    if (isDepartmentView.value) departmentTargetDraft.margin = value
+-    else targetDraft.value = value
+-  }
++// The monthly performance mail is the sole source for ops margin targets.
++const kpiGroup = computed(() => isDepartmentView.value ? null : currentGroupLabel.value)
++const { goal: mailKpi, reload: retryMailKpi, waitForRead: waitForMailKpi } = useProfitKpi(selectedYear, selectedMonth, kpiGroup, isDataManageView)
++const mailKpiLabel = computed(() => {
++  const value = mailKpi.value
++  if (value.state === 'loading') return '读取中…'
++  if (value.state === 'error') return '读取失败'
++  if (value.state === 'invalid') return '数据异常'
++  if (value.state === 'partial') return '已设 ' + (12 - value.missing.length) + ' / 12 个月'
++  if (value.state === 'missing') return '未设置'
++  return (selectedMonth.value ? '月目标' : '年目标') + ' ￥' + value.amount.toLocaleString('zh-CN')
++})
++const mailKpiDescription = computed(() => {
++  const period = selectedYear.value + ' 年' + (selectedMonth.value ? ' ' + selectedMonth.value + ' 月' : '')
++  const scope = isDepartmentView.value ? '负责人绩效表的部门毛利合计' : currentGroupLabel.value + '绩效表的 100 分毛利目标'
++  const extra = mailKpi.value.state === 'partial'
++    ? '。缺少 ' + mailKpi.value.missing.join('、') + ' 月，暂不计算全年达成率'
++    : ''
++  return period + ' · ' + scope + '，跟随已保存的邮件 KPI 更新' + extra
+ })
+-
+-function syncTargetDraft() {
+-  targetDraft.value = currentProfitTarget()
+-  const departmentTargets = currentDepartmentTargets()
+-  departmentTargetDraft.revenue = revenueTargetValue(departmentTargets)
+-  departmentTargetDraft.margin = marginTargetValue(departmentTargets)
+-}
+-
+-async function saveProfitTarget() {
+-  const value = Math.max(0, Number(targetDraft.value) || 0)
+-  targetDraft.value = value
+-  const key = targetKey()
+-  profitTargets.value = {
+-    ...profitTargets.value,
+-    [key]: value
+-  }
+-  persistProfitTargets()
+-  try {
+-    await saveProfitTargetRemote({
+-      groupId: activeGroup.value,
+-      year: selectedYear.value,
+-      month: selectedMonth.value || 'all',
+-      target: value
+-    })
+-    showToast('毛利目标已同步保存', 'success')
+-  } catch (e) {
+-    showToast('毛利目标已先保存到本机，后端同步失败：' + (e.message || e), 'error')
+-  }
+-}
+-
+-async function saveDepartmentTargets() {
+-  const revenue = Math.max(0, Number(departmentTargetDraft.revenue) || 0)
+-  const margin = Math.max(0, Number(departmentTargetDraft.margin) || 0)
+-  departmentTargetDraft.revenue = revenue
+-  departmentTargetDraft.margin = margin
+-  const key = departmentTargetKey()
+-  profitTargets.value = {
+-    ...profitTargets.value,
+-    [key]: {
+-      target: margin,
+-      marginTarget: margin,
+-      revenueTarget: revenue
+-    }
+-  }
+-  persistProfitTargets()
+-  try {
+-    await saveProfitTargetRemote({
+-      groupId: 'department',
+-      year: selectedYear.value,
+-      month: selectedMonth.value || 'all',
+-      target: margin,
+-      marginTarget: margin,
+-      revenueTarget: revenue
+-    })
+-    showToast('部门目标已同步保存', 'success')
+-  } catch (e) {
+-    showToast('部门目标已先保存到本机，后端同步失败：' + (e.message || e), 'error')
+-  }
+-}
+ 
+ function onFilterChange() {
+   const previousYear = onFilterChange.lastYear || selectedYear.value
+-  syncTargetDraft()
+   if (Number(previousYear) !== Number(selectedYear.value)) {
+     departmentLoaded.value = false
+@@ -1819,5 +1664,4 @@ async function switchGroup(id) {
+   isDepartmentView.value = false
+   activeGroup.value = id
+-  syncTargetDraft()
+   loadProfitData({ silent: !!profitLoadedGroups[id] })
+   loadStrategyItems()
+@@ -1835,5 +1679,4 @@ function toggleDataManagePanel(panel) {
+ }
+ 
+-watch([selectedYear, selectedMonth, activeGroup], syncTargetDraft)
+ 
+ function strategyScopePayload(extra = {}) {
+@@ -2137,5 +1980,5 @@ const profitSummary = computed(() => {
+   const total = items.reduce((s, i) => s + (Number(i.费用) || 0), 0)
+   const margin = items.reduce((s, i) => s + (Number(i.毛利) || 0), 0)
+-  const target = currentProfitTarget()
++  const target = mailKpi.value.amount ?? 0
+   return { target, total, margin, rate: target > 0 ? Math.round(margin / target * 100) : 0, count: items.length, items }
+ })
+@@ -2148,5 +1991,4 @@ const profitProjectCount = computed(() => {
+ })
+ 
+-const profitGap = computed(() => Math.max(0, profitSummary.value.target - profitSummary.value.margin))
+ const marginRate = computed(() => {
+   if (!profitSummary.value.total) return 0
+@@ -2379,20 +2221,4 @@ const departmentSummary = computed(() => {
+ })
+ 
+-const departmentTargetSummary = computed(() => {
+-  const targets = currentDepartmentTargets()
+-  const revenueTarget = revenueTargetValue(targets)
+-  const marginTarget = marginTargetValue(targets)
+-  const revenue = Number(departmentSummary.value.total) || 0
+-  const margin = Number(departmentSummary.value.margin) || 0
+-  return {
+-    revenueTarget,
+-    marginTarget,
+-    revenueRate: revenueTarget ? Math.round(revenue / revenueTarget * 100) : 0,
+-    marginRate: marginTarget ? Math.round(margin / marginTarget * 100) : 0,
+-    revenueGap: Math.max(0, revenueTarget - revenue),
+-    marginGap: Math.max(0, marginTarget - margin)
+-  }
+-})
+-
+ const groupPerformance = computed(() => {
+   const items = excludeCancelledRecords(normalizeMonthFilter(departmentEffectiveItems.value))
+@@ -3638,10 +3464,10 @@ function summarizeOpsPerformance(group) {
+     .map(item => item.account + ' ' + money(item.amount))
+     .join('、') || '暂无账号流水'
+-  const status = summary.count
+-    ? (summary.rate >= 100 ? '已经达标' : '还没达标')
+-    : '当前没有流水记录'
++  const progress = summary.target > 0
++    ? '目标 ' + money(summary.target) + '，完成率 ' + summary.rate + '%，还差 ' + money(gap)
++    : mailKpiLabel.value
+   return [
+-    '我查了流水看板：' + group.label + ' ' + monthLabel + '业绩' + status + '。',
+-    '总流水 ' + money(summary.total) + '，毛利 ' + money(summary.margin) + '，目标 ' + money(summary.target) + '，完成率 ' + summary.rate + '%，还差 ' + money(gap) + '。',
++    '我查了流水看板，' + group.label + ' ' + monthLabel + (summary.count ? '的业绩如下。' : '没有流水记录。'),
++    '总流水 ' + money(summary.total) + '，毛利 ' + money(summary.margin) + '。邮件 KPI ' + progress + '。',
+     '记录数 ' + summary.count + ' 条；重点账号：' + topAccounts + '。',
+     summary.count ? '建议继续看毛利降序明细，优先处理高流水低毛利或临近交付的项目。' : '建议先确认这个月是否还没录入流水，或者档期字段是不是没有写成“' + monthLabel + '”。'
+@@ -3674,4 +3500,5 @@ async function handleAgentAction(event) {
+       selectedMonth.value = Number(action.payload?.month || selectedMonth.value)
+       await switchGroup(groupId)
++      await waitForMailKpi()
+       replyAgentAction(action.id, true, summarizeOpsPerformance(group))
+       return
+@@ -3694,6 +3521,4 @@ onMounted(() => {
+     isDepartmentView.value = true
+   }
+-  syncTargetDraft()
+-  loadRemoteProfitTargets()
+   loadOpsAccountAvatars()
+   if (isDepartmentView.value) {
+@@ -4302,5 +4127,4 @@ function drillIntoGroupMonth(groupLabel, monthNum) {
+     opsTimeScope.value = 'month'
+     selectedMonth.value = monthNum
+-    syncTargetDraft()
+     loadProfitData({ silent: !!profitLoadedGroups[g.id] })
+     loadStrategyItems()
+@@ -4312,7 +4136,5 @@ const marginCockpit = computed(() => {
+     ? Number(departmentSummary.value.margin || 0)
+     : Number(profitSummary.value.margin || 0)
+-  const target = isDepartmentView.value
+-    ? Number(departmentTargetSummary.value.marginTarget || 0)
+-    : Number(profitSummary.value.target || 0)
++  const target = mailKpi.value.amount ?? 0
+   const hasTarget = target > 0
+   const rate = hasTarget ? Math.round((actual / target) * 1000) / 10 : 0
+@@ -4351,5 +4173,5 @@ const marginCockpit = computed(() => {
+ 
+   const paceDelta = hasTarget ? Math.round(rate - timePacePct) : null
+-  let statusLabel = '待设定目标'
++  let statusLabel = mailKpiLabel.value
+   let statusTone = 'unset'
+   if (hasTarget) {
+@@ -4373,18 +4195,4 @@ const marginCockpit = computed(() => {
+   }
+ 
+-  let suggestedTarget = 0
+-  if (!hasTarget) {
+-    if (opsTimeScope.value === 'year') {
+-      const base = Math.max(annualTerminal.value.totalMargin, annualTerminal.value.avgMonthlyMargin * 12)
+-      suggestedTarget = base > 0 ? Math.ceil(base / 50000) * 50000 : 0
+-    } else if (mo >= 2) {
+-      const prevBucket = annualTerminal.value.months[mo - 2]
+-      const base = (prevBucket && prevBucket.margin > 0) ? prevBucket.margin : actual
+-      suggestedTarget = base > 0 ? Math.ceil(base / 10000) * 10000 : 0
+-    } else if (actual > 0) {
+-      suggestedTarget = Math.ceil(actual / 10000) * 10000
+-    }
+-  }
+-
+   return {
+     actual,
+@@ -4399,21 +4207,8 @@ const marginCockpit = computed(() => {
+     statusTone,
+     runRateLabel,
+-    runRateValue,
+-    suggestedTarget
++    runRateValue
+   }
+ })
+ 
+-function applySuggestedTarget() {
+-  const val = marginCockpit.value.suggestedTarget
+-  if (!val) return
+-  if (isDepartmentView.value) {
+-    departmentTargetDraft.margin = val
+-    saveDepartmentTargets()
+-  } else {
+-    targetDraft.value = val
+-    saveProfitTarget()
+-  }
+-}
+-
+ const activeScopeSummary = computed(() => {
+   if (isDepartmentView.value) {
+@@ -4476,8 +4271,4 @@ const coreTrackBars = computed(() => {
+ })
+ 
+-const visibleTrackBars = computed(() => desktop.value && !coreTrackBars.value.some(row =>
+-  Number(row.revenue || 0) !== 0 || Number(row.margin || 0) !== 0
+-) ? [] : coreTrackBars.value)
+-
+ const marginGaugeOption = computed(() => {
+   const theme = getChartTheme()
+@@ -4551,5 +4342,5 @@ const marginGaugeOption = computed(() => {
+           formatter: () => (c.hasTarget ? c.rate + '%' : '—')
+         },
+-        data: [{ value: val, name: c.hasTarget ? '毛利达成率' : '待设目标' }]
++        data: [{ value: val, name: c.hasTarget ? '毛利达成率' : '毛利目标' }]
+       }
+     ]
+@@ -5037,5 +4828,5 @@ const bizDonutOption = computed(() => {
+         itemStyle: { borderRadius: 6, borderColor: theme.donutBorder, borderWidth: 2 },
+         label: {
+-          show: !desktop.value,
++          show: true,
+           fontSize: 11.5,
+           color: theme.muted,
+@@ -5057,5 +4848,5 @@ const bizDonutOption = computed(() => {
+         left: 'center',
+         top: '40%',
+-        style: { text: desktop.value ? '￥' + amount : (profitSummary.value?.rate ?? 0) + '%', fontSize: desktop.value ? (amount.length > 6 ? 15 : 19) : 22, fontWeight: 800, fill: theme.primary }
++        style: { text: marginCockpit.value.hasTarget ? marginCockpit.value.rate + '%' : '—', fontSize: 22, fontWeight: 800, fill: theme.primary }
+       },
+       {
+@@ -5063,5 +4854,5 @@ const bizDonutOption = computed(() => {
+         left: 'center',
+         top: '55%',
+-        style: { text: desktop.value ? opsMetricLabel.value : (useMargin ? '毛利 ￥' : '总 ￥') + (total >= 10000 ? (total / 10000).toFixed(1) + 'w' : total.toLocaleString()), fontSize: 11, fill: theme.muted }
++        style: { text: (useMargin ? '毛利 ￥' : '总 ￥') + amount, fontSize: 11, fill: theme.muted }
+       }
+     ]
+@@ -5608,2 +5399,40 @@ onMounted(() => {
+ <style scoped src="./ops/styles/base.css"></style>
+ <style scoped src="./ops/styles/visual-overhaul.css"></style>
++<style scoped>
++.ops3-kpi {
++  min-width: 0;
++  display: flex;
++  align-items: center;
++  flex-wrap: wrap;
++  gap: 5px 8px;
++  line-height: 1.5;
++  font-size: 13px;
++  color: var(--text, inherit);
++  font-variant-numeric: tabular-nums;
++}
++.ops3-kpi-source {
++  display: inline-flex;
++  align-items: center;
++  gap: 4px;
++  border-radius: 7px;
++  padding: 4px 7px;
++  color: var(--success-text, currentColor);
++  background: var(--success-bg, transparent);
++  white-space: nowrap;
++  font-size: 12px;
++  font-weight: 600;
++}
++.ops3-kpi strong { overflow-wrap: anywhere; font-weight: 650; }
++.ops3-kpi:not([data-state=ready]) { color: var(--text-dim, inherit); }
++.ops3-kpi:not([data-state=ready]) strong { font-weight: 500; }
++.ops3-kpi button {
++  padding: 1px 4px;
++  border: 0;
++  color: var(--primary);
++  background: transparent;
++  font: inherit;
++  text-decoration: underline;
++  text-underline-offset: 3px;
++  cursor: pointer;
++}
++</style>
+diff --git a/src/modules/PmPerformanceModule.vue b/src/modules/PmPerformanceModule.vue
+index 4d74e2badf15a64731eafcfe0de0d4e4103ce514..44fd5b22030d216f064e18c23d40cda6ce58648a 100644
+--- a/src/modules/PmPerformanceModule.vue
++++ b/src/modules/PmPerformanceModule.vue
+@@ -1,81 +1,127 @@
+ <template>
+-  <section class="pm-perf-page goal-desk">
+-    <ToolNav name="绩效考核板块" v-model="activeCenter" :items="centers">
+-      <div class="goal-controls">
+-        <label class="goal-month">
+-          <CalendarDays :size="15"/>
+-          <input ref="monthEl" :value="selectedMonth" :disabled="switching || savingPlan || loading || sendingEmail"
+-            aria-label="考核月份" type="month" @change="changeMonth($event.target.value)"/>
+-        </label>
+-        <details class="goal-tools" ref="toolsMenu" @focusout="closeTools" @keydown.esc="closeTools">
+-          <summary class="goal-btn"><Settings2 :size="15"/>方案设置<ChevronDown :size="14"/></summary>
+-          <div>
+-            <button type="button" @click="runSetting(openEmailModal)">
+-              <Mail :size="15"/>成员邮箱<span>{{ directoryStats.configuredEmails }}/{{ directoryStats.totalMcnMembers }}</span>
+-            </button>
+-            <button type="button" @click="runSetting(openSmtpModal)">
+-              <Settings2 :size="15"/>发信邮箱<span>{{ smtpConfigured?'已配置':'未配置' }}</span>
+-            </button>
+-            <button type="button" :disabled="loading||switching" @click="runSetting(handleLoadDec2026Preset)">
+-              <FileClock :size="15"/>载入 2026 年 12 月模板
+-            </button>
+-            <template v-if="savedMonths.length">
+-              <small>已保存的月份</small>
+-              <button type="button" v-for="item in savedMonths" :key="item.month" :disabled="switching||savingPlan||sendingEmail"
+-                :class="{chosen:item.month===selectedMonth}" @click="runSetting(()=>changeMonth(item.month))">
+-                <CalendarDays :size="14"/>{{ item.month }}<Check v-if="selectedMonth===item.month" :size="14"/>
+-              </button>
+-            </template>
+-          </div>
+-        </details>
+-        <button class="goal-btn goal-save" type="button" :disabled="savingPlan||switching||loading||loadFailed" @click="handleSavePlan">
+-          <Save :size="15"/>{{ savingPlan ? '保存中…':'保存当月方案' }}
++  <section class="pm-perf-page" :inert="sendingEmail" :aria-busy="sendingEmail">
++    <!-- 顶部总控栏 -->
++    <header class="pm-topbar">
++      <div class="pm-center-tabs" role="tablist" aria-label="绩效考核板块">
++        <button
++          type="button"
++          class="pm-center-tab"
++          :class="{ active: activeCenter === 'mcn' }"
++          role="tab"
++          :aria-selected="activeCenter === 'mcn'"
++          @click="activeCenter = 'mcn'">
++          <span class="tab-dot"></span>
++          MCN事业部绩效考核
++        </button>
++        <button
++          type="button"
++          class="pm-center-tab"
++          :class="{ active: activeCenter === 'strategy' }"
++          role="tab"
++          :aria-selected="activeCenter === 'strategy'"
++          @click="activeCenter = 'strategy'">
++          <span class="tab-dot"></span>
++          策略中心绩效考核
+         </button>
+       </div>
+-    </ToolNav>
+-    <div v-if="loading || switching" class="goal-loading">正在加载组织架构与当月绩效方案…</div>
+-    <ToolEmpty v-else-if="loadFailed" :icon="CalendarDays" title="未能读取绩效方案" note="请重新加载当前月份的方案。">
+-      <button class="goal-btn" type="button" @click="loadAllData">重新加载</button>
+-    </ToolEmpty>
+-    <template v-else>
+-      <div class="goal-views">
+-        <nav v-if="activeCenter==='mcn'" class="goal-target" aria-label="MCN 考核对象">
+-          <button v-for="item in mcnTargets" :key="item.id" type="button"
+-            :aria-pressed="activeMcnTab===item.id" @click="activeMcnTab=item.id">
+-            <component :is="item.icon" :size="15"/>{{ item.label }}
+-            <small v-if="item.count">{{ item.count }}</small>
+-          </button>
+-        </nav>
+-        <div v-else class="goal-target">
+-          <label><UserRound :size="15"/>
+-            <select v-model="selectedStrategyId" aria-label="策略考核对象">
+-              <option v-for="item in plan.strategyCenter.items" :key="item.id" :value="item.id">{{ item.assesseeName||'未命名对象' }}</option>
+-            </select>
+-          </label>
+-          <button type="button" @click="addStrategyItem"><Plus :size="15"/>添加考核对象</button>
+-        </div>
+-        <span class="goal-stamp" :class="{changed:planDirty}" :title="lastSavedText || '当前月份尚未保存'">
+-          <i/>{{ planDirty ? '有未保存的修改' : lastSavedText ? '已保存 · '+lastSavedText : '本月尚未保存' }}
+-        </span>
+-        <nav class="goal-view-switch" aria-label="绩效工作视图">
+-          <button type="button" v-for="mode in availableViews" :key="mode.id"
+-            :aria-pressed="currentView===mode.id" @click="currentView=mode.id">
+-            <component v-if="mode.icon" :is="mode.icon" :size="15"/>{{ mode.label }}
+-          </button>
+-        </nav>
++
++      <div class="pm-topbar-actions">
++        <label class="pm-month-picker" title="选择考核月份">
++          <span>考核月份</span>
++          <input ref="monthEl" :value="selectedMonth" type="month" class="inp compact" aria-label="考核月份"
++            :disabled="switching || savingPlan || loading || sendingEmail || loadFailed"
++            @change="changeMonth($event.target.value)" />
++        </label>
++
++        <button type="button" class="btn btn-ghost btn-sm" @click="openEmailModal">
++          ✉ 成员邮箱维护
++          <span class="pm-pill" :class="directoryStats.missingEmails > 0 ? 'warn' : 'ok'">
++            {{ directoryStats.configuredEmails }}/{{ directoryStats.totalMcnMembers }}
++          </span>
++        </button>
++
++        <button type="button" class="btn btn-ghost btn-sm" @click="openSmtpModal">
++          ⚙ 发信邮箱配置
++          <span class="pm-pill" :class="smtpConfigured ? 'ok' : 'warn'">
++            {{ smtpConfigured ? '已配' : '未配' }}
++          </span>
++        </button>
++
++        <button
++          type="button"
++          class="btn btn-ghost btn-sm"
++          title="载入2026年12月MCN考核表参考数值与战略落地事项"
++          :disabled="savingPlan || switching || loading || sendingEmail || loadFailed"
++          @click="handleLoadDec2026Preset">
++          载入12月参考模板
++        </button>
++
++        <button
++          type="button"
++          class="btn btn-primary btn-sm"
++          :disabled="savingPlan || switching || loading || sendingEmail || loadFailed"
++          @click="handleSavePlan">
++          {{ savingPlan ? '保存中…' : '保存当月方案' }}
++        </button>
+       </div>
+-    </template>
++    </header>
++
++    <div v-if="loading || switching" class="pm-loading-box">正在加载组织架构与当月绩效方案…</div>
++    <div v-else-if="loadFailed" class="pm-loading-box" role="alert">
++      未能读取绩效方案
++      <button type="button" class="btn btn-ghost btn-sm" @click="loadAllData">重新加载</button>
++    </div>
++
++    <!-- ==================== MCN事业部绩效考核 ==================== -->
++    <template v-else-if="activeCenter === 'mcn'">
++      <nav class="pm-subtabs" role="tablist" aria-label="MCN事业部绩效大类">
++        <button
++          type="button"
++          class="pm-subtab"
++          :class="{ active: activeMcnTab === 'head' }"
++          @click="activeMcnTab = 'head'">
++          <span class="subtab-num">1</span>
++          MCN事业部负责人
++          <span v-if="plan.mcn.head.emailSent" class="sent-tag">已发</span>
++        </button>
++        <button
++          type="button"
++          class="pm-subtab"
++          :class="{ active: activeMcnTab === 'groups' }"
++          @click="activeMcnTab = 'groups'">
++          <span class="subtab-num">2</span>
++          MCN事业部各内容小组以及经纪小组
++          <span class="pm-count-chip">{{ groupSentCount }}/{{ plan.mcn.groups.length }}</span>
++        </button>
++        <button
++          type="button"
++          class="pm-subtab"
++          :class="{ active: activeMcnTab === 'individuals' }"
++          @click="activeMcnTab = 'individuals'">
++          <span class="subtab-num">3</span>
++          MCN事业部经纪小组中的个人
++          <span class="pm-count-chip">{{ individualSentCount }}/{{ plan.mcn.individuals.length }}</span>
++        </button>
++        <div class="pm-save-meta" v-if="lastSavedText">最近保存：{{ lastSavedText }}</div>
++      </nav>
++
++      <!-- ---------- 大类 1：MCN事业部负责人 ---------- -->
++      <div v-if="activeMcnTab === 'head'" class="pm-head-layout">
++        <!-- 左侧：目标录入表单 -->
++        <div class="pm-panel pm-form-panel">
++          <div class="pm-panel-header">
++            <div>
++              <h3>MCN事业部负责人 · 月度绩效总目标录入</h3>
++              <p class="pm-panel-sub">所有金额单位均为万元（W），修改后右侧考核表、60/80/100/120线性标准与邮件内容实时联动</p>
++            </div>
++            <div class="pm-period-chip">{{ periodInfo.rangeLabel }}</div>
++          </div>
+ 
+-    <template v-if="!loading && !switching && !loadFailed && activeCenter==='mcn'">
+-      <div v-if="activeMcnTab==='head'" class="pm-head-layout goal-stage" :class="{wide:currentView!=='entry'}">
+-        <div v-if="currentView==='entry'" class="pm-panel pm-form-panel goal-planner">
+-          <header class="goal-intro">
+-            <h3>负责人月度目标</h3><span>金额单位为万元</span>
+-          </header>
+-          <div class="goal-head-info">
+-            
++          <!-- 基础抬头 -->
++          <div class="pm-card-section">
++            <div class="pm-section-title">基础信息</div>
+             <div class="pm-grid-3">
+               <label class="pm-field">
+-                <span>考核对象</span>
++                <span>考核者（事业部负责人）</span>
+                 <input v-model.trim="plan.mcn.head.assesseeName" class="inp" placeholder="例如：姚琳琳" />
+               </label>
+@@ -85,5 +131,5 @@
+               </label>
+               <label class="pm-field">
+-                <span>评估期</span>
++                <span>评估期（按月自动生成）</span>
+                 <input :value="periodInfo.rangeLabel" class="inp" readonly />
+               </label>
+@@ -91,14 +137,8 @@
+           </div>
+ 
+-          <nav class="goal-parts" aria-label="目标录入项目">
+-            <button v-for="item in headTargets" :key="item.id" type="button" :aria-pressed="headSection===item.id" @click="headSection=item.id">
+-              <span>{{ item.label }}</span><b>{{ item.amount }}</b>
+-            </button>
+-          </nav>
+-          <div class="goal-entry" :key="headSection">
+           <!-- 指标 1：事业部净利润 -->
+-          <div v-if="headSection==='netProfit'" class="pm-card-section">
++          <div class="pm-card-section">
+             <div class="pm-section-head">
+-              <div class="pm-section-title">事业部净利润</div>
++              <div class="pm-section-title">一、事业部净利润</div>
+               <div class="pm-weight-inline">
+                 <span>权重</span>
+@@ -245,7 +285,7 @@
+ 
+           <!-- 指标 2：资产侧执行金额 -->
+-          <div v-if="headSection==='assetExec'" class="pm-card-section">
++          <div class="pm-card-section">
+             <div class="pm-section-head">
+-              <div class="pm-section-title">资产侧执行金额</div>
++              <div class="pm-section-title">二、资产侧执行金额</div>
+               <div class="pm-section-right">
+                 <span class="pm-subtotal">合计：{{ fmtWFixed(headDerived.assetExecTotal) }} W</span>
+@@ -336,7 +376,7 @@
+ 
+           <!-- 指标 3：签约号下单金额 -->
+-          <div v-if="headSection==='signedOrder'" class="pm-card-section">
++          <div class="pm-card-section">
+             <div class="pm-section-head">
+-              <div class="pm-section-title">签约号下单金额</div>
++              <div class="pm-section-title">三、签约号下单金额</div>
+               <div class="pm-weight-inline">
+                 <span>权重</span>
+@@ -363,7 +403,7 @@
+ 
+           <!-- 指标 4：战略落地 -->
+-          <div v-if="headSection==='strategy'" class="pm-card-section">
++          <div class="pm-card-section">
+             <div class="pm-section-head">
+-              <div class="pm-section-title">战略落地</div>
++              <div class="pm-section-title">四、战略落地</div>
+               <div class="pm-weight-inline">
+                 <span>权重</span>
+@@ -386,14 +426,39 @@
+           </div>
+ 
++          <!-- 底部保存栏 -->
++          <div class="pm-form-savebar">
++            <div class="pm-savebar-info">
++              <div class="pm-savebar-status">
++                <strong>{{ selectedMonth }} 绩效记录</strong>
++                <span v-if="lastSavedText" class="saved-badge">已保存 · {{ lastSavedText }}</span>
++                <span v-else class="unsaved-badge">尚未保存</span>
++              </div>
++              <div v-if="savedMonths.length" class="pm-saved-months">
++                <span>快速查阅已存月份：</span>
++                <button
++                  v-for="item in savedMonths"
++                  :key="item.month"
++                  type="button"
++                  class="pm-month-chip"
++                  :class="{ active: item.month === selectedMonth }"
++                  @click="changeMonth(item.month)">
++                  {{ item.month }}
++                </button>
++              </div>
++            </div>
++            <button
++              type="button"
++              class="btn btn-primary pm-bottom-save-btn"
++              :disabled="savingPlan || switching || loading || sendingEmail || loadFailed"
++              @click="handleSavePlan">
++              {{ savingPlan ? '保存中…' : '💾 保存本月绩效记录' }}
++            </button>
+           </div>
+         </div>
+-        <div class="pm-right-stack" :key="currentView">
+-          <ScoreCards v-if="currentView==='entry'" :rows="headKpiRows" :totals="headTotals">
+-            <template #default="{row}">
+-              <label>完成情况<input class="inp" v-model="plan.mcn.head[headActualField(row.key)]" placeholder="选填" :aria-label="row.indicator+'完成情况'"/></label>
+-              <label>得分<input class="inp" v-model="plan.mcn.head[headScoreField(row.key)]" type="number" step="0.1" placeholder="选填" :aria-label="row.indicator+'得分'"/></label>
+-            </template>
+-          </ScoreCards>
+-          <div v-if="currentView==='sheet'" class="pm-panel">
++
++        <!-- 右侧：绩效考核表预览 + 邮件生成 -->
++        <div class="pm-right-stack">
++          <!-- 考核表预览 -->
++          <div class="pm-panel">
+             <div class="pm-panel-header">
+               <div>
+@@ -403,5 +468,5 @@
+               <div class="pm-btn-row">
+                 <button type="button" class="btn btn-ghost btn-sm" @click="exportSingleExcel(headTableTitle, plan.mcn.head.assesseeName, plan.mcn.head.superiorName, headKpiRows)">
+-                  导出 Excel
++                  ⬇ 导出 Excel
+                 </button>
+               </div>
+@@ -463,8 +528,8 @@
+ 
+           <!-- 邮件生成与发送面板 -->
+-          <div v-if="currentView==='mail'" class="pm-panel">
++          <div class="pm-panel">
+             <div class="pm-panel-header">
+               <div>
+-                <h3>负责人邮件</h3>
++                <h3>邮件内容生成与发送（负责人）</h3>
+                 <p class="pm-panel-sub">自动带入收件人、主题与完整考核表，支持一键复制或调起本地邮件客户端</p>
+               </div>
+@@ -539,12 +604,12 @@
+                 class="btn btn-ghost btn-sm"
+                 @click="openMailClientWithScreenshot(headEmailDraft, headTableImage)">
+-                打开本地邮箱
++                ✉ 调起本地邮件客户端
+               </button>
+               <button
+                 type="button"
+                 class="btn btn-primary btn-sm"
+-                :disabled="sendingEmail"
++                :disabled="sendingEmail || savingPlan || switching || loading || loadFailed"
+                 @click="handleDirectSendHeadEmail">
+-                {{ sendingEmail ? '发送中…' : '直接发送（内嵌截图）' }}
++                {{ sendingEmail ? '发送中…' : '🚀 直接发送（内嵌截图）' }}
+               </button>
+             </div>
+@@ -552,11 +617,12 @@
+         </div>
+       </div>
++
+       <!-- ---------- 大类 2：MCN事业部各内容小组以及经纪小组 ---------- -->
+       <div v-else-if="activeMcnTab === 'groups'" class="pm-split-workspace">
+         <!-- 第一步：按产品拆分（读取系统已知执行/毛利 & 计算差额比例） -->
+-        <section v-if="currentView==='product'" class="pm-panel">
++        <section class="pm-panel">
+           <div class="pm-panel-header">
+             <div>
+-              <h3>产品拆分</h3>
++              <h3>一、部门内容目标按产品拆分</h3>
+               <p class="pm-panel-sub">
+                 自运营账号月度执行周期：<strong>{{ knownMetrics?.schedulePeriod ? `${knownMetrics.schedulePeriod.start} ~ ${knownMetrics.schedulePeriod.end}` : '未加载' }}</strong>
+@@ -724,5 +790,5 @@
+           <div class="pm-matrix-foot pm-matrix-foot-bar">
+             <span>
+-              提示：手动修改「已锁档部门毛利 / 已知执行金额」后，请保存当月方案。
++              提示：手动修改「已锁档部门毛利 / 已知执行金额」后，点击右侧保存按钮即可持久化当前月份的拆分记录。
+               <template v-if="lastSavedText">（最近保存：{{ lastSavedText }}）</template>
+             </span>
+@@ -730,7 +796,7 @@
+               type="button"
+               class="btn btn-primary btn-sm"
+-              :disabled="savingPlan"
++              :disabled="savingPlan || switching || loading || sendingEmail || loadFailed"
+               @click="handleSavePlan">
+-              {{ savingPlan ? '保存中…' : '保存本月绩效记录' }}
++              {{ savingPlan ? '保存中…' : '💾 保存本月绩效记录' }}
+             </button>
+           </div>
+@@ -738,8 +804,8 @@
+ 
+         <!-- 第二步：各内容小组 KPI 拆分矩阵表 -->
+-        <section v-if="currentView==='content'" class="pm-panel">
++        <section class="pm-panel">
+           <div class="pm-panel-header">
+             <div>
+-              <h3>内容组目标拆分</h3>
++              <h3>二、各内容小组 KPI 目标拆分表</h3>
+             </div>
+             <div class="pm-btn-row">
+@@ -761,6 +827,6 @@
+               </div>
+               <button type="button" class="btn btn-ghost btn-sm" @click="clearGroupSplitOverrides">清空微调（按公式重算）</button>
+-              <button type="button" class="btn btn-ghost btn-sm" @click="exportContentSplitExcel">导出拆分表 Excel</button>
+-              <button type="button" class="btn btn-primary btn-sm" @click="applySplitMatrixToGroupCards">同步到各小组考核表</button>
++              <button type="button" class="btn btn-ghost btn-sm" @click="exportContentSplitExcel">⬇ 导出拆分表 Excel</button>
++              <button type="button" class="btn btn-primary btn-sm" @click="applySplitMatrixToGroupCards">✓ 一键同步到各小组考核表</button>
+             </div>
+           </div>
+@@ -770,5 +836,5 @@
+               <thead>
+                 <tr>
+-                  <th colspan="2" class="matrix-sticky-col">组别 · 输入单位为万元</th>
++                  <th colspan="2" class="matrix-sticky-col">组别（输入框单位：万元 W）</th>
+                   <th v-for="col in contentSplitMatrix.columns" :key="col.groupName">{{ col.displayLabel }}</th>
+                   <th class="matrix-total-col">合计</th>
+@@ -1017,5 +1083,5 @@
+                       @input="setGroupStrategyText(col.groupName, $event.target.value)"></textarea>
+                   </td>
+-                  <td class="cell-source matrix-total-col">与小组考核表同步</td>
++                  <td class="cell-source matrix-total-col">与下方考核表同步</td>
+                 </tr>
+               </tbody>
+@@ -1030,7 +1096,7 @@
+               type="button"
+               class="btn btn-primary btn-sm"
+-              :disabled="savingPlan"
++              :disabled="savingPlan || switching || loading || sendingEmail || loadFailed"
+               @click="handleSavePlan">
+-              {{ savingPlan ? '保存中…' : '保存本月绩效记录' }}
++              {{ savingPlan ? '保存中…' : '💾 保存本月绩效记录' }}
+             </button>
+           </div>
+@@ -1038,8 +1104,8 @@
+ 
+         <!-- 第三步：各经纪小组 KPI 目标拆分表 -->
+-        <section v-if="currentView==='broker'" class="pm-panel">
++        <section class="pm-panel">
+           <div class="pm-panel-header">
+             <div>
+-              <h3>经纪组目标拆分</h3>
++              <h3>三、各经纪小组 KPI 目标拆分表</h3>
+             </div>
+             <div class="pm-btn-row">
+@@ -1061,6 +1127,6 @@
+               </div>
+               <button type="button" class="btn btn-ghost btn-sm" @click="clearBrokerageSplitOverrides">清空微调（按公式重算）</button>
+-              <button type="button" class="btn btn-ghost btn-sm" @click="exportBrokerageSplitExcel">导出拆分表 Excel</button>
+-              <button type="button" class="btn btn-primary btn-sm" @click="applyBrokerageSplitMatrixToGroupCards">同步到经纪小组考核表</button>
++              <button type="button" class="btn btn-ghost btn-sm" @click="exportBrokerageSplitExcel">⬇ 导出拆分表 Excel</button>
++              <button type="button" class="btn btn-primary btn-sm" @click="applyBrokerageSplitMatrixToGroupCards">✓ 一键同步到经纪小组考核表</button>
+             </div>
+           </div>
+@@ -1070,5 +1136,5 @@
+               <thead>
+                 <tr>
+-                  <th colspan="2" class="matrix-sticky-col">组别 · 输入单位为万元</th>
++                  <th colspan="2" class="matrix-sticky-col">组别（输入框单位：万元 W）</th>
+                   <th v-for="col in brokerageSplitMatrix.columns" :key="col.groupName">{{ col.displayLabel }}</th>
+                   <th class="matrix-total-col">合计</th>
+@@ -1236,5 +1302,5 @@
+                       @input="setGroupStrategyText(col.groupName, $event.target.value)"></textarea>
+                   </td>
+-                  <td class="cell-source matrix-total-col">与小组考核表同步</td>
++                  <td class="cell-source matrix-total-col">与下方考核表同步</td>
+                 </tr>
+               </tbody>
+@@ -1244,14 +1310,14 @@
+           <div class="pm-matrix-foot pm-matrix-foot-bar">
+             <span>
+-              提示：点击「一键同步到经纪小组考核表」会将各组「短视频一口价（下单）小计」与「部门毛利目标合计」回填至经纪小组考核表。
++              提示：点击「一键同步到经纪小组考核表」会将各组「短视频一口价（下单）小计」与「部门毛利目标合计」回填至下方经纪小组正式考核表。
+             </span>
+             <div class="pm-btn-row">
+-              <button type="button" class="btn btn-ghost btn-sm" @click="exportAllGroupsExcel">批量导出全部小组 Excel</button>
++              <button type="button" class="btn btn-ghost btn-sm" @click="exportAllGroupsExcel">⬇ 批量导出全部小组 Excel</button>
+               <button
+                 type="button"
+                 class="btn btn-primary btn-sm"
+-                :disabled="savingPlan"
++                :disabled="savingPlan || switching || loading || sendingEmail || loadFailed"
+                 @click="handleSavePlan">
+-                {{ savingPlan ? '保存中…' : '保存本月绩效记录' }}
++                {{ savingPlan ? '保存中…' : '💾 保存本月绩效记录' }}
+               </button>
+             </div>
+@@ -1260,5 +1326,5 @@
+ 
+         <!-- 左列表 + 右详情 -->
+-        <div v-if="currentView==='sheet'||currentView==='mail'" class="pm-master-detail">
++        <div class="pm-master-detail">
+           <aside class="pm-list-pane">
+             <div class="pm-list-section-label">内容小组（{{ contentGroupList.length }}）</div>
+@@ -1307,7 +1373,7 @@
+           </aside>
+ 
+-          <div v-if="activeGroup" class="pm-detail-pane" :key="activeGroup.id">
++          <div v-if="activeGroup" class="pm-detail-pane">
+             <!-- 小组考核表（直接在线编辑） -->
+-            <div v-if="currentView==='sheet'" class="pm-panel">
++            <div class="pm-panel">
+               <div class="pm-panel-header">
+                 <div>
+@@ -1328,5 +1394,5 @@
+                     :title="activeGroupDirty ? '撤回本组未保存的修改，恢复至上次保存内容' : '当前内容与上次保存一致'"
+                     @click="revertActiveGroupChanges">
+-                    复原
++                    ↩ 复原
+                   </button>
+                   <span class="pm-period-chip">{{ activeGroup.kind === 'brokerage' ? '经纪小组' : '内容小组' }}</span>
+@@ -1335,5 +1401,5 @@
+                     class="btn btn-ghost btn-sm"
+                     @click="exportSingleExcel(activeGroupTableTitle, activeGroup.name, activeGroup.superiorName, activeGroupKpiRows)">
+-                    导出本组 Excel
++                    ⬇ 导出本组 Excel
+                   </button>
+                 </div>
+@@ -1444,5 +1510,5 @@
+               <div class="pm-matrix-foot pm-matrix-foot-bar">
+                 <span>
+-                  修改后请保存当月方案。
++                  在表格中修改目标、权重、战略落地或得分后，点击右侧保存按钮即可保存本月绩效记录。
+                   <template v-if="lastSavedText">（最近保存：{{ lastSavedText }}）</template>
+                 </span>
+@@ -1450,7 +1516,7 @@
+                   type="button"
+                   class="btn btn-primary btn-sm"
+-                  :disabled="savingPlan"
++                  :disabled="savingPlan || switching || loading || sendingEmail || loadFailed"
+                   @click="handleSavePlan">
+-                  {{ savingPlan ? '保存中…' : '保存本月绩效记录' }}
++                  {{ savingPlan ? '保存中…' : '💾 保存本月绩效记录' }}
+                 </button>
+               </div>
+@@ -1458,9 +1524,9 @@
+ 
+             <!-- 小组邮件生成 -->
+-            <div v-if="currentView==='mail'" class="pm-panel">
++            <div class="pm-panel">
+               <div class="pm-panel-header">
+                 <div>
+-                  <h3>邮件预览（发送给 {{ activeGroup.name }} 组长：{{ activeGroup.leaderName || '待确认' }}）</h3>
+-                  <p class="pm-panel-sub">收件人默认为本组组长，请在发送前核对收件和抄送地址。</p>
++                  <h3>邮件内容生成（发送给 {{ activeGroup.name }} 组长：{{ activeGroup.leaderName || '待确认' }}）</h3>
++                  <p class="pm-panel-sub">默认收件人为本组组长，默认抄送刘辉、姚琳琳、人资绩效组、肖子璇</p>
+                 </div>
+                 <label class="pm-sent-toggle">
+@@ -1540,19 +1606,19 @@
+                   class="btn btn-primary btn-sm"
+                   @click="openMailClientWithScreenshot(activeGroupEmailDraft, activeGroupTableImage)">
+-                  打开本地邮箱
++                  ✉ 调起本地邮件客户端
+                 </button>
+                 <button
+                   type="button"
+                   class="btn btn-primary btn-sm"
+-                  :disabled="savingPlan"
++                  :disabled="savingPlan || switching || loading || sendingEmail || loadFailed"
+                   @click="handleSavePlan">
+-                  {{ savingPlan ? '保存中…' : '保存本月记录' }}
++                  {{ savingPlan ? '保存中…' : '💾 保存本月记录' }}
+                 </button>
+                 <button
+                   type="button"
+                   class="btn btn-send btn-sm"
+-                  :disabled="sendingEmail"
++                  :disabled="sendingEmail || savingPlan || switching || loading || loadFailed"
+                   @click="handleDirectSendGroupEmail">
+-                  {{ sendingEmail ? '发送中…' : '直接发送（内嵌截图）' }}
++                  {{ sendingEmail ? '发送中…' : '🚀 直接发送（内嵌截图）' }}
+                 </button>
+               </div>
+@@ -1565,8 +1631,8 @@
+       <div v-else-if="activeMcnTab === 'individuals'" class="pm-split-workspace">
+         <!-- 第一板块：各经纪小组 KPI 目标概览 -->
+-        <section v-if="currentView==='overview'" class="pm-panel">
++        <section class="pm-panel">
+           <div class="pm-panel-header">
+             <div>
+-              <h3>经纪组目标概览</h3>
++              <h3>一、各经纪小组 KPI 目标概览</h3>
+             </div>
+             <div class="pm-btn-row">
+@@ -1578,5 +1644,5 @@
+                 {{ loadingKnownMetrics ? '读取中…' : '↻ 刷新系统读数' }}
+               </button>
+-              <button type="button" class="btn btn-primary btn-sm" @click="exportAllIndividualsExcel">批量导出个人考核表 Excel</button>
++              <button type="button" class="btn btn-primary btn-sm" @click="exportAllIndividualsExcel">⬇ 批量导出个人考核表 Excel</button>
+             </div>
+           </div>
+@@ -1625,8 +1691,8 @@
+ 
+         <!-- 第二板块：经纪小组个人业绩拆分 -->
+-        <section v-if="currentView==='split'" class="pm-panel">
++        <section class="pm-panel">
+           <div class="pm-panel-header">
+             <div>
+-              <h3>经纪组个人拆分</h3>
++              <h3>二、经纪小组个人业绩拆分</h3>
+             </div>
+             <div class="pm-btn-row">
+@@ -1648,11 +1714,11 @@
+               </div>
+               <button type="button" class="btn btn-ghost btn-sm" @click="clearBrokerageIndividualOverrides()">清空微调（按公式重算）</button>
+-              <button type="button" class="btn btn-ghost btn-sm" @click="exportBrokerageIndividualSplitExcel">导出个人拆分表 Excel</button>
++              <button type="button" class="btn btn-ghost btn-sm" @click="exportBrokerageIndividualSplitExcel">⬇ 导出个人拆分表 Excel</button>
+               <button
+                 type="button"
+                 class="btn btn-primary btn-sm"
+-                :disabled="savingPlan"
++                :disabled="savingPlan || switching || loading || sendingEmail || loadFailed"
+                 @click="handleSavePlan">
+-                {{ savingPlan ? '保存中…' : '保存本月绩效记录' }}
++                {{ savingPlan ? '保存中…' : '💾 保存本月绩效记录' }}
+               </button>
+             </div>
+@@ -1695,7 +1761,7 @@
+                       class="pm-indiv-name-cell"
+                       :class="{ active: selectedIndividualKey === col.memberKey }"
+-                      title="查看个人考核表"
+-                      @click="openIndividualCard(col.memberKey)">
+-                      <button class="goal-person" type="button" @click.stop="openIndividualCard(col.memberKey)">{{ col.name }}</button>
++                      title="点击选中下方对应个人考核表"
++                      @click="selectedIndividualKey = col.memberKey">
++                      <span>{{ col.name }}</span>
+                       <small v-if="col.title" class="role-tag">{{ col.title }}</small>
+                     </td>
+@@ -1829,5 +1895,5 @@
+ 
+         <!-- 第三板块（个人绩效考核表）+ 第四板块（邮件内容生成） -->
+-        <div v-if="currentView==='sheet'||currentView==='mail'" class="pm-master-detail">
++        <div class="pm-master-detail">
+           <aside class="pm-list-pane">
+             <template v-for="grp in brokerageIndividualSplitMatrix.groups" :key="'nav-grp-' + grp.groupName">
+@@ -1859,11 +1925,10 @@
+           </aside>
+ 
+-          <ToolEmpty v-if="!activeIndividual" :icon="ContactRound" title="当前月份暂无经纪成员" note="成员载入后即可查看个人考核表和邮件。"/>
+-        <div v-else class="pm-detail-pane" :key="activeIndividual.memberKey">
++          <div v-if="activeIndividual" class="pm-detail-pane">
+             <!-- 第三板块：个人绩效考核表（自动读取第二板块分配结果，可直接修改） -->
+-            <div v-if="currentView==='sheet'" class="pm-panel">
++            <div class="pm-panel">
+               <div class="pm-panel-header">
+                 <div>
+-                  <h3>{{ activeIndividualTableTitle }}</h3>
++                  <h3>三、{{ activeIndividualTableTitle }}</h3>
+                 </div>
+                 <div class="pm-btn-row">
+@@ -1872,5 +1937,5 @@
+                     type="button"
+                     class="btn btn-ghost btn-sm"
+-                    title="清除本考核表中手工覆写的目标值，重新自动跟随个人拆分结果"
++                    title="清除本考核表中手工覆写的目标值，重新自动跟随第二板块拆分结果"
+                     @click="resetIndividualTargetsToSplit(activeIndividual)">
+                     恢复拆分值
+@@ -1882,5 +1947,5 @@
+                     :title="activeIndividualDirty ? '撤回本人考核表未保存的修改，恢复至上次保存内容' : '当前内容与上次保存一致'"
+                     @click="revertActiveIndividualChanges">
+-                    复原
++                    ↩ 复原
+                   </button>
+                   <span class="pm-period-chip">{{ activeIndividual.title || '经纪专员' }}</span>
+@@ -1889,5 +1954,5 @@
+                     class="btn btn-ghost btn-sm"
+                     @click="exportSingleExcel(activeIndividualTableTitle, `${activeIndividual.name}（${activeIndividual.groupName}）`, activeIndividual.superiorName, activeIndividualKpiRows)">
+-                    导出个人 Excel
++                    ⬇ 导出个人 Excel
+                   </button>
+                 </div>
+@@ -2006,5 +2071,5 @@
+               <div class="pm-matrix-foot pm-matrix-foot-bar">
+                 <span>
+-                  修改后请保存当月方案。
++                  在表格中修改目标、权重、战略落地或得分后，点击右侧保存按钮即可保存本月绩效记录。
+                   <template v-if="lastSavedText">（最近保存：{{ lastSavedText }}）</template>
+                 </span>
+@@ -2012,7 +2077,7 @@
+                   type="button"
+                   class="btn btn-primary btn-sm"
+-                  :disabled="savingPlan"
++                  :disabled="savingPlan || switching || loading || sendingEmail || loadFailed"
+                   @click="handleSavePlan">
+-                  {{ savingPlan ? '保存中…' : '保存本月绩效记录' }}
++                  {{ savingPlan ? '保存中…' : '💾 保存本月绩效记录' }}
+                 </button>
+               </div>
+@@ -2020,9 +2085,9 @@
+ 
+             <!-- 第四板块：邮件内容生成 -->
+-            <div v-if="currentView==='mail'" class="pm-panel">
++            <div class="pm-panel">
+               <div class="pm-panel-header">
+                 <div>
+-                  <h3>邮件预览（发送给 {{ activeIndividual.name }}）</h3>
+-                  <p class="pm-panel-sub">收件人默认为本人，考核表随录入内容更新。</p>
++                  <h3>四、邮件内容生成（发送给 {{ activeIndividual.name }}）</h3>
++                  <p class="pm-panel-sub">默认收件人为本人邮箱，默认抄送刘辉、姚琳琳、人资绩效组、肖子璇；自动同步上方最新个人考核表</p>
+                 </div>
+                 <label class="pm-sent-toggle">
+@@ -2102,19 +2167,19 @@
+                   class="btn btn-primary btn-sm"
+                   @click="openMailClientWithScreenshot(activeIndividualEmailDraft, activeIndividualTableImage)">
+-                  打开本地邮箱
++                  ✉ 调起本地邮件客户端
+                 </button>
+                 <button
+                   type="button"
+                   class="btn btn-primary btn-sm"
+-                  :disabled="savingPlan"
++                  :disabled="savingPlan || switching || loading || sendingEmail || loadFailed"
+                   @click="handleSavePlan">
+-                  {{ savingPlan ? '保存中…' : '保存本月记录' }}
++                  {{ savingPlan ? '保存中…' : '💾 保存本月记录' }}
+                 </button>
+                 <button
+                   type="button"
+                   class="btn btn-send btn-sm"
+-                  :disabled="sendingEmail"
++                  :disabled="sendingEmail || savingPlan || switching || loading || loadFailed"
+                   @click="handleDirectSendIndividualEmail">
+-                  {{ sendingEmail ? '发送中…' : '直接发送（内嵌截图）' }}
++                  {{ sendingEmail ? '发送中…' : '🚀 直接发送（内嵌截图）' }}
+                 </button>
+               </div>
+@@ -2125,11 +2190,32 @@
+     </template>
+ 
+-    <template v-else-if="!loading && !switching && !loadFailed && activeCenter==='strategy'">
+-      <div v-if="activeStrategyItem" class="pm-head-layout goal-stage" :class="{wide:currentView!=='entry'}">
+-        <div v-if="currentView==='entry'" :key="activeStrategyItem.id" class="pm-panel pm-form-panel goal-strategy">
++    <!-- ==================== 策略中心绩效考核 ==================== -->
++    <template v-else>
++      <nav
++        v-if="plan.strategyCenter.items.length > 1"
++        class="pm-subtabs"
++        role="tablist"
++        aria-label="策略中心考核对象">
++        <button
++          v-for="(item, idx) in plan.strategyCenter.items"
++          :key="item.id"
++          type="button"
++          class="pm-subtab"
++          :class="{ active: selectedStrategyId === item.id }"
++          @click="selectedStrategyId = item.id">
++          <span class="subtab-num">{{ idx + 1 }}</span>
++          {{ item.assesseeName || '未命名对象' }}
++          <span v-if="item.emailSent" class="sent-tag">已发</span>
++        </button>
++        <div class="pm-save-meta" v-if="lastSavedText">最近保存：{{ lastSavedText }}</div>
++      </nav>
++
++      <div v-if="activeStrategyItem" class="pm-head-layout">
++        <!-- 左侧：月度绩效总目标录入 -->
++        <div class="pm-panel pm-form-panel">
+           <div class="pm-panel-header">
+             <div>
+-              <h3>策略中心月度目标</h3>
+-              <p class="pm-panel-sub">金额单位为万元，修改后自动更新评分标准。</p>
++              <h3>策略中心 · 月度绩效总目标录入</h3>
++              <p class="pm-panel-sub">所有金额单位均为万元（W），修改后右侧考核表、60/80/100/120线性标准与邮件内容实时联动</p>
+             </div>
+             <div class="pm-btn-row">
+@@ -2158,5 +2244,5 @@
+               </label>
+               <label class="pm-field">
+-                <span>评估期</span>
++                <span>评估期（按月自动生成）</span>
+                 <input :value="periodInfo.rangeLabel" class="inp" readonly />
+               </label>
+@@ -2269,16 +2355,39 @@
+           </div>
+ 
+-
++          <!-- 底部保存栏 -->
++          <div class="pm-form-savebar">
++            <div class="pm-savebar-info">
++              <div class="pm-savebar-status">
++                <strong>{{ selectedMonth }} 绩效记录</strong>
++                <span v-if="lastSavedText" class="saved-badge">已保存 · {{ lastSavedText }}</span>
++                <span v-else class="unsaved-badge">尚未保存</span>
++              </div>
++              <div v-if="savedMonths.length" class="pm-saved-months">
++                <span>快速查阅已存月份：</span>
++                <button
++                  v-for="item in savedMonths"
++                  :key="item.month"
++                  type="button"
++                  class="pm-month-chip"
++                  :class="{ active: item.month === selectedMonth }"
++                  @click="changeMonth(item.month)">
++                  {{ item.month }}
++                </button>
++              </div>
++            </div>
++            <button
++              type="button"
++              class="btn btn-primary pm-bottom-save-btn"
++              :disabled="savingPlan || switching || loading || sendingEmail || loadFailed"
++              @click="handleSavePlan">
++              {{ savingPlan ? '保存中…' : '💾 保存本月绩效记录' }}
++            </button>
++          </div>
+         </div>
+-        <div class="pm-right-stack" :key="currentView+activeStrategyItem.id">
+-          <ScoreCards v-if="currentView==='entry'" :rows="activeStrategyKpiRows" :totals="activeStrategyTotals">
+-            <template #default="{row,index}">
+-              <label>{{ periodInfo.prevMonthActualHeader }}
+-                <textarea v-model="activeStrategyItem.metrics[index].actual" rows="2" class="inp" placeholder="选填" :aria-label="row.indicator+'完成情况'"></textarea>
+-              </label>
+-              <label>得分<input v-model.trim="activeStrategyItem.metrics[index].score" class="inp" placeholder="选填" :aria-label="row.indicator+'得分'"/></label>
+-            </template>
+-          </ScoreCards>
+-          <div v-if="currentView==='sheet'" class="pm-panel">
++
++        <!-- 右侧：绩效考核表预览 + 邮件内容生成与发送 -->
++        <div class="pm-right-stack">
++          <!-- 右上：绩效考核表预览 -->
++          <div class="pm-panel">
+             <div class="pm-panel-header">
+               <div>
+@@ -2291,5 +2400,5 @@
+                   class="btn btn-ghost btn-sm"
+                   @click="exportSingleExcel(activeStrategyTableTitle, activeStrategyItem.assesseeName, activeStrategyItem.superiorName, activeStrategyKpiRows, { superiorLabel: '直属上级', standardHeader: '目标标准', actualHeader: periodInfo.prevMonthActualHeader, totalLabel: '合计分数：∑(权重×得分)' })">
+-                  导出 Excel
++                  ⬇ 导出 Excel
+                 </button>
+               </div>
+@@ -2349,9 +2458,9 @@
+           </div>
+ 
+-          <!-- 右下：邮件预览 -->
+-          <div v-if="currentView==='mail'" class="pm-panel">
++          <!-- 右下：邮件内容生成与发送 -->
++          <div class="pm-panel">
+             <div class="pm-panel-header">
+               <div>
+-                <h3>邮件预览</h3>
++                <h3>邮件内容生成与发送</h3>
+                 <p class="pm-panel-sub">自动带入收件人、主题与完整考核表，支持一键复制或调起本地邮件客户端</p>
+               </div>
+@@ -2443,12 +2552,12 @@
+                 class="btn btn-ghost btn-sm"
+                 @click="openMailClientWithScreenshot(activeStrategyEmailDraft, activeStrategyTableImage)">
+-                打开本地邮箱
++                ✉ 调起本地邮件客户端
+               </button>
+               <button
+                 type="button"
+                 class="btn btn-primary btn-sm"
+-                :disabled="sendingEmail"
++                :disabled="sendingEmail || savingPlan || switching || loading || loadFailed"
+                 @click="handleDirectSendStrategyEmail">
+-                {{ sendingEmail ? '发送中…' : '直接发送（内嵌截图 + Excel附件）' }}
++                {{ sendingEmail ? '发送中…' : '🚀 直接发送（内嵌截图 + Excel附件）' }}
+               </button>
+             </div>
+@@ -2459,11 +2568,10 @@
+ 
+     <!-- ==================== 成员邮箱维护弹窗 ==================== -->
+-    <Teleport to="body">
+-    <div v-if="emailModalOpen" class="pm-modal-mask" @keydown.esc="emailModalOpen=false" @click.self="emailModalOpen = false">
+-      <div class="pm-modal-box" role="dialog" aria-modal="true" aria-label="成员邮箱维护">
++    <div v-if="emailModalOpen" class="pm-modal-mask" @click.self="emailModalOpen = false">
++      <div class="pm-modal-box">
+         <div class="pm-modal-head">
+           <div>
+             <h3>MCN 组织成员邮箱维护</h3>
+-            <p class="pm-panel-sub">保存后，绩效邮件会自动带入组长和个人邮箱。</p>
++            <p class="pm-panel-sub">系统成员表（auth.db）目前无邮箱字段；在此维护后永久保存，绩效邮件自动读取对应组长与个人邮箱</p>
+           </div>
+           <button type="button" class="btn btn-ghost btn-sm" @click="emailModalOpen = false">关闭</button>
+@@ -2524,10 +2632,10 @@
+ 
+     <!-- ==================== 发信邮箱 SMTP 配置弹窗 ==================== -->
+-    <div v-if="smtpModalOpen" class="pm-modal-mask" @keydown.esc="smtpModalOpen=false" @click.self="smtpModalOpen = false">
++    <div v-if="smtpModalOpen" class="pm-modal-mask" @click.self="smtpModalOpen = false">
+       <div class="pm-modal-box pm-smtp-modal" role="dialog" aria-modal="true" aria-label="发信邮箱配置">
+         <div class="pm-modal-head">
+           <div>
+             <h3>发信邮箱配置（用于页面一键直接发送）</h3>
+-            <p class="pm-panel-sub">填写发信账号和 SMTP 配置后，可在这里测试连接。</p>
++            <p class="pm-panel-sub">18183.com 域名托管于腾讯企业邮箱，默认使用 SSL 465 端口；密码经 AES-256 加密保存在本地数据库</p>
+           </div>
+           <button type="button" class="btn btn-ghost btn-xs" @click="smtpModalOpen = false">✕</button>
+@@ -2616,5 +2724,4 @@
+       </div>
+     </div>
+-    </Teleport>
+   </section>
+ </template>
+@@ -2622,9 +2729,4 @@
+ <script setup>
+ import { computed, onMounted, ref } from 'vue'
+-import { Building2, CalendarDays, Check, ChevronDown, Compass, ContactRound, FileClock, Mail, Plus,
+-  Save, Settings2, SquarePen, Table2, UserRound, UsersRound } from 'lucide-vue-next'
+-import ToolNav from '../components/ToolNav.vue'
+-import ToolEmpty from '../components/ToolEmpty.vue'
+-import ScoreCards from './performance/ScoreCards.vue'
+ import { useToast } from '../composables/useToast'
+ import { useConfirm } from '../composables/useConfirm'
+@@ -2691,63 +2793,9 @@ const loading = ref(true)
+ const savingPlan = ref(false)
+ const savingEmails = ref(false)
+-const centers = [
+-  {id:'mcn',label:'MCN 事业部',icon:Building2},
+-  {id:'strategy',label:'策略中心',icon:Compass,color:'#6475cd'}
+-]
+-const toolsMenu=ref(null)
+-const monthEl=ref(null)
+-const headSection=ref('netProfit')
++const monthEl = ref(null)
+ const switching=ref(false)
+ const loadFailed=ref(false)
+ const savedPlanText=ref('')
+ const planDirty=computed(() => !!savedPlanText.value && savedPlanText.value !== JSON.stringify(plan.value))
+-const views = {
+-  head: [
+-    {id:'entry',label:'录入与评分',icon:SquarePen},
+-    {id:'sheet',label:'完整考核表',icon:Table2},
+-    {id:'mail',label:'邮件预览',icon:Mail}
+-  ],
+-  groups: [
+-    {id:'product',label:'产品拆分'}, {id:'content',label:'内容组'}, {id:'broker',label:'经纪组'},
+-    {id:'sheet',label:'小组考核表'}, {id:'mail',label:'邮件预览',icon:Mail}
+-  ],
+-  individuals: [
+-    {id:'overview',label:'小组概览'}, {id:'split',label:'个人拆分'},
+-    {id:'sheet',label:'个人考核表'}, {id:'mail',label:'邮件预览',icon:Mail}
+-  ]
+-}
+-const scopeKey=computed(() => activeCenter.value==='strategy'?'strategy':activeMcnTab.value)
+-const modes=ref({head:'entry',strategy:'entry',groups:'product',individuals:'overview'})
+-const availableViews=computed(() => views[scopeKey.value] || views.head)
+-const currentView=computed({
+-  get:()=>modes.value[scopeKey.value],
+-  set:value=>{ modes.value[scopeKey.value]=value }
+-})
+-const mcnTargets = computed(() => [
+-  {id:'head', label:'事业部负责人',icon:UserRound,count:plan.value.mcn.head.emailSent?'已发':''},
+-  {id:'groups',label:'小组',icon:UsersRound,count:groupSentCount.value+'/'+plan.value.mcn.groups.length},
+-  {id:'individuals',label:'个人',icon:ContactRound,count:individualSentCount.value+'/'+plan.value.mcn.individuals.length}
+-])
+-const headTargets=computed(() => [
+-  {id:'netProfit',label:'净利润',amount:fmtWFixed(headDerived.value.netProfit100)},
+-  {id:'assetExec',label:'资产执行',amount:fmtWFixed(headDerived.value.assetExecTotal)},
+-  {id:'signedOrder',label:'签约下单',amount:fmtWFixed(headDerived.value.signedShortVideoOrder)},
+-  {id:'strategy',label:'战略落地',amount:String(plan.value.mcn.head.strategyText || '').split(/\r?\n/).filter(s=>s.trim()).length+' 项'}
+-])
+-function closeTools(event) {
+-  if (event.type==='focusout' && event.currentTarget.contains(event.relatedTarget)) return
+-  toolsMenu.value.open=false
+-  if (event.type==='keydown') toolsMenu.value.querySelector('summary')?.focus()
+-}
+-function runSetting(fn) {
+-  toolsMenu.value.open=false
+-  fn()
+-}
+-
+-function openIndividualCard(key) {
+-  selectedIndividualKey.value=key
+-  currentView.value='sheet'
+-}
+-
+ 
+ const directory = ref(null)
+@@ -4060,17 +4108,21 @@ async function handleLoadDec2026Preset() {
+ }
+ 
++async function persistPerformancePlan() {
++  const snapshot = JSON.stringify(plan.value)
++  const saved = JSON.parse(snapshot)
++  const res = await savePmPerformancePlan(selectedMonth.value, saved)
++  savedPlanText.value = snapshot
++  snapshotGroupsState(saved.mcn.groups)
++  snapshotIndividualsState(saved.mcn.individuals)
++  lastSavedAt.value = res.updatedAt || Math.floor(Date.now() / 1000)
++  lastSavedBy.value = res.updatedBy || ''
++  if (Array.isArray(res.savedMonths)) savedMonths.value = res.savedMonths
++}
++
+ async function handleSavePlan() {
+-  if (loading.value || switching.value || savingPlan.value || loadFailed.value) return
++  if (loading.value || switching.value || savingPlan.value || sendingEmail.value || loadFailed.value) return
+   savingPlan.value = true
+   try {
+-    const snapshot=JSON.stringify(plan.value)
+-    const saved=JSON.parse(snapshot)
+-    const res = await savePmPerformancePlan(selectedMonth.value, saved)
+-    savedPlanText.value=snapshot
+-    snapshotGroupsState(saved.mcn.groups)
+-    snapshotIndividualsState(saved.mcn.individuals)
+-    lastSavedAt.value = res.updatedAt || Math.floor(Date.now() / 1000)
+-    lastSavedBy.value = res.updatedBy || ''
+-    if (Array.isArray(res.savedMonths)) savedMonths.value = res.savedMonths
++    await persistPerformancePlan()
+     showToast(`已保存 ${selectedMonth.value} 绩效记录`, 'success')
+   } catch (err) {
+@@ -4398,4 +4450,5 @@ async function buildSingleExcelBase64(title, assessee, superior, rows, options =
+ 
+ async function executeDirectSend({ targetKey, recipientLabel, draft, tableImage, tableTitle, assessee, superior, rows, excelOptions = {}, onSent }) {
++  if (sendingEmail.value || savingPlan.value || switching.value || loading.value || loadFailed.value) return
+   if (!smtpConfigured.value) {
+     showToast('首次直接发送前请先配置发信邮箱（客户端专用密码 / 授权码）', 'warning')
+@@ -4438,5 +4491,10 @@ async function executeDirectSend({ targetKey, recipientLabel, draft, tableImage,
+     }
+     if (typeof onSent === 'function') onSent()
+-    await savePmPerformancePlan(selectedMonth.value, plan.value).catch(() => {})
++    try {
++      await persistPerformancePlan()
++    } catch {
++      showToast('邮件已发出，但绩效方案保存失败。请重新保存本月方案，无需重发邮件。', 'warning')
++      return
++    }
+     showToast(`邮件已直接发送给 ${recipientLabel}（${draft.to}），已自动标记为已发送`, 'success')
+   } catch (err) {
+@@ -6240,4 +6298,2 @@ onMounted(() => {
+ }
+ </style>
+-
+-<style scoped src="./performance/goal-desk.css"></style>
+diff --git a/src/modules/ScheduleModule.vue b/src/modules/ScheduleModule.vue
+index b11c0090f6bfdd585f1c54e080e006e769b8af74..0a6774b9348c036fc483745d8f126a9bbb50e3d3 100644
+--- a/src/modules/ScheduleModule.vue
++++ b/src/modules/ScheduleModule.vue
+@@ -277,5 +277,5 @@
+ 
+     <!-- ===== 按人视图 ===== -->
+-    <div v-if="activeGroup !== DEPARTMENT_TODO_TAB && viewMode === 'person'" class="board" :class="{ 'board-horizontal': personLayout === 'horizontal' }" ref="boardRef"
++    <div v-if="activeGroup !== DEPARTMENT_TODO_TAB && viewMode === 'person'" class="board" role="region" tabindex="0" aria-label="全组成员任务" :class="{ 'board-horizontal': personLayout === 'horizontal' }" ref="boardRef"
+       @mousedown="startPan"
+       @mousemove="doPan"
+@@ -448,5 +448,5 @@
+           </div>
+           <div v-for="(day, dayIndex) in timelineDays" :key="day.getTime()" class="week-cell"
+-               :class="{ today: isToday(day), weekend: dayIndex%7>4 }"
++               :class="{ today: isToday(day), weekend: dayIndex%7>4, 'many-tasks': desktop && shownCells.get(acc)[dayIndex].length > 1 }"
+             @dragover.prevent
+             @drop="handleWeekDrop($event, acc, day)">
+@@ -465,5 +465,5 @@
+               @contextmenu.prevent.stop="openWeekVideoMenu($event, item)"
+               :title="[item.person, item.account, item.content].filter(Boolean).join(' | ')">
+-              <span class="week-card-person" :class="{ merged: item._parallel_items }">{{ weekPeopleLabel(item) }}</span>
++              <span class="week-card-person" :class="{ merged: item._parallel_items }" :title="weekPeopleLabel(item)">{{ weekPeopleLabel(item) }}</span>
+               <span v-if="!isMappedTodoItem(item)" class="week-card-type" :class="typeBadgeClass(item.type)">{{ TYPE_TAG[item.type] || item.type }}</span>
+               <span v-if="item.stack_label" class="week-card-stack">{{ item.stack_label }}</span>
+@@ -473,6 +473,8 @@
+             </div>
+             <button v-if="canExpandCell(acc,dayIndex)" class="cell-more" type="button"
+-              :aria-expanded="expandedCell(acc,dayIndex)" @click="toggleCell(acc,dayIndex)">
+-              {{ expandedCell(acc,dayIndex) ? '收起' : '另有 ' + (shownCells.get(acc)[dayIndex].length - 2) + ' 项' }} <ChevronDown :size="12"/>
++              :aria-expanded="expandedCell(acc,dayIndex)"
++              :aria-label="[acc, fmtMd(day), expandedCell(acc,dayIndex) ? '收起排期' : '展开全部 ' + shownCells.get(acc)[dayIndex].length + ' 项排期'].join(' ')"
++              @click="toggleCell(acc,dayIndex)">
++              {{ expandedCell(acc,dayIndex) ? '收起' : '再看 ' + (shownCells.get(acc)[dayIndex].length - 2) + ' 项' }} <ChevronDown :size="12"/>
+             </button>
+             <button v-if="!mineOnly && !shownCells.get(acc)[dayIndex].length && acc !== '部门待办' && !dragItem && !weekQuery.trim()"
+@@ -2299,8 +2301,10 @@ const departmentLanes = computed(() => visibleTodoGroups.value.map(group => ({
+ const lastContentGroup = ref(activeGroup.value)
+ const desktop = useDeskLayout()
++if (desktop.value) viewMode.value = 'person'
+ const scheduleViews = computed(() => {
++  const people = { id:'person', label:'成员任务', icon:UsersRound, color:'#5276c6' }
++  const week = { id:'week', label:'周排期', icon:CalendarDays }
+   const sections = [
+-    { id:'week', label:'周排期', icon:CalendarDays },
+-    { id:'person', label:'成员任务', icon:UsersRound, color:'#5276c6' },
++    ...(desktop.value ? [people, week] : [week, people]),
+     { id:'account', label:'账号总览', icon:PanelsTopLeft, color:'#8562ae' }
+   ]
+diff --git a/src/modules/SignedScheduleModule.vue b/src/modules/SignedScheduleModule.vue
+index 934c5cd74e95ffbee6d930f99b66673c834fc089..88185195b56c20ffdc807c5ee11fecd0be2b9cb8 100644
+--- a/src/modules/SignedScheduleModule.vue
++++ b/src/modules/SignedScheduleModule.vue
+@@ -358,4 +358,5 @@
+                           :key="rec.id"
+                           class="schedule-record"
++                          :title="[bookingTitle(rec), statusLabel(rec.status, rec.public_note), canViewBooking(rec) && rec.client_name].filter(Boolean).join(' · ')"
+                           :class="[
+                             rec.status,
+@@ -378,5 +379,5 @@
+                           <span class="rec-meta">
+                             <span class="rec-status-txt">{{ statusLabel(rec.status, rec.public_note) }}</span>
+-                            <span v-if="canViewBooking(rec) && rec.client_name" class="rec-client" :title="rec.client_name">· {{ rec.client_name }}</span>
++                            <span v-if="canViewBooking(rec) && rec.client_name" class="rec-client" :title="rec.client_name">{{ matrixDesktop ? '' : '· ' }}{{ rec.client_name }}</span>
+                             <span v-if="competitionTextAt(account.id, day, rec)" class="rec-comp-flag">排竞</span>
+                           </span>
+@@ -618,4 +619,5 @@
+ 
+ <script setup>
++import { useDeskLayout } from '../composables/useDeskLayout.js'
+ import { CalendarDays, Calculator, Wallet, Sparkles, ChevronDown, ChevronLeft, Plus, Search, SlidersHorizontal, Columns3, Handshake } from 'lucide-vue-next'
+ import ToolNav from '../components/ToolNav.vue'
+@@ -781,5 +783,24 @@ const matrixDays=computed(()=>{
+   return days
+ })
+-const colWidthPx=computed(()=>matrixDensity.value==='compact' && matrixDays.value.length===7 ? 92 : matrixDensity.value==='compact'?96:matrixDensity.value==='comfortable'?144:118)
++const matrixDesktop = useDeskLayout()
++const colWidthPx = computed(() => {
++  if (matrixDesktop.value) return { compact: 120, standard: 180, comfortable: 228 }[matrixDensity.value]
++  return matrixDensity.value === 'compact' ? (matrixDays.value.length === 7 ? 92 : 96) : matrixDensity.value === 'comfortable' ? 144 : 118
++})
++// Keep the leftmost visible date when changing card density mid-month.
++watch(colWidthPx, async () => {
++  const area = matrixScroll.value
++  const left = area?.querySelector('.corner')?.getBoundingClientRect().right
++  if (!left) return
++  const anchor = Array.from(area.querySelectorAll('[data-matrix-date]')).find(el => el.getBoundingClientRect().right > left + 1)
++  if (!anchor) return
++  const before = anchor.getBoundingClientRect()
++  const fraction = Math.max(0, (left - before.left) / before.width)
++  await nextTick()
++  if (!anchor.isConnected || matrixScroll.value !== area) return
++  const after = anchor.getBoundingClientRect()
++  area.scrollLeft += after.left - left + fraction * after.width
++  lastMatrixLeft = area.scrollLeft
++})
+ const dayColumnsTemplate=computed(()=>matrixDays.value.length<=10
+   ? `repeat(${Math.max(1,matrixDays.value.length)},minmax(${colWidthPx.value}px,1fr))`
+diff --git a/src/modules/TrafficPlanModule.vue b/src/modules/TrafficPlanModule.vue
+index 39bbfa34dc8aae7f55bac6fded7c5936b194676d..cb85ce837eaf01dfed798aa6dfbc7819c540b268 100644
+--- a/src/modules/TrafficPlanModule.vue
++++ b/src/modules/TrafficPlanModule.vue
+@@ -12,5 +12,13 @@
+           <CloudDownload :size="15"/>{{ monitorCollectionSubmitting ? '提交中…' : monitorCollection.active ? monitorCollectionLabel : '补采监控' }}
+         </button>
+-        <details class="tp-more" @focusout="closeToolMenu" @keydown.esc="closeToolMenu">
++        <template v-if="desktop && activeTab === 'apply'">
++          <button class="tp-button" type="button" :disabled="crmRefreshing" :title="crmRefreshTitle" @click="refreshCrmData">
++            <Database :size="14"/>{{ crmRefreshing ? '同步中…' : '同步 CRM' }}
++          </button>
++          <button class="tp-button" type="button" :disabled="crmLoginLoading" @click="openCrmLoginShot">
++            <KeyRound :size="14"/>{{ crmLoginLoading ? '取码中…' : '登录 CRM' }}
++          </button>
++        </template>
++        <details v-else class="tp-more" @focusout="closeToolMenu" @keydown.esc="closeToolMenu">
+           <summary class="tp-button"><Database :size="14"/>CRM<ChevronDown :size="13"/></summary>
+           <div>
+@@ -331,5 +339,5 @@
+         </div>
+         <section class="traffic-settings-box traffic-preset-box">
+-          <button class="traffic-settings-toggle" type="button" @click="settingsOpen = !settingsOpen">
++          <button class="traffic-settings-toggle" type="button" :aria-expanded="settingsOpen" @click="settingsOpen = !settingsOpen">
+             <span>预设模板</span>
+             <b>{{ settingsOpen ? '收起' : '展开' }}</b>
+@@ -399,4 +407,13 @@
+ 
+ 
++        <nav v-if="desktop" class="tp-form-actions" aria-label="投流申请操作">
++          <button class="tp-button" type="button" @click="jumpToApply(false)"><ArrowUp :size="14"/>投流信息</button>
++          <button class="tp-button" type="button" @click="jumpToApply(true)"><ArrowDown :size="14"/>维护数量</button>
++          <button v-if="selectedExecution && form.executionId === selectedExecution.executionId && executionPlayGap(selectedExecution) > 0"
++                  class="tp-button tp-cover" type="button" :disabled="saving" @click="startGapApply(selectedExecution)"
++                  :title="'回填播放差额 ' + formatWan(executionPlayGap(selectedExecution))">
++            <Plus :size="14"/>补差额
++          </button>
++        </nav>
+         <div class="tp-form-scroll" ref="applyScroll">
+           <section class="tp-fields">
+@@ -647,5 +664,5 @@
+       <div class="tp-review-label">
+         <label for="traffic-review-text"><FileText v-if="desktop" :size="16" aria-hidden="true"/>审核文案</label>
+-        <button v-if="canExportApplication && reviewText" type="button" class="tp-link" @click="reviewDialog?.showModal()">
++        <button v-if="canExportApplication && reviewText" type="button" class="tp-link tp-preview-btn" @click="reviewDialog?.showModal()">
+           <Maximize2 :size="13"/>全文预览
+         </button>
+@@ -663,7 +680,13 @@
+       <textarea id="traffic-review-text" :value="canExportApplication ? reviewText : ''" class="tp-preview" readonly
+         placeholder="填写账号和投流信息后，审核文案会在这里更新。"></textarea>
+-            <button class="tp-button solid tp-export" type="button" :disabled="saving || !canExportApplication" @click="exportCurrentPhase">
+-              {{ saving ? '保存中...' : canExportApplication ? (form.applicationMode === 'daily' ? '复制并保存日常维护' : isCompositeMode ? '导出复合申请' : form.totalBudgetMode ? '导出总预算' : '导出' + form.phaseName) : '请选择来源后导出' }}
++            <div class="tp-export-actions">
++              <button v-if="desktop" class="tp-button tp-copy" type="button" :disabled="!canExportApplication || !reviewText || saving" @click="copyReviewOnly" title="仅复制当前文案，不提交申请">
++                <Copy :size="15"/>复制文案
++              </button>
++              <button class="tp-button solid tp-export" type="button" :disabled="saving || !canExportApplication" @click="exportCurrentPhase" title="保存申请并复制审核文案">
++              <Save v-if="desktop && canExportApplication" :size="15"/>
++              {{ saving ? '保存中...' : desktop ? (canExportApplication ? '保存并导出' : '待选账号') : canExportApplication ? (form.applicationMode === 'daily' ? '复制并保存日常维护' : isCompositeMode ? '导出复合申请' : form.totalBudgetMode ? '导出总预算' : '导出' + form.phaseName) : '请选择来源后导出' }}
+             </button>
++            </div>
+             <section class="traffic-comment-entry">
+               <button class="traffic-comment-toggle" type="button" aria-haspopup="dialog" @click="openCommentPanel">
+@@ -673,5 +696,5 @@
+                   <em v-else>带入本期平台、视频链接和评论量</em>
+                 </span>
+-                <b>{{ runningTrafficCommentTask ? '查看' : '打开' }}</b>
++                <b><MessageSquare v-if="desktop" :size="14"/>{{ runningTrafficCommentTask ? '查看进度' : desktop ? '打开评论' : '打开' }}</b>
+               </button>
+             </section>
+@@ -859,5 +882,5 @@ import { USAGI_TASK_TYPES } from '../composables/usagiTasks.mjs'
+ import { staggerReveal, springPop } from '../utils/motion'
+ import {
+-  Activity, Archive, ArrowDownWideNarrow, Calculator, CirclePlay, Coins, FileText, Gauge, TrendingUp, CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronsDownUp,
++  Activity, Archive, ArrowDownWideNarrow, Copy, Save, MessageSquare, ArrowDown, ArrowUp, Calculator, CirclePlay, Coins, FileText, Gauge, TrendingUp, CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronsDownUp,
+   ChevronsUpDown, CloudDownload, Database, Ellipsis, KeyRound, Layers3, LayoutGrid, List, ListChecks, Maximize2,
+   PencilLine, Plus, RefreshCw, Search, Send, Trash2, UsersRound, X
+@@ -3672,4 +3695,22 @@ function normalizeAllQuantityInputs(options = {}) {
+ }
+ 
++function jumpToApply(quantities) {
++  const area = applyScroll.value
++  if (!area) return
++  const panel = quantities && area.querySelector('.tp-quantities')
++  const top = panel ? area.scrollTop + panel.getBoundingClientRect().top - area.getBoundingClientRect().top : 0
++  area.scrollTo({ top, behavior: 'instant' })
++}
++
++async function copyReviewOnly() {
++  if (!canExportApplication.value || !reviewText.value || saving.value) return
++  try {
++    await copyTextToClipboard(reviewText.value)
++    toast('success', '已复制审核文案，本次未保存')
++  } catch {
++    toast('warn', '复制失败，请在审核文案框内手动复制')
++  }
++}
++
+ async function copyTextToClipboard(text) {
+   const value = String(text || '').trim()
+diff --git a/src/modules/gross-margin/balance.css b/src/modules/gross-margin/balance.css
+index c7ba9bcbc582f49530471e05efe7d1fb85b6099f..f9e00d24e8bb69a7749fc41acd049840ad932ff2 100644
+--- a/src/modules/gross-margin/balance.css
++++ b/src/modules/gross-margin/balance.css
+@@ -1,19 +1,22 @@
+-/* The quote and line items set the row height. Price editing, preview and the
+-   cost list scroll inside the same row without moving the export actions. */
++/* Both columns fill the available height. Long service lists scroll inside the entry pane. */
+ @media (min-width: 961px) {
+   html[data-workspace-theme] .module[data-module] .gm-desk {
+     gap: 11px;
+     .tool-nav > button { min-height: 50px; }
+-    .style-workbench-native,.gross-margin-workbench-page { overflow: visible; }
++    .style-workbench-native,.gross-margin-workbench-page { overflow: visible; max-width: none; width: 100%; }
++    .style-workbench-native .gross-margin-workbench-page { height: 100%; min-height: 0; max-height: 100%; display: grid; grid-template-rows: minmax(0,1fr); }
+     .gm-layout.gross-margin-workspace {
+-      height: auto; max-height: none; min-height: 0; gap: 12px;
+-      grid-template-rows: minmax(0,auto); align-items: stretch;
++      height: 100%; max-height: none; min-height: 0; gap: clamp(12px,1.15cqw,22px);
++      grid-template-columns: minmax(0,1fr) clamp(308px,32%,620px);
++      grid-template-rows: minmax(0,1fr); align-items: stretch;
+       > :is(.gm-source,.gm-out,.gm-rates) {
+         height: auto; min-height: 0; max-height: none; margin: 0; gap: 12px; align-self: stretch;
+         position: relative; inset: auto; box-sizing: border-box;
+       }
+-      /* Cap the scrollable source itself. An auto grid track still uses the
+-         intrinsic size of long platform tables if only its parent is capped. */
+-      > .gm-source { max-height: max(450px, 100dvh - 164px); overflow: auto; }
++      > .gm-source { overflow: auto; }
++      .gm-source .gm-services {
++        flex: 1 0 auto; min-height: max-content;
++        .gross-maintenance-table-wrap { display: flex; flex: 1 0 auto; }
++      }
+       > :is(.gm-out,.gm-rates) { contain: size; padding: 14px; }
+       :is(.gm-out-scroll,.gm-rates-list) { min-height: 0; }
+@@ -89,2 +92,61 @@
+   }
+ }
++
++@media (min-width:961px) {
++  html[data-workspace-theme] .module[data-module] .gm-desk .gm-layout.gross-margin-workspace {
++    :is(.gm-heading h2,.gm-breakdown h3) { font-size:17px; }
++    .gm-quote .field label, .gm-view button, .gm-services .gross-maintenance-table :is(th,td,select,input),
++    .gm-results span, .gm-totals dt, .gm-breakdown button, .gm-first-entry button { font-size:14px; }
++    .gm-services .gross-maintenance-table td :is(button,strong), .gm-totals dd { font-size:15px; }
++    .gm-services .gross-maintenance-table thead { height:clamp(36px,4.1vh,50px); }
++    .gm-services .gross-maintenance-table tbody tr { height:clamp(46px,5.9vh,72px); }
++    .gm-services .gross-maintenance-table { flex: 1 0 auto; height: auto; align-self: stretch; }
++    .gm-results strong { font-size:25px; }
++    .gm-source .gm-quote .field input,.gm-services .gross-maintenance-table :is(input,select) { height:clamp(36px,4.15vh,46px); }
++    .gm-export { min-height:clamp(40px,4.5vh,50px); font-size:15px; }
++    .gm-out .gm-totals { gap:clamp(11px,1.6vh,22px); padding-block:clamp(14px,1.75vh,22px); }
++  }
++  @container ledger (min-width:1220px) {
++    html[data-workspace-theme] .module[data-module] .gm-desk .gm-layout.gross-margin-workspace {
++      > :is(.gm-out,.gm-rates), .gm-quote,.gm-services { padding:clamp(17px,1.27cqw,24px); }
++      .gm-quote .field input,.gm-quote .field input::placeholder { font-size:15px; }
++      .gm-first-entry button { min-height:42px; }
++      .gm-results { padding:19px 16px; }
++      .gm-breakdown button { padding-block:7px; }
++      .gm-view button { min-height:36px; }
++      .gm-breakdown h3 small,.gm-results small,.gm-heading > span { font-size:14px; }
++    }
++  }
++}
++
++/* At high browser zoom a desktop can be narrower than the two-pane minimum.
++   Keep a single, scrollable document instead of clipping either column. */
++@media (max-width:960px) and (hover:hover) and (pointer:fine) {
++  html[data-workspace-theme] .module[data-module] .gm-desk {
++    .tool-nav { flex-wrap:wrap; gap:6px; height:auto; }
++    .tool-nav > button,.gm-tools .gm-btn { padding-inline:8px; }
++    .style-workbench-native { overflow:auto; scrollbar-width:thin; }
++    .gross-margin-workbench-page { height:auto; max-height:none; padding:0; }
++    .gm-layout.gross-margin-workspace {
++      display:flex; flex-direction:column; gap:12px; height:auto; min-height:0;
++      > :is(.gm-source,.gm-out,.gm-rates) { position:static; height:auto; max-height:none; overflow:visible; width:100%; }
++      .gm-quote,.gm-services,.gm-out,.gm-rates { padding:12px; }
++      :is(.gm-out-scroll,.gm-review,.gm-rates-list) { overflow:visible; min-height:0; flex:auto; }
++      .gm-review textarea { min-height:180px; }
++      .gm-services .gross-maintenance-table-wrap { overflow-x:auto; }
++      .gross-maintenance-table { min-width:452px; }
++      .gm-export { min-height:40px; }
++    }
++    .gross-mobile-sticky-bar { display:none; }
++    @container ledger (max-width:520px) {
++      .gm-layout.gross-margin-workspace :is(.gross-price-summary-grid,.gross-account-row) { grid-template-columns:1fr; }
++    }
++  }
++}
++@media (min-width:961px) and (max-height:610px) {
++  html[data-workspace-theme] .module[data-module] .gm-desk .gm-layout.gross-margin-workspace {
++    .gm-out { gap:6px; padding-block:8px; }
++    :is(.gm-out-scroll,.gm-review,.gm-rates-list) { min-height:0; }
++    .gm-out footer { padding-top:5px; gap:5px; }
++  }
++}
+diff --git a/src/modules/ideas/collection.css b/src/modules/ideas/collection.css
+index 844ddbb5b78fb6a0fe68dee9126dda7de0aae896..5989d56a26f4e9d77d19eb5e27eeea106af7522d 100644
+--- a/src/modules/ideas/collection.css
++++ b/src/modules/ideas/collection.css
+@@ -59,26 +59,38 @@
+     .idea-plaza .empty-icon { background: url('../../assets/usagi-pet-states/sign.webp') center / contain no-repeat; width: 94px; height: 94px; }
+     .empty-icon svg { display: none; }
+-    .idea-media-card { transition: border-color .17s ease, box-shadow .17s ease; }
+-    .idea-media-card:hover,.idea-media-card:focus-within {
+-      box-shadow: 0 6px 18px color-mix(in srgb,var(--text) 7%,transparent);
+-      border-color: color-mix(in srgb,var(--primary) 31%,var(--border));
+-    }
+-    .idea-lead-label { display: none; }
+-    .idea-media-card .idea-cover { isolation: isolate; }
+-    .idea-cover .cover-source-link { font-size: 12px; text-decoration: none; padding: 4px 7px; background: #14151b9c; border: 0; border-radius: 6px; color: #fff; }
+-    .idea-cover .cover-platform { border: none; border-radius: 7px; color: white; background: #14151b9c; font-size: 12px; padding: 4px 7px; }
+-    .idea-cover .cover-play { width: 39px; height: 39px; border-radius: 50%; box-shadow: none; border: 1px solid #ffffff86; }
+-    .idea-cover .cover-play:hover { transform: scale(1.07); }
+-    .idea-media-card .card-tag {
+-      max-width: 100%; margin: 0; border: 0; border-radius: 6px; padding: 3px 7px; background: var(--surface2);
+-      line-height: 1.4; font-size: 12px; font-weight: 510; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+-    }
+-    .idea-media-card .card-tag:is(:hover,[aria-pressed=true]) { color: var(--primary); background: var(--active-bg); }
+-    .idea-media-card .idea-card-footer { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--divider); }
+-    .idea-media-card .idea-write-btn { border: none; min-height: 28px; padding: 4px 8px; white-space: nowrap; border-radius: 7px; }
+-    .idea-media-card .collector-profile i { color: var(--secondary); background: color-mix(in srgb,var(--secondary) 11%,var(--surface)); }
+-    .idea-media-card h3 button { color: var(--text); font-weight: 660; overflow-wrap: anywhere; }
+-    .idea-media-card .idea-detail-trigger:hover { color: var(--primary); }
+-    /* The cover is a calm anchor. Keep the creator and engagement on one line. */
++    &.idea-gallery {
++      .idea-media-card { transition: border-color .17s ease, box-shadow .17s ease; }
++      .idea-media-card:hover,.idea-media-card:focus-within {
++        box-shadow: 0 6px 18px color-mix(in srgb,var(--text) 7%,transparent);
++        border-color: color-mix(in srgb,var(--primary) 31%,var(--border));
++      }
++      .idea-lead-label { display: none; }
++      .idea-media-card .idea-cover { isolation: isolate; }
++      .idea-cover .cover-source-link { font-size: 12px; text-decoration: none; padding: 4px 7px; background: #14151b9c; border: 0; border-radius: 6px; color: #fff; }
++      .idea-cover .cover-platform { border: none; border-radius: 7px; color: white; background: #14151b9c; font-size: 12px; padding: 4px 7px; }
++      .idea-cover .cover-play { width: 39px; height: 39px; border-radius: 50%; box-shadow: none; border: 1px solid #ffffff86; }
++      .idea-cover .cover-play:hover { transform: scale(1.07); }
++      .idea-media-card .card-tag {
++        max-width: 100%; margin: 0; border: 0; border-radius: 6px; padding: 3px 7px; background: var(--surface2);
++        line-height: 1.4; font-size: 12px; font-weight: 510; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
++      }
++      .idea-media-card .card-tag:is(:hover,[aria-pressed=true]) { color: var(--primary); background: var(--active-bg); }
++      .idea-media-card .idea-card-footer { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--divider); }
++      .idea-media-card .idea-write-btn { border: none; min-height: 28px; padding: 4px 8px; white-space: nowrap; border-radius: 7px; }
++      .idea-media-card .collector-profile i { color: var(--secondary); background: color-mix(in srgb,var(--secondary) 11%,var(--surface)); }
++      .idea-media-card h3 button { color: var(--text); font-weight: 660; overflow-wrap: anywhere; }
++      .idea-media-card .idea-detail-trigger:hover { color: var(--primary); }
++    }
++    &:not(.idea-gallery) {
++      .idea-media-grid .idea-media-card {
++        border-radius: 18px !important;
++        background: var(--surface) !important;
++        box-shadow: 0 6px 22px color-mix(in srgb, var(--text) 5%, transparent) !important;
++      }
++      .idea-media-grid .idea-media-card:hover { transform: translateY(-3px) !important; }
++      .idea-card-content .card-tag { border: 1px solid var(--border); color: var(--text-dim); }
++      .idea-cover .cover-source-link { display: inline-flex; gap: 3px; align-items: center; }
++      .idea-card-content .card-tag[aria-pressed=true] { color: var(--primary); background: var(--active-bg); }
++    }
+     &.idea-gallery .idea-plaza .idea-media-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+     &.idea-gallery .idea-media-grid article.idea-media-card.is-preview {
+@@ -136,14 +148,8 @@
+       }
+     }
+-    &:not(.idea-gallery) .idea-plaza .idea-media-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+-    &:not(.idea-gallery) .idea-media-card { grid-template-columns: minmax(0,32%) minmax(0,1fr); border-radius: 15px; }
+-    &:not(.idea-gallery) .idea-card-content { gap: 6px; }
+-    &:not(.idea-gallery) .idea-card-summary { line-height: 1.65; }
+     @container idea-room (max-width: 1040px) {
+       .idea-channel-tab { font-size: 13px; gap: 5px; padding-inline: 8px; }
+       .idea-quick-tags button:nth-child(n+3) { display: none; }
+       .idea-v2-tier1-right :is(.idea-play-series,.idea-v2-submit) { padding-inline: 10px; }
+-      &:not(.idea-gallery) .idea-plaza .idea-media-grid { grid-template-columns: 1fr; }
+-      &:not(.idea-gallery) .idea-media-card { grid-template-columns: minmax(200px,29%) minmax(0,1fr); }
+     }
+     @container idea-room (max-width: 850px) {
+diff --git a/src/modules/ops/constants.js b/src/modules/ops/constants.js
+index 143d83d01d850e90d6d3d18cdf8b57655b9fe2bf..d5ce4310d96cb0fcd921fde5f9acc4c7297d3fdc 100644
+--- a/src/modules/ops/constants.js
++++ b/src/modules/ops/constants.js
+@@ -52,3 +52,2 @@ export const PROFIT_PLATFORM_OPTIONS = [
+   '其他'
+ ]
+-export const GROUP_TARGETS = { 4: 100200 }
+diff --git a/src/modules/schedule/styles/planner.css b/src/modules/schedule/styles/planner.css
+index 7f084c1903f6ad6a5c3ee460cdb19ca7115711f0..ed923be272b45a7136fa01c05a02dd231aeded94 100644
+--- a/src/modules/schedule/styles/planner.css
++++ b/src/modules/schedule/styles/planner.css
+@@ -352,2 +352,58 @@
+ .module .planner .compact-week .week-row .week-account-avatar { width:25px; height:25px; flex-basis:25px; }
+ .module .planner .compact-week .week-row .week-cell .add-in-cell { min-height:25px; }
++
++/* Member columns share a single vertical scroll surface. */
++@media (min-width: 961px) {
++  .module .planner .board:not(.board-horizontal) {
++    display:grid; grid-auto-flow:column; grid-auto-columns:minmax(clamp(269px,19.4vw,348px),1fr);
++    grid-template-rows:max-content; align-items:stretch; overflow:auto; overscroll-behavior:contain;
++    scroll-padding-block:64px 14px; position:relative; isolation:isolate; scrollbar-width:auto;
++  }
++  .module .planner .board:not(.board-horizontal) .board-col {
++    min-width:0; max-width:none; min-height:0; max-height:none; overflow:visible;
++  }
++  .module .planner .board:not(.board-horizontal) .col-hdr {
++    position:sticky; top:0; z-index:3; flex:none; background:var(--plan-paper);
++    border-radius:14px 14px 0 0; border-bottom:1px solid var(--border);
++    box-shadow:0 3px 5px color-mix(in srgb,var(--text) 3%,transparent);
++  }
++  .module .planner .board:not(.board-horizontal) .card-stack {
++    overflow:visible; flex:0 0 auto; min-height:0;
++  }
++  .module .planner .board .task-card { scroll-margin-block:4px; }
++  .module .planner .board:focus-visible { outline:2px solid var(--primary); outline-offset:-2px; }
++  .module .planner .week-board .week-row .week-cell.many-tasks {
++    gap:0; padding:4px 6px; align-items:stretch;
++  }
++  .module .planner .week-board .week-row .many-tasks.week-cell .week-card {
++    background:transparent; box-shadow:none; padding:7px 4px 7px 11px;
++    border:0; border-radius:0; flex:none; gap:4px 6px; position:relative;
++    grid-template-columns:minmax(0,1fr) auto;
++  }
++  .module .planner .week-row .many-tasks .week-card::before {
++    display:block; position:absolute; top:10px; bottom:10px; left:1px; width:3px;
++    content:''; border-radius:5px; background:var(--stage-color,var(--primary));
++  }
++  .module .planner .week-board .week-row .many-tasks.week-cell .week-card + .week-card {
++    border-top:1px solid var(--border);
++  }
++  .module .planner .week-board .week-row .many-tasks.week-cell .week-card:is(:hover,:focus-visible,.quest-target) {
++    background:color-mix(in srgb,var(--stage-color,var(--primary)) 8%,var(--plan-paper));
++    border-radius:7px;
++  }
++  .module .planner .week-board .many-tasks .week-card .week-card-person { overflow:hidden; min-width:0; }
++  .module .planner .week-board .many-tasks .week-card .week-card-person.merged {
++    white-space:normal; overflow-wrap:anywhere; grid-column:1/-1;
++  }
++  .module .planner .week-board .many-tasks .week-card .week-card-remark { line-height:1.4; }
++  .module .planner .week-board .many-tasks .week-card .week-card-type { font-weight:500; }
++  .module .planner .week-board .many-tasks .week-card .week-card-stack {
++    justify-self:end; align-self:center; grid-column:2; order:4; font-weight:650;
++  }
++  .module .planner .week-board .many-tasks .week-card:has(.week-card-stack) .week-card-stage { grid-column:1; }
++  .module .planner .week-board .many-tasks .cell-more {
++    min-height:25px; padding:2px 8px; margin:2px 0; border:none; border-radius:6px;
++    font-size:12px; font-weight:580; color:var(--primary); background:var(--active-bg); gap:4px;
++  }
++  .module .planner .compact-week .week-row .many-tasks.week-cell .week-card { padding-block:5px; }
++}
+diff --git a/src/modules/signed-schedule/styles/agency-planner.css b/src/modules/signed-schedule/styles/agency-planner.css
+index 5ed76c48f7aff9dc7ab5c2d3a630ba0ca3d9ced8..7436c753756b4bef03cf95d5934a2fccf86575ad 100644
+--- a/src/modules/signed-schedule/styles/agency-planner.css
++++ b/src/modules/signed-schedule/styles/agency-planner.css
+@@ -303,2 +303,38 @@
+   @keyframes ss-loading-pulse { from { opacity:.55; } to { opacity:1; } }
+ }
++
++@media (min-width:961px) {
++  .agency-planner .matrix:not([data-density=compact]) .slot {
++    padding:5px; vertical-align:top; min-height:82px;
++  }
++  .agency-planner .matrix .slot .slot-records { gap:5px; align-self:stretch; }
++  .agency-planner .matrix .slot .slot-records .schedule-record {
++    align-items:stretch; text-align:left; padding:9px 10px 9px 12px; min-height:70px;
++    flex:1 0 auto; gap:6px; border-radius:9px;
++    background:color-mix(in srgb,var(--state) 10%,var(--surface));
++    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--state) 18%,transparent);
++  }
++  .agency-planner .matrix .slot .slot-records .schedule-record:hover {
++    background:color-mix(in srgb,var(--state) 18%,var(--surface));
++    box-shadow:inset 0 0 0 1px var(--state);
++  }
++  .agency-planner .matrix .slot .slot-records .rec-title {
++    color:var(--text); font-size:14px; font-weight:660; line-height:1.48;
++    white-space:normal; overflow-wrap:anywhere; display:-webkit-box;
++    -webkit-line-clamp:2; -webkit-box-orient:vertical;
++  }
++  .agency-planner .matrix .slot .rec-meta { gap:8px; font-size:12px; }
++  .agency-planner .matrix .slot .rec-status-txt { display:inline-flex; align-items:center; gap:5px; }
++  .agency-planner .matrix .slot .rec-status-txt::before { content:''; width:6px; height:6px; border-radius:50%; background:var(--state); }
++  .agency-planner .matrix .slot .rec-client { border-left:1px solid var(--border); padding-left:8px; }
++  .agency-planner .matrix .slot .rec-dist { font-size:12px; }
++  .agency-planner .matrix .slot .slot-records.is-multi .schedule-record { min-height:60px; padding-block:7px; }
++  .agency-planner .matrix .slot .slot-add-inquiry { border:1px dashed var(--border); border-radius:7px; height:25px; color:var(--primary); }
++  .agency-planner .matrix[data-density=compact] .slot .slot-records .schedule-record { min-height:50px; gap:3px; padding:6px 5px; }
++  .agency-planner .matrix[data-density=compact] .slot .slot-records .rec-title { font-size:12px; }
++  .agency-planner .matrix[data-density=compact] .slot .rec-meta { flex-wrap:wrap; gap:3px; font-size:11px; }
++  .agency-planner .matrix[data-density=compact] .slot .rec-client { padding-left:4px; }
++  .agency-planner .matrix[data-density=compact] .slot .rec-status-txt::before { display:none; }
++  .agency-planner .matrix[data-density=comfortable] .slot .slot-records .rec-title { font-size:15px; -webkit-line-clamp:3; }
++  .agency-planner .matrix[data-density=comfortable] .slot .slot-records .schedule-record { padding:12px 14px; min-height:82px; }
++}
+diff --git a/src/modules/tools/PlayCountPanel.vue b/src/modules/tools/PlayCountPanel.vue
+index b83dd96a1e98c18fcef881ab7a946772d082d8d1..74d6baa8536666b1c74dbf9d25f2a060e773295d 100644
+--- a/src/modules/tools/PlayCountPanel.vue
++++ b/src/modules/tools/PlayCountPanel.vue
+@@ -8,5 +8,5 @@
+       <button v-if="source && source !== playInput" type="button" class="reuse-video" :disabled="playLoading" @click="playInput = source"><CornerDownRight :size="13"/>带入上方链接</button>
+       <span class="cooldown-pill" :class="{ active: cooldownSeconds > 0 }">
+-        {{ cooldownSeconds > 0 ? formatCooldown(cooldownSeconds) : '可查' }}
++        {{ cooldownSeconds > 0 ? formatCooldown(cooldownSeconds) : 'TikHub' }}
+       </span>
+     </div>
+@@ -18,5 +18,5 @@
+           class="inp play-input"
+           rows="3"
+-          placeholder="粘贴抖音口令、短链或视频链接"
++          placeholder="粘贴抖音分享口令、短链、作品链接或作品 ID"
+           @keydown.enter.ctrl.prevent="handleQuery"
+         />
+@@ -31,5 +31,5 @@
+       </div>
+ 
+-      <div v-if="currentResult && !playLoading" class="play-result-grid" role="status">
++      <div v-if="currentResult && !playLoading" class="play-result-grid" :class="{ single: plays.length === 1 }" role="status">
+         <div v-for="metric in plays" :key="metric.name" class="play-metric" :class="{ natural:metric.name === '自然播放' }">
+           <span>{{ metric.name }}</span>
+@@ -38,9 +38,9 @@
+         </div>
+         <div v-if="!plays.length || currentResult.verdict" class="play-verdict">
+-          {{ plays.length ? currentResult.verdict : '暂未获取到这条视频的播放数据。' }}
++          {{ currentResult.verdict || '这条作品暂无可用播放数据。' }}
+         </div>
+       </div>
+ 
+-      <div v-if="playError" class="result-box error-box play-error">{{ playError }}</div>
++      <div v-if="playError" role="alert" class="result-box error-box play-error">{{ playError }}</div>
+     </div>
+   </div>
+@@ -63,80 +63,55 @@ const resultKey = ref('')
+ const currentResult = computed(() => resultKey.value && resultKey.value === normalizePlayCountKey(playInput.value) ? lastResult.value : null)
+ const plays = computed(() => availablePlays(currentResult.value))
+-const nextAvailableAt = ref('')
+-const cooldownKey = ref('')
++const nextAvailableAt = ref(0)
+ const now = ref(Date.now())
+ let timer = null
+-
+-const cooldownSeconds = computed(() => {
+-  if (!nextAvailableAt.value) return 0
+-  const inputKey = normalizePlayCountKey(playInput.value)
+-  if (!inputKey || inputKey !== cooldownKey.value) return 0
+-  return Math.max(0, Math.ceil((Date.parse(nextAvailableAt.value) - now.value) / 1000))
+-})
+-
++let requested = false
++const cooldownSeconds = computed(() => Math.max(0, Math.ceil((nextAvailableAt.value - now.value) / 1000)))
+ const canQuery = computed(() => Boolean(playInput.value.trim()) && !playLoading.value && cooldownSeconds.value <= 0)
+ 
+-watch(playInput, (value) => {
+-  const inputKey = normalizePlayCountKey(value)
+-  if (!playLoading.value && inputKey !== cooldownKey.value) playError.value = '' 
+-})
++watch(playInput, () => { playError.value = '' })
+ 
+-onMounted(() => {
++function syncCooldown(data) {
++  const seconds = Number(data?.cooldownSeconds)
++  if (!Number.isFinite(seconds) || seconds <= 0) return
++  now.value = Date.now()
++  nextAvailableAt.value = now.value + Math.min(seconds, 300) * 1000
++  window.clearInterval(timer)
+   timer = window.setInterval(() => {
+     now.value = Date.now()
+-  }, 1000)
+-  loadStatus()
+-})
+-
+-onUnmounted(() => {
+-  if (timer) window.clearInterval(timer)
+-})
++    if (now.value >= nextAvailableAt.value) window.clearInterval(timer)
++  }, 500)
++}
+ 
+-async function loadStatus() {
++onMounted(async () => {
+   try {
+-    const data = await getDouyinPlayCountStatus()
+-    if (!playLoading.value && !resultKey.value) syncState(data)
+-  } catch (e) {
+-    playError.value = e?.message || '播放量查询状态读取失败'
++    const status = await getDouyinPlayCountStatus()
++    if (!requested) syncCooldown(status)
++  } catch {
++    // A status check is optional. The server enforces limits on every query.
+   }
+-}
++})
++onUnmounted(() => { requested = true; window.clearInterval(timer) })
+ 
+ async function handleQuery() {
+-  if (!playInput.value.trim()) {
+-    playError.value = '请先粘贴抖音视频链接或分享口令'
+-    return
+-  }
+   if (!canQuery.value) return
++  requested = true
+   playLoading.value = true
+-  lastResult.value = null
+   playError.value = ''
+-  const requestedInput = playInput.value
++  lastResult.value = null
++  const input = playInput.value.trim()
+   try {
+-    const data = await queryDouyinPlayCount(requestedInput)
+-    syncState(data, requestedInput)
+-    if (data.reason === 'cooldown') {
+-      playError.value = '查询冷却中，' + formatCooldown(data.cooldownSeconds || data.cooldown_seconds || 0) + ' 后可用'
+-      return
+-    }
+-    if (data.reason === 'running') {
+-      playError.value = '上一条播放量查询还在进行中，请稍等'
+-      return
+-    }
+-    if (data.reason === 'cloudflare') {
+-      playError.value = data.message || 'Cloudflare 验证未通过，已关闭浏览器，请重试一次'
++    const data = await queryDouyinPlayCount(input)
++    syncCooldown(data)
++    if (!data.result) {
++      playError.value = data.error || data.message || '这条作品暂无可用播放数据。'
+       return
+     }
+-    if (data.result) {
+-      lastResult.value = data.result
+-      if (plays.value.length) showToast('播放量查询完成', 'success')
+-    } else playError.value = '未获取到这条视频的播放数据。'
+-  } catch (e) {
+-    const data = e?.data || {}
+-    syncState(data, requestedInput)
+-    if (data.reason === 'cooldown') {
+-      playError.value = '这条视频查询冷却中，' + formatCooldown(data.cooldownSeconds || data.cooldown_seconds || 0) + ' 后可再次查询'
+-    } else {
+-      playError.value = e?.message || '播放量查询失败'
+-    }
++    resultKey.value = normalizePlayCountKey(input)
++    lastResult.value = data.result
++    if (plays.value.length) showToast('播放量查询完成', 'success')
++  } catch (error) {
++    syncCooldown(error?.data)
++    playError.value = error?.message || '播放量查询失败，请稍后再试'
+   } finally {
+     playLoading.value = false
+@@ -144,25 +119,8 @@ async function handleQuery() {
+ }
+ 
+-function syncState(data = {}, requestedInput = '') {
+-  const result = data.result || data.lastResult || data.last_result || null
+-  if (result) {
+-    lastResult.value = result
+-    resultKey.value = normalizePlayCountKey(data.result && requestedInput ? requestedInput : result.input || result.key)
+-  }
+-  nextAvailableAt.value = data.nextAvailableAt || data.next_available_at || result?.nextAvailableAt || result?.next_available_at || ''
+-  if (nextAvailableAt.value) {
+-    cooldownKey.value = data.reason === 'cooldown'
+-      ? normalizePlayCountKey(requestedInput)
+-      : normalizePlayCountKey(requestedInput || result?.input || result?.key)
+-  }
+-}
+-
++// Short links are case sensitive. Do not reuse results for another modal_id
++// or for an unrelated number in the description before the actual link.
+ function normalizePlayCountKey(value) {
+-  const text = String(value || '').trim()
+-  const awemeId = text.match(/douyin\.com\/video\/(\d{15,20})/i)?.[1]
+-    || text.match(/(^|\D)(\d{15,20})(?!\d)/)?.[2]
+-  if (awemeId) return awemeId
+-  const url = text.match(/https?:\/\/(?:[a-z0-9-]+\.)?(?:douyin|iesdouyin)\.com\/[^\s"'<>，。！？；：、）】》」』\]\)}]+/i)?.[0]
+-  return String(url || text).toLowerCase().replace(/[?#].*$/, '')
++  return String(value || '').trim()
+ }
+ 
+@@ -197,5 +155,5 @@ function formatCooldown(seconds) {
+ .reuse-video { display:flex; align-items:center; gap:5px; padding:5px 6px; background:none; color:var(--primary); font-size:13px; cursor:pointer; border:0; border-radius:6px; }
+ .reuse-video:hover { background:var(--active-bg); }
+-.play-result-grid .play-metric:only-of-type { grid-column:1 / -1; }
++.play-result-grid.single .play-metric { grid-column:1 / -1; }
+ .play-result-grid .play-metric span,.play-result-grid .play-metric small { font-size:12px; font-weight:510; }
+ 
+diff --git a/src/modules/traffic-plan/styles/project.css b/src/modules/traffic-plan/styles/project.css
+index 043e853009dd3162591d8873b02ba3a372c24b53..6212092e0edf5d2f4d31e3b9199dec3e142ce269 100644
+--- a/src/modules/traffic-plan/styles/project.css
++++ b/src/modules/traffic-plan/styles/project.css
+@@ -216,2 +216,56 @@
+   }
+ }
++
++@media (min-width:961px) {
++  html[data-workspace-theme] .traffic-plan-v2.traffic-workspace {
++    .tp-tools .tp-button,.tp-apply button { cursor:pointer; }
++    .tp-apply .tp-button:disabled { cursor:not-allowed; }
++    .tp-form .tp-form-actions {
++      display:flex; align-items:center; gap:7px; padding:8px 15px; background:var(--surface);
++      border-bottom:1px solid var(--border); flex:none;
++    }
++    .tp-form-actions .tp-button,.tp-apply .tp-preview-btn,.tp-tree > header button,
++    .tp-apply .traffic-standard-apply-actions button,.tp-apply .traffic-maintenance-actions button,
++    .tp-apply .traffic-maintenance-actions a,.tp-apply .traffic-settings-toggle b,
++    .tp-apply .traffic-comment-toggle b,.tp-form .traffic-phase-add {
++      display:inline-flex; align-items:center; justify-content:center; gap:5px;
++      background:var(--surface); border:1px solid color-mix(in srgb,var(--text-muted) 45%,var(--border));
++      border-radius:8px; min-height:32px; padding:5px 10px; font-size:13px;
++      font-weight:570; color:var(--text); line-height:1.4; white-space:nowrap;
++    }
++    .tp-tree > header > div { display:inline-flex; align-items:center; gap:4px; }
++    .tp-tree > header { flex-wrap:wrap; row-gap:6px; }
++    .tp-tree > header button,.tp-apply .traffic-settings-toggle b { min-height:29px; padding:3px 7px; font-size:12px; }
++    .tp-form-actions .tp-cover { margin-left:auto; }
++    .tp-form-actions .tp-cover,.tp-apply .tp-preview-btn,.tp-form .traffic-phase-add,.tp-apply .traffic-comment-toggle b,
++    .tp-apply .traffic-settings-toggle b,.tp-tree .tp-button.unlinked,.tp-apply .tp-copy {
++      color:var(--primary); border:1px solid color-mix(in srgb,var(--primary) 38%,var(--surface));
++      background:var(--active-bg); font-weight:600;
++    }
++    .tp-apply .traffic-comment-toggle { gap:6px; }
++    .tp-apply .traffic-comment-toggle > span { min-width:0; }
++    .tp-apply .traffic-standard-apply-actions,.tp-apply .traffic-maintenance-actions { display:flex; gap:7px; flex-wrap:wrap; }
++    .tp-export-actions { display:grid; grid-template-columns:.94fr 1.14fr; gap:8px; }
++    .tp-review .tp-export-actions .tp-button {
++      min-width:0; min-height:41px; height:auto; padding:6px; gap:6px; font-size:14px; font-weight:620;
++    }
++    .tp-apply button:not(:disabled):focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
++    .tp-apply :is(.tp-form-actions button,.tp-preview-btn,.tp-button.unlinked,.traffic-standard-apply-actions button,.tp-tree header button,.traffic-phase-add,.tp-copy):hover:not(:disabled) {
++      color:var(--primary); border-color:var(--primary); box-shadow:0 1px 4px var(--brand-wash);
++    }
++    @container application (max-width:415px) {
++      .tp-form .tp-form-actions { padding:7px 8px; gap:5px; }
++      .tp-form-actions .tp-button { padding:4px 6px; font-size:12px; gap:3px; }
++    }
++  }
++}
++@media (min-width:961px) and (max-width:1240px) {
++  html[data-workspace-theme] .traffic-workspace {
++    .tp-review .tp-export-actions .tp-button { padding-inline:3px; font-size:12px; gap:3px; }
++    .tp-review .traffic-comment-toggle b { font-size:12px; padding:5px 6px; }
++    .tp-apply .tp-preview-btn { font-size:12px; padding:4px 6px; }
++    .tp-tools .tp-team { display:none; }
++    .tp-tools .tp-button { padding-inline:8px; }
++  }
++}
++@media (max-width:960px) { .tp-export-actions { display:contents; } }
+diff --git a/src/styles/studio/content.css b/src/styles/studio/content.css
+index d3674dd0d13093fba5533b37de680687c510a882..38999a00f878f9094c2b3d21df298ea414a534b4 100644
+--- a/src/styles/studio/content.css
++++ b/src/styles/studio/content.css
+@@ -89,36 +89,38 @@
+     .hr-fact-name { font-size: 15px; }
+     .idea-v2-submit { gap: 5px; }
+-    .idea-media-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+-    .idea-media-card { grid-template-columns: minmax(148px, 32%) minmax(0, 1fr); }
+-    .idea-cover { min-height: 256px; }
+-    .idea-cover :is(img, video) { position: absolute; inset: 0; }
+-    .idea-cover::before { filter: blur(16px); }
+-    .cover-platform { font-size: 12px; font-weight: 550; padding: 4px 7px; border-radius: 6px; }
+-    .source-line { gap: 8px; }
+-    .source-copy { flex: 1; justify-content: space-between; align-items: center; gap: 10px; }
+-    .source-copy strong { font-size: 13px; font-weight: 600; }
+-    .source-copy small { font-size: 12px; }
+-    .idea-card-content { padding: 15px 16px 12px; }
+-    .idea-card-content h3 { font-size: 16px; margin: 10px 0 6px; line-height: 1.5; font-weight: 650; }
+-    .idea-card-summary { font-size: 14px; line-height: 1.65; }
+-    .idea-card-content .card-tag { font-size: 12px; font-weight: 500; background: var(--surface2); border: 0; border-radius: 5px; }
+-    .source-metrics { font-size: 12px; gap: 5px 11px; color: var(--text-dim); margin: 13px 0 0; }
+-    .source-metrics-label { font-weight: 550; color: var(--text-muted); }
+-    .comment-preview { gap: 8px; margin-top: 11px; background: var(--panel-bg-soft); padding: 9px 10px; align-items: start; }
+-    .comment-preview svg { margin-top: 3px; flex: none; color: var(--primary); }
+-    :is(.comment-preview p, .idea-card-note p) { font-size: 13px; line-height: 1.55; }
+-    .comment-preview b { font-weight: 600; margin-right: 5px; }
+-    .idea-card-content::after { content: ''; height: 12px; }
+-    .idea-card-footer { order: 1; border-top: 1px solid var(--divider); padding-top: 10px; }
+-    .collector-profile > i { background: var(--surface2); color: var(--text-dim); height: 28px; flex-basis: 28px; font-size: 13px; border-radius: 8px; }
+-    .collector-profile > span { display: grid; line-height: 1.5; }
+-    .collector-profile strong { font-size: 13px; font-weight: 600; }
+-    .collector-profile small { font-size: 12px; white-space: nowrap; }
+-    .card-site-actions { gap: 7px; }
+-    .card-site-actions .idea-action { font-size: 13px; min-height: 30px; gap: 5px; font-weight: 500; }
+-    .idea-write-btn { display: inline-flex; align-items: center; gap: 4px; height: 29px; border: 0; border-radius: 7px; font-size: 13px; }
++    .idea-gallery {
++      .idea-media-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
++      .idea-media-card { grid-template-columns: minmax(148px, 32%) minmax(0, 1fr); }
++      .idea-cover { min-height: 256px; }
++      .idea-cover :is(img, video) { position: absolute; inset: 0; }
++      .idea-cover::before { filter: blur(16px); }
++      .cover-platform { font-size: 12px; font-weight: 550; padding: 4px 7px; border-radius: 6px; }
++      .source-line { gap: 8px; }
++      .source-copy { flex: 1; justify-content: space-between; align-items: center; gap: 10px; }
++      .source-copy strong { font-size: 13px; font-weight: 600; }
++      .source-copy small { font-size: 12px; }
++      .idea-card-content { padding: 15px 16px 12px; }
++      .idea-card-content h3 { font-size: 16px; margin: 10px 0 6px; line-height: 1.5; font-weight: 650; }
++      .idea-card-summary { font-size: 14px; line-height: 1.65; }
++      .idea-card-content .card-tag { font-size: 12px; font-weight: 500; background: var(--surface2); border: 0; border-radius: 5px; }
++      .source-metrics { font-size: 12px; gap: 5px 11px; color: var(--text-dim); margin: 13px 0 0; }
++      .source-metrics-label { font-weight: 550; color: var(--text-muted); }
++      .comment-preview { gap: 8px; margin-top: 11px; background: var(--panel-bg-soft); padding: 9px 10px; align-items: start; }
++      .comment-preview svg { margin-top: 3px; flex: none; color: var(--primary); }
++      :is(.comment-preview p, .idea-card-note p) { font-size: 13px; line-height: 1.55; }
++      .comment-preview b { font-weight: 600; margin-right: 5px; }
++      .idea-card-content::after { content: ''; height: 12px; }
++      .idea-card-footer { order: 1; border-top: 1px solid var(--divider); padding-top: 10px; }
++      .collector-profile > i { background: var(--surface2); color: var(--text-dim); height: 28px; flex-basis: 28px; font-size: 13px; border-radius: 8px; }
++      .collector-profile > span { display: grid; line-height: 1.5; }
++      .collector-profile strong { font-size: 13px; font-weight: 600; }
++      .collector-profile small { font-size: 12px; white-space: nowrap; }
++      .card-site-actions { gap: 7px; }
++      .card-site-actions .idea-action { font-size: 13px; min-height: 30px; gap: 5px; font-weight: 500; }
++      .idea-write-btn { display: inline-flex; align-items: center; gap: 4px; height: 29px; border: 0; border-radius: 7px; font-size: 13px; }
++    }
+   }
+   @container workspace (min-width: 1730px) {
+-    .module[data-module=ideoboard] .idea-media-grid { grid-template-columns: repeat(3, minmax(0,1fr)); }
++    .module[data-module=ideoboard] .idea-gallery .idea-media-grid { grid-template-columns: repeat(3, minmax(0,1fr)); }
+   }
+   @container workspace (max-width: 1150px) {
+@@ -140,6 +142,6 @@
+   @container workspace (max-width: 975px) {
+     html[data-workspace-theme] .module {
+-      .idea-media-grid, .vh-media-grid, .hr-feed-grid { grid-template-columns: 1fr; }
+-      .idea-media-card { grid-template-columns: 210px minmax(0,1fr); }
++      .idea-gallery .idea-media-grid, .vh-media-grid, .hr-feed-grid { grid-template-columns: 1fr; }
++      .idea-gallery .idea-media-card { grid-template-columns: 210px minmax(0,1fr); }
+       .vh-tier1, .vh-tier2, .hr-tier1, .hr-tier2, .idea-v2-tier1 { flex-wrap: wrap; height: auto; }
+       .vh-actions,.hr-actions,.idea-v2-tier1-right { padding-block: 5px; }
+@@ -160,8 +162,10 @@
+     .hr-search input { width: clamp(115px,10vw,190px); }
+     .hr-actions .hr-btn { padding-inline: 10px; }
+-    .hr-tier2 { border-top: 0; }
+-  }
+-  html[data-workspace-theme] .module[data-module=importedDouyinHotlist] {
+-    .hotlist-version-stage { border-radius: 15px; box-shadow: var(--shadow); }
++      .idea-gallery {
++      .hr-tier2 { border-top: 0; }
++    }
++    html[data-workspace-theme] .module[data-module=importedDouyinHotlist] {
++      .hotlist-version-stage { border-radius: 15px; box-shadow: var(--shadow); }
++      }
+     .hotlist-version-card { border-radius: 12px; }
+     .hotlist-version-cta { background: var(--primary); color: var(--on-primary); box-shadow: none; height: 36px; }
+diff --git a/src/styles/studio/overview.css b/src/styles/studio/overview.css
+index a6c8e8129e44b59d9786bb86c7fb61b36464de54..c064fedffad0689be4e7112b64d418bb7c307a50 100644
+--- a/src/styles/studio/overview.css
++++ b/src/styles/studio/overview.css
+@@ -180,83 +180,4 @@
+ }
+ 
+-@media (min-width: 961px) {
+-  html:root[data-workspace-theme] .module[data-module=ops] .ops-module {
+-    .ops3-acc-avatar { background: var(--active-bg); color: var(--primary); }
+-    .ops3-ticker-pill.is-down { color: var(--success-text); background: var(--success-bg); }
+-    .ops3-ticker-pill.is-up { color: var(--danger-text); background: var(--danger-bg); }
+-    .ops3-hero-grid { grid-template-columns: minmax(325px,1fr) minmax(0,1.95fr); gap: 12px; }
+-    .ops3-cockpit.ops-goal { display: flex; padding: 15px 18px; background: linear-gradient(110deg,var(--berry-wash),var(--surface)); border-radius: 15px; box-shadow: var(--sheet-shadow); }
+-    .ops3-cockpit-right { flex: 1; align-self: center; gap: 10px; }
+-    .ops3-cockpit-head { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px 7px; align-items: center; }
+-    .ops3-cockpit-sub { margin-bottom: 7px; font-size: 14px; line-height: 1.5; color: var(--text-dim); font-weight: 550; }
+-    .ops3-cockpit-money strong { color: var(--primary); font-size: clamp(25px,2.45cqw,35px); font-weight: 700; overflow-wrap: anywhere; }
+-    .metric-arc { --arc-size: 74px; --arc-track: var(--surface3); --arc-color: var(--secondary); justify-self: end; }
+-    .tone-unset .metric-arc { --arc-color: var(--primary); }
+-    .ops3-target-editor { align-items: center; flex-direction: row; flex-wrap: wrap; gap: 5px 9px; }
+-    .ops3-target-editor label { min-width: 0; white-space: nowrap; padding: 0 8px; font-size: 12px; height: 33px; background: var(--surface); }
+-    .ops3-target-editor label:focus-within { border-color: var(--primary); box-shadow: 0 0 0 2px var(--berry-wash); }
+-    .ops3-target-editor input { padding-inline: 2px; width: clamp(94px,7.4cqw,144px); font-size: 14px; font-weight: 600; }
+-    .ops3-quick-target { background: transparent; color: var(--primary); font-size: 12px; font-weight: 550; padding: 0 3px; border: none; }
+-    .ops3-quick-target:hover { text-decoration: underline; text-underline-offset: 4px; }
+-    .ops3-status-chip { justify-self: end; padding: 4px 9px; border-radius: 7px; }
+-    .tone-unset .ops3-target-editor { grid-column: 1 / -1; }
+-    .ops3-target-editor label span { white-space: nowrap; }
+-    .ops3-target-editor input::placeholder { font-size: 13px; font-weight: 450; color: var(--text-muted); opacity: 1; }
+-    .ops3-ruler { padding-top: 19px; gap: 5px; }
+-    .ops3-ruler-track { height: 6px; }
+-    .ops3-ruler-fill { background: var(--secondary); box-shadow: none; }
+-    .ops3-pace-marker { top: -3px; bottom: -3px; }
+-    .ops3-ruler-ticks { font-weight: 450; font-size: 11px; }
+-    .ops3-sprint-row { gap: 0; }
+-    .ops3-sprint-cell { padding: 0; border: none; border-radius: 0; background: transparent; }
+-    .ops3-sprint-cell strong { white-space: normal; overflow-wrap: anywhere; font-weight: 620; }
+-    .ops3-quant-stack { grid-template-columns: minmax(0,1fr) minmax(0,1.05fr) minmax(0,1.04fr); gap: 12px; }
+-    .ops3-qcard { padding: 15px 17px; gap: 10px; border-radius: 15px; box-shadow: var(--sheet-shadow); }
+-    .ops3-qcard.is-primary { background: linear-gradient(120deg,var(--pine-wash),var(--surface)); }
+-    .ops3-qcard-top { font-weight: 600; line-height: 1.48; gap: 3px; flex-wrap: wrap; }
+-    .ops3-qcard-top em,.ops3-qbadge { font-size: 12px; font-weight: 480; white-space: nowrap; }
+-    .ops3-qbadge { padding: 2px 7px; }
+-    .ops3-qcard-mid { padding: 0; gap: 8px; }
+-    .ops3-qnum { color: var(--secondary); font-size: clamp(23px,2.18cqw,33px); font-weight: 680; overflow-wrap: anywhere; }
+-    .ops3-qdual { grid-template-columns: minmax(0,1.06fr) minmax(0,1fr); gap: 14px; }
+-    .ops3-qdual strong { overflow-wrap: anywhere; color: var(--text); font-size: clamp(19px,1.58cqw,26px); padding-bottom: 3px; font-weight: 680; }
+-    .ops3-qdual small,.ops3-qsub-bar small { font-size: 12px; font-weight: 470; color: var(--text-muted); }
+-    .ops3-qcard .ops3-thin-bar { height: 5px; background: var(--surface3); }
+-    .ops3-qcard .ops3-thin-bar i { background: var(--secondary); }
+-    .ops3-track-row:nth-child(2) .ops3-thin-bar i { background: var(--primary); }
+-    .ops3-track-row:nth-child(3) .ops3-thin-bar i { background: var(--warning-text); }
+-    .ops3-qfoot { gap: 3px 8px; line-height: 1.55; }
+-    .ops3-qfoot b { font-size: 13px; font-weight: 630; }
+-    .ops3-track-head { font-size: 12px; gap: 3px; flex-wrap: wrap; }
+-    .ops3-track-head span { color: var(--text); font-weight: 600; }
+-    .ops3-empty-mini { text-align: center; color: var(--text-muted); font-size: 13px; line-height: 1.6; padding: 21px 10px; background: var(--panel-bg-soft); border-radius: 9px; }
+-    .ops3-pulse-strip { padding-block: 10px; }
+-    @container dashboard (max-width: 1160px) {
+-      .ops3-hero-grid { grid-template-columns: minmax(290px,1fr) minmax(0,1.86fr); gap: 9px; }
+-      .ops3-quant-stack { gap: 9px; }
+-      .ops3-cockpit.ops-goal,.ops3-qcard { padding: 13px; }
+-      .ops3-qdual { gap: 7px; }
+-      .ops3-qcard-top em,.ops3-qbadge { font-size: 11px; }
+-      .ops3-qnum { font-size: 21px; }
+-    }
+-    @container dashboard (max-width: 955px) {
+-      .ops3-hero-grid { grid-template-columns: minmax(268px,1fr) minmax(0,1.85fr); gap: 8px; }
+-      .ops3-qcard { padding: 11px; }
+-      .ops3-quant-stack { gap: 7px; }
+-      .ops3-cockpit.ops-goal { padding: 12px; }
+-      .ops3-cockpit-sub,.ops3-qcard-top { font-size: 13px; }
+-      .ops3-target-editor label { padding: 0 5px; }
+-      .ops3-target-editor input { width: 83px; }
+-      .ops3-status-chip { font-size: 11px; padding-inline: 5px; }
+-      .ops3-qdual { grid-template-columns: minmax(0,1fr); }
+-      .ops3-qdual > div { display: flex; flex-direction: column; }
+-      .ops3-qdual strong,.ops3-qnum { font-size: 18px; }
+-      .ops3-qfoot,.ops3-sprint-cell span,.ops3-sprint-cell strong,.ops3-track-head { font-size: 11px; }
+-      .metric-arc { --arc-size: 68px; }
+-      .ops3-cockpit-money strong { font-size: 22px; }
+-    }
+-  }
+-}
+-
+ @media (min-width: 961px) {
+   html:root[data-workspace-theme] .module[data-module=accountDataDashboard] .account-data-module {
