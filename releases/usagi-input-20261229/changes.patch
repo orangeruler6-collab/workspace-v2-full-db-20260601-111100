@@ -1,0 +1,79 @@
+diff --git a/src/composables/p0Resilience.test.mjs b/src/composables/p0Resilience.test.mjs
+index f1a01e7c0f700417560a155522e06f581c1a475d..b15924b32e54817d581ee340cef0c14088b2897b 100644
+--- a/src/composables/p0Resilience.test.mjs
++++ b/src/composables/p0Resilience.test.mjs
+@@ -2,5 +2,5 @@ import test from 'node:test'
+ import assert from 'node:assert/strict'
+ import { readFile } from 'node:fs/promises'
+-import { createSSRApp, defineComponent, h, nextTick, ref } from 'vue'
++import { createRenderer, createSSRApp, defineComponent, h, nextTick, ref } from 'vue'
+ import { renderToString } from '@vue/server-renderer'
+ 
+@@ -86,4 +86,47 @@ function installBrowserStubs() {
+ }
+ 
++test('page companion observes input after the editor commits and detaches on unmount', async () => {
++  const { useUsagiPageInteraction } = await importEsmFile('./useUsagiPageInteraction.js',
++    ['usagiPageActivity', 'usagiPageSensor'].map(name => {
++      const path = `./${name}.mjs`
++      return [`'${path}'`, `'${new URL(path, import.meta.url).href}'`]
++    }))
++  const env = installBrowserStubs()
++  const originalDocument = globalThis.document
++  const inputs = new Map()
++  const capture = options => options === true || options?.capture === true
++  globalThis.document = {
++    addEventListener(name, callback, options) {
++      if (name === 'input') inputs.set(callback, capture(options))
++    },
++    removeEventListener(name, callback, options) {
++      if (name === 'input' && inputs.get(callback) === capture(options)) inputs.delete(callback)
++    }
++  }
++  Object.assign(window, { setTimeout, clearTimeout })
++  const { createApp } = createRenderer({ createComment: () => ({}), insert() {}, remove() {} })
++  let companion
++  const app = createApp({
++    setup() {
++      companion = useUsagiPageInteraction()
++      return () => null
++    }
++  })
++  try {
++    app.mount({})
++    assert.equal(inputs.size, 1)
++    const event = { target: { tagName: 'TEXTAREA', value: '第一句就要保留' } }
++    for (const [listener, early] of inputs) if (early) listener(event)
++    assert.equal(companion.isUserTyping.value, false, 'capture must not trigger a stale render before v-model')
++    for (const [listener, early] of inputs) if (!early) listener(event)
++    assert.equal(companion.isUserTyping.value, true)
++  } finally {
++    app.unmount()
++    globalThis.document = originalDocument
++    env.restore()
++  }
++  assert.equal(inputs.size, 0)
++})
++
+ test('client.js request preserves existing query string and triggers auth-expired on 401', async () => {
+   const env = installBrowserStubs()
+diff --git a/src/composables/useUsagiPageInteraction.js b/src/composables/useUsagiPageInteraction.js
+index 75823df40bc82dd593033aa49397221b2bd91bf5..f969f01936a7028d9949daedd7a03b76300ed012 100644
+--- a/src/composables/useUsagiPageInteraction.js
++++ b/src/composables/useUsagiPageInteraction.js
+@@ -696,5 +696,7 @@ export function useUsagiPageInteraction({
+     document.addEventListener('focusin', handleFocusIn, true)
+     document.addEventListener('focusout', handleFocusOut, true)
+-    document.addEventListener('input', handleInput, true)
++    // Let the target's v-model commit the keystroke or paste before a pet
++    // reaction can re-render the page with the previous field value.
++    document.addEventListener('input', handleInput)
+     document.addEventListener('scroll', handleScroll, { capture: true, passive: true })
+     document.addEventListener('copy', handleCopy)
+@@ -716,5 +718,5 @@ export function useUsagiPageInteraction({
+       document.removeEventListener('focusin', handleFocusIn, true)
+       document.removeEventListener('focusout', handleFocusOut, true)
+-      document.removeEventListener('input', handleInput, true)
++      document.removeEventListener('input', handleInput)
+       document.removeEventListener('scroll', handleScroll, { capture: true })
+       document.removeEventListener('copy', handleCopy)

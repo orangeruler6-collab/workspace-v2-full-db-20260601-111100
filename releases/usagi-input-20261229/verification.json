@@ -1,0 +1,124 @@
+{
+  "entry": "a05c310ec5982b7277b004c68202ff70c173cbff10999343e9934dfa5e3c2a2b",
+  "artifacts": 441,
+  "independentBuildMatches": true,
+  "sourceTests": {
+    "tests": 356,
+    "passed": 355,
+    "existingFailures": 1
+  },
+  "frontendCheck": {
+    "existingFindings": 4,
+    "existingWarnings": 1
+  },
+  "browserChecks": {
+    "workspaceThemes": 4,
+    "desktopWidths": [
+      1120,
+      1280,
+      1440,
+      1600
+    ],
+    "scheduleWritesInTests": 0,
+    "restrictedScheduleRequests": 0,
+    "previewModes": [
+      "home",
+      "full",
+      "lite"
+    ],
+    "recovery": [
+      "full",
+      "lite",
+      "home",
+      "schedule"
+    ],
+    "dashboardViews": 50,
+    "assistantTestThemes": [
+      "studio",
+      "violet"
+    ],
+    "assistantWorkspace": {
+      "topic": true,
+      "discard": true,
+      "conflict": true,
+      "account": true,
+      "lateResponse": true
+    },
+    "assistantFeatures": [
+      "writing",
+      "original video playback",
+      "selection",
+      "mind map",
+      "versions",
+      "plans",
+      "materials",
+      "skills",
+      "comment suggestions",
+      "stop and retry",
+      "image request stub"
+    ],
+    "filesVerified": [
+      "DOCX",
+      "SVG",
+      "Markdown"
+    ],
+    "editorRegression": {
+      "routesPerTheme": 31,
+      "totalGroups": 25,
+      "inputTrials": 14,
+      "editUndoAndTransfer": 20,
+      "firstInputAndPaste": true,
+      "compositionAndPersistence": [
+        {
+          "style": "studio",
+          "ime": [
+            "chat",
+            "topic",
+            "draft"
+          ],
+          "modeSwitch": true,
+          "topicSent": true,
+          "pasteRestoredAfterReload": true
+        },
+        {
+          "style": "violet",
+          "ime": [
+            "chat",
+            "topic",
+            "draft"
+          ],
+          "modeSwitch": true,
+          "topicSent": true,
+          "pasteRestoredAfterReload": true
+        }
+      ],
+      "replayedSample": [
+        720,
+        1280
+      ],
+      "replayedAlternative": 11,
+      "dashboardViews": 50
+    }
+  },
+  "api": {
+    "testsPassed": 10,
+    "manifestSHA256": "867b63ac9317d2e424d76b163128fe8d479977a86cbd3079b302bdf2397116c4",
+    "workflowTests": 20,
+    "sampleRun": {
+      "search": 12,
+      "matched": true,
+      "advice": 6,
+      "transcriptLength": 912,
+      "nodes": 2,
+      "quoteMatches": 3,
+      "words": 277,
+      "warnings": 0,
+      "queueIdle": true
+    },
+    "browserPlayback": [
+      720,
+      1280
+    ],
+    "sampleDataInBrowser": "Replay of service results with cached original video and isolated test identity"
+  }
+}

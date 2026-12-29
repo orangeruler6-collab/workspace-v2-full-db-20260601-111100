@@ -1,0 +1,30 @@
+{
+  "name": "usagi-input-20261229",
+  "before": {
+    "indexSHA256": "c7fe304fe6e89159534896d3eaeac43b0f45f8330e1731d66d409d12603fe04d",
+    "sourceSHA256": "c584496ce0904ffd28d8c1a274886a8abcdaa3c319f1ed35b851699addc6b7fb",
+    "numFiles": 461
+  },
+  "after": {
+    "indexSHA256": "a05c310ec5982b7277b004c68202ff70c173cbff10999343e9934dfa5e3c2a2b",
+    "sourceSHA256": "82fe0b548c4212b058f5ce0a01471eaddbf7c58093bf7b323f47f7b065ab3e79",
+    "numFiles": 461
+  },
+  "patchSHA256": "5e4607e1e514f2d66548c32313a391a94dbfb7d05e5243e8bde48c57ba21637b",
+  "files": [
+    {
+      "path": "src/composables/p0Resilience.test.mjs",
+      "before": "16a967836fab9f147769deebf1a7a38acdc73cad5d22b7e7b42f08012bafc2c7",
+      "after": "746b17296abbf68dde6db7d7ccc23159f7bcb0e91a7853ce65433ba7c40fe623",
+      "rawSHA256": "746b17296abbf68dde6db7d7ccc23159f7bcb0e91a7853ce65433ba7c40fe623",
+      "crlf": false
+    },
+    {
+      "path": "src/composables/useUsagiPageInteraction.js",
+      "before": "8198dbdba2a9f3a8e63ff0f9ff0cb12897b1a2490204ecb240ecd6bb2e39f608",
+      "after": "94b9a8bd7ea9aea2be11ce8baa439d844c2646782b36a05413b93b5e43b7b516",
+      "rawSHA256": "94b9a8bd7ea9aea2be11ce8baa439d844c2646782b36a05413b93b5e43b7b516",
+      "crlf": false
+    }
+  ]
+}
