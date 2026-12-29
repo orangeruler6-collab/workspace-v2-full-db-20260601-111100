@@ -1,0 +1,10 @@
+{
+  "artifacts": 442,
+  "after": {
+    "indexSHA256": "3443698124a6906c04f46252263ff5be8a66c09d1172442f146c4179367a8f8d",
+    "sourceSHA256": "7ecb0a940c8772571704a486ba64d8fbd8e6afa8a600ec2e831d16a973fdb73f",
+    "numFiles": 471
+  },
+  "backend": "5ac369376fd5474955bd82f6420169a8d666cf8d34cab559c8af75b8b6c3bed1",
+  "extraFunctionalTests": "skipped as requested"
+}

@@ -1,0 +1,197 @@
+diff --git a/src/modules/DeliveryDashboardModule.vue b/src/modules/DeliveryDashboardModule.vue
+index fe53c0cf681d0524d3630c015085e34e1e1b0128..d411d01897220d1cc02c3c5c964241a1bc53f6a1 100644
+--- a/src/modules/DeliveryDashboardModule.vue
++++ b/src/modules/DeliveryDashboardModule.vue
+@@ -381,5 +381,5 @@
+     <!-- ==================== TAB 4: DEDICATED VIDEO PUBLISH WORKBENCH PAGE ==================== -->
+     <template v-if="dashboardView === 'publish'">
+-      <!-- 4 Accounts Live Login Status + Product Presets Bar -->
++      <!-- Publishing account status + Product Presets Bar -->
+       <section class="publish-accounts-strip">
+         <article v-for="acc in publishAccounts" :key="acc.account_id" class="pub-account-card">
+@@ -397,5 +397,5 @@
+             <button class="mini primary-mini" type="button" @click="presetsOpen = true">管理预设</button>
+           </div>
+-          <small>含 绑凿 · 1+1随心配礼盒 · 纹玉各档位</small>
++          <small>绑凿 · 1+1绑凿礼包 · 随心配 · 纹玉</small>
+         </article>
+       </section>
+@@ -805,5 +805,5 @@ const PresetsModal = defineAsyncComponent(() => import('./delivery-v2/PresetsMod
+ const EChartBox = defineAsyncComponent(() => import('../components/EChartBox.vue'));
+ 
+-const categoryOptions = ['绑凿', '1+1礼盒', '648纹玉', '328纹玉', '198纹玉', '98纹玉', '30纹玉', '6纹玉', 'ai方向', '待分类'];
++const categoryOptions = ['绑凿', '1+1绑凿礼盒', '1+1礼盒', '648纹玉', '328纹玉', '198纹玉', '98纹玉', '30纹玉', '6纹玉', 'ai方向', '待分类'];
+ const accountSelectOptions = [
+   { value: '', label: '待分配' },
+@@ -1054,4 +1054,5 @@ const pendingCatOptions = [
+   { value: 'all', label: '全部分类' },
+   { value: '绑凿', label: '绑凿' },
++  { value: '1+1绑凿礼盒', label: '1+1绑凿礼盒' },
+   { value: '1+1礼盒', label: '1+1礼盒' },
+   { value: '纹玉', label: '纹玉' },
+@@ -1364,8 +1365,7 @@ const batchCategorySelectOptions = computed(() => [
+ const batchAccountSelectOptions = computed(() => [
+   { value: '', label: '批量分账号…' },
+-  { value: '雷鸭Fist', label: '分配给 雷鸭Fist' },
+-  { value: '游点慌', label: '分配给 游点慌' },
+-  { value: '饭十七', label: '分配给 饭十七' },
+-  { value: '游侠蹦蹦', label: '分配给 游侠蹦蹦' }
++  ...accountSelectOptions.filter(item => item.value).map(item => ({
++    value: item.value, label: '分配给 ' + item.label
++  }))
+ ]);
+ const batchPresetOptions = computed(() => [
+@@ -1418,4 +1418,5 @@ function resolvePresetForMaterial(mat) {
+   const byCat = presets.value.find(p => p.category_label === cat);
+   if (byCat) return { id: byCat.id, name: byCat.name };
++  if (cat === '1+1绑凿礼盒') return { id: '', name: '' };
+   if (/1\+1|礼盒/.test(cat)) {
+     const p = presets.value.find(x => x.id === 'one_plus_one');
+@@ -2290,5 +2291,5 @@ td>small,.title small{display:block;margin-top:3px;color:#92877e;font-size:10px}
+ .tab-badge{display:inline-grid;min-width:18px;height:18px;padding:0 5px;place-items:center;border-radius:999px;background:rgba(220,121,41,.16);color:#c9631b;font-size:10px;font-weight:800}
+ .delivery-view-tabs button.active .tab-badge{background:rgba(255,255,255,.24);color:#fff}
+-.publish-accounts-strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:6px 0 12px}
++.publish-accounts-strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) minmax(198px,1.3fr);gap:10px;margin:6px 0 12px}
+ .pub-account-card{padding:12px 14px;border:1px solid #e7ddd4;border-radius:14px;background:#fff;box-shadow:0 3px 14px rgba(15,23,42,.04);display:flex;flex-direction:column;gap:6px}
+ .pub-account-card.preset-entry-card{border-color:#e5b47f;background:linear-gradient(135deg,#fff8ee,#fff)}
+@@ -2299,5 +2300,7 @@ html[data-ui-style="violet"] .delivery .pub-account-card{border-color:var(--deli
+ html[data-ui-style="violet"] .delivery .pub-acc-top strong{color:var(--text)}
+ html[data-ui-style="violet"] .delivery .pub-account-card small{color:var(--delivery-muted)}
+-@media(max-width:1280px){.publish-accounts-strip{grid-template-columns:repeat(3,minmax(0,1fr))}}
++.pub-account-card small{overflow-wrap:anywhere}
++.pub-account-card .pub-acc-top{flex-wrap:wrap}
++@media(max-width:1540px){.publish-accounts-strip{grid-template-columns:repeat(3,minmax(0,1fr))}}
+ @media(max-width:900px){.publish-accounts-strip{grid-template-columns:1fr}}
+ @keyframes pulse{50%{opacity:.35;transform:scale(.78)}}
+diff --git a/src/modules/VideoPublishModule.vue b/src/modules/VideoPublishModule.vue
+index 42b4099d5848f9f0a61ec7427c643c9c65a69123..e79e0fd66c4ab9008d120ab2633b449f39bbb3cc 100644
+--- a/src/modules/VideoPublishModule.vue
++++ b/src/modules/VideoPublishModule.vue
+@@ -143,5 +143,5 @@
+               </div>
+               <div class="commerce-preset-actions">
+-                <button v-for="preset in commercePresets" :key="preset.id" type="button" class="btn btn-ghost btn-sm" @click="applyCommercePreset(preset.id)">{{ preset.button || preset.name }}</button>
++                <button v-for="preset in commercePresets" :key="preset.id" type="button" class="btn btn-ghost btn-sm" :aria-pressed="publishForm.commercePreset === preset.id" @click="applyCommercePreset(preset.id)">{{ preset.button || preset.name }}</button>
+               </div>
+             </div>
+@@ -648,6 +648,17 @@ const wenyu648CommerceDefaults = {
+   ].join('\n')
+ }
++function giftPreset(product, label) {
++  const lines = [
++    label + '怎么选', '先看礼盒里有什么', '1+1礼盒开箱', '本期礼盒看这里',
++    '1+1礼包内容速览', '先看看礼包规则', '入手前看看这一点', '这份礼盒适合谁',
++    '这次的1+1有什么', '礼盒详情看这里', '1+1礼盒怎么用', '这次你会怎么选'
++  ]
++  return { ...product, copyPool: lines.join('\n'), descriptionPool: lines.slice(0, 5).join('\n') }
++}
++
+ const commercePresets = {
+   chisel: { ...chiselCommerceDefaults, ...nishuihanProducts.chisel },
++  one_plus_one_chisel: giftPreset(nishuihanProducts.one_plus_one_chisel, '1+1绑凿礼包'),
++  one_plus_one: giftPreset(nishuihanProducts.one_plus_one, '1+1随心配'),
+   fashion: fashionCommerceDefaults,
+   jinnang: jinnangCommerceDefaults,
+@@ -845,4 +856,5 @@ const accountGroupOptions = computed(() => {
+ })
+ const accountsInSelectedGroup = computed(() => {
++  if (publishForm.commerceEnabled) return modePublishAccounts.value
+   const groupName = normalizeGroupName(selectedAccountGroup.value)
+   if (!groupName || groupName === 'all') return modePublishAccounts.value
+@@ -1024,4 +1036,5 @@ function commerceGeneratedCopyCandidates(presetId) {
+     .map(item => item.trim())
+     .filter(Boolean)
++  if (presetId === 'one_plus_one_chisel' || presetId === 'one_plus_one') return base
+   const extras = presetId === 'wenyu648'
+     ? [
+@@ -1370,4 +1383,5 @@ function ensureCommerceAccount() {
+ 
+ function handleCommerceToggle() {
++  accountSearch.value = ''
+   if (!publishForm.commerceEnabled) {
+     publishForm.copyMode = 'auto'
+@@ -1635,9 +1649,10 @@ async function loadPublishAccounts() {
+       }
+       if (!selectedAccountGroup.value) selectedAccountGroup.value = accountGroupName(publishAccounts.value[0])
++      if (publishForm.commerceEnabled) selectedAccountGroup.value = 'all'
+       const groupRows = selectedAccountGroup.value && selectedAccountGroup.value !== 'all'
+         ? modePublishAccounts.value.filter(account => accountGroupName(account) === selectedAccountGroup.value)
+         : modePublishAccounts.value
+       const scopedRows = groupRows.length ? groupRows : modePublishAccounts.value
+-      if (!scopedRows.some(account => account.id === selectedAccountId.value)) selectedAccountId.value = scopedRows[0].id
++      if (!scopedRows.some(account => account.id === selectedAccountId.value)) selectedAccountId.value = scopedRows[0]?.id || ''
+       const selectedPlatformSet = new Set(selectedAccount.value.platforms.map(platform => platform.id))
+       selectedPlatformIds.value = selectedPlatformIds.value.filter(id => selectedPlatformSet.has(id))
+@@ -3053,4 +3068,9 @@ watch(() => props.trafficContext, payload => {
+ }
+ 
++.commerce-preset-actions .btn[aria-pressed=true] {
++  border-color: var(--primary);
++  background: var(--active-bg);
++  color: var(--primary);
++}
+ .commerce-preset-actions {
+   display: inline-flex;
+diff --git a/src/modules/delivery-v2/MaterialDrawer.vue b/src/modules/delivery-v2/MaterialDrawer.vue
+index d94d2e8b4ec6d42b8a204b29339d946ad0cbc614..b339e7e18f24c72ed04c121a1212cb6e582d514f 100644
+--- a/src/modules/delivery-v2/MaterialDrawer.vue
++++ b/src/modules/delivery-v2/MaterialDrawer.vue
+@@ -384,5 +384,5 @@ import { Check, Download, ExternalLink, RefreshCw, Send, Sparkles, X } from 'luc
+ import WarmSelect from './WarmSelect.vue';
+ 
+-const categoryOptions = ['绑凿', '1+1礼盒', '648纹玉', '328纹玉', '198纹玉', '98纹玉', '30纹玉', '6纹玉', 'ai方向', '待分类'];
++const categoryOptions = ['绑凿', '1+1绑凿礼盒', '1+1礼盒', '648纹玉', '328纹玉', '198纹玉', '98纹玉', '30纹玉', '6纹玉', 'ai方向', '待分类'];
+ const secondaryCategoryOptions = [
+   { value: '', label: '跟随执行表/自动' },
+@@ -401,5 +401,6 @@ const accountOptions = [
+   { value: '游点慌', label: '游点慌' },
+   { value: '饭十七', label: '饭十七' },
+-  { value: '游侠蹦蹦', label: '游侠蹦蹦' }
++  { value: '游侠蹦蹦', label: '游侠蹦蹦' },
++  { value: '逆水小暖', label: '逆水小暖' }
+ ];
+ 
+@@ -509,10 +510,11 @@ function initForms(d) {
+     bound_qc_material_id: ''
+   };
++  const requiresGift = d.product_category === '1+1绑凿礼盒';
+   const matchedPreset = props.presets.find(p => d.product_category && p.category_label === d.product_category)
+-    || props.presets.find(p => d.product_category?.includes('1+1') && p.id === 'one_plus_one')
+-    || props.presets[0];
++    || (!requiresGift && (props.presets.find(p => d.product_category?.includes('1+1') && p.id === 'one_plus_one')
++      || props.presets[0]));
+   pubForm.value = {
+     account_id: d.account_id || props.publishAccounts[0]?.account_id || '',
+-    preset_id: matchedPreset?.id || 'chisel',
++    preset_id: matchedPreset?.id || (requiresGift ? '' : 'chisel'),
+     title: d.title || '',
+     tags_raw: matchedPreset?.tags_raw || '#逆水寒手游 #逆水寒新世界 #欧气 #逆水寒凿子',
+diff --git a/src/modules/delivery-v2/PresetsModal.vue b/src/modules/delivery-v2/PresetsModal.vue
+index 7d7eb4c2880ec684af00e281b5f126367ab82548..be2b0d49b2f6b647619010905279fdd4bdac58bc 100644
+--- a/src/modules/delivery-v2/PresetsModal.vue
++++ b/src/modules/delivery-v2/PresetsModal.vue
+@@ -3,5 +3,5 @@
+     <div class="modal-panel">
+       <div class="modal-head">
+-        <h3>带货商品预设配置（绑凿 / 1+1礼盒 / 纹玉）</h3>
++        <h3>带货商品预设</h3>
+         <button class="icon-btn" @click="$emit('close')" aria-label="关闭">
+           <X :size="18" />
+@@ -10,5 +10,5 @@
+       <div class="modal-body">
+         <p class="helper">
+-          发布时可一键选用这里的商品链接、购物车展示标题和默认话题标签。已预置「绑凿」与您提供的「1+1礼盒」链接，可直接微调购物车文案。
++          「1+1绑凿礼包」与「1+1随心配礼盒」分别挂载不同商品。发布前请核对商品链接和购物车标题。
+         </p>
+ 
+diff --git a/src/modules/nishuihanProducts.json b/src/modules/nishuihanProducts.json
+index 72c8746a85a2463a66b90bffac5a06291fff7cfc..64375d327ba7e9b971987fda19069cca2313aa09 100644
+--- a/src/modules/nishuihanProducts.json
++++ b/src/modules/nishuihanProducts.json
+@@ -1,4 +1,6 @@
+ {
+   "chisel": {"id":"chisel","name":"逆水寒绑凿","button":"绑凿","productText":"十元凿子来辣~欧！","productUrl":"https://haohuo.jinritemai.com/ecommerce/trade/detail/index.html?id=3849149957063967452&origin_type=pc_buyin_selection_decision"},
++  "one_plus_one_chisel": {"id":"one_plus_one_chisel","name":"逆水寒 1+1礼包 · 绑凿礼盒","button":"1+1绑凿礼包","category":"1+1绑凿礼盒","productText":"1+1绑凿礼盒","productUrl":"https://haohuo.jinritemai.com/ecommerce/trade/detail/index.html?id=3860852774707265716&origin_type=pc_buyin_selection_decision","tags":"#逆水寒手游 #逆水寒新世界 #欧气 #逆水寒凿子"},
++  "one_plus_one": {"id":"one_plus_one","name":"逆水寒 1+1随心配礼盒","button":"1+1随心配","category":"1+1礼盒","productText":"1+1随心配礼盒来啦！","productUrl":"https://haohuo.jinritemai.com/ecommerce/trade/detail/index.html?id=3858236561858625962&origin_type=pc_buyin_selection_decision","tags":"#逆水寒手游 #逆水寒新世界 #欧气 #逆水寒凿子"},
+   "wenyu648": {"id":"wenyu648","name":"逆水寒 648 纹玉","button":"648 纹玉","amount":648,"productText":"送648纹玉-限首充","productUrl":"https://haohuo.jinritemai.com/ecommerce/trade/detail/index.html?id=3771945306707591353&origin_type=pc_buyin_selection_decision"},
+   "wenyu328": {"id":"wenyu328","name":"逆水寒 328 纹玉","button":"328 纹玉","amount":328,"productText":"送328纹玉-限首充","productUrl":"https://haohuo.jinritemai.com/ecommerce/trade/detail/index.html?id=3771945132543312023&origin_type=pc_buyin_selection_decision"},

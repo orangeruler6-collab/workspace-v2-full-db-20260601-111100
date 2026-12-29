@@ -1,0 +1,99 @@
+--- a/server/routes/videoPublish.cjs
++++ b/server/routes/videoPublish.cjs
+@@ -59,2 +59,7 @@
+ }
++
++const COMMERCE_PRESET_IDS = [
++  'chisel', 'one_plus_one_chisel', 'one_plus_one', 'fashion', 'jinnang',
++  'wenyu648', 'wenyu328', 'wenyu198', 'wenyu98', 'wenyu30', 'wenyu6'
++];
+ 
+@@ -4302,4 +4307,5 @@
+       db.all(
+-        'SELECT preset,tags,product_url,product_text,updated_at FROM video_publish_commerce_settings WHERE preset IN (?,?,?,?,?,?,?,?,?)',
+-        ['chisel', 'fashion', 'jinnang', 'wenyu648', 'wenyu328', 'wenyu198', 'wenyu98', 'wenyu30', 'wenyu6'],
++        'SELECT preset,tags,product_url,product_text,updated_at FROM video_publish_commerce_settings WHERE preset IN (' +
++          COMMERCE_PRESET_IDS.map(() => '?').join(',') + ')',
++        COMMERCE_PRESET_IDS,
+         function(err, rows) {
+@@ -4316,3 +4322,3 @@
+       const preset = cleanText(body && body.preset, 40);
+-      if (!['chisel', 'fashion', 'jinnang', 'wenyu648', 'wenyu328', 'wenyu198', 'wenyu98', 'wenyu30', 'wenyu6'].includes(preset)) {
++      if (!COMMERCE_PRESET_IDS.includes(preset)) {
+         cb({ error: 'invalid commerce preset' });
+--- a/output/nishuihan-workbench-v2/materialService.cjs
++++ b/output/nishuihan-workbench-v2/materialService.cjs
+@@ -14,9 +14,8 @@
+ 
++const { ACCOUNTS } = require('../../server/lib/deliveryCategories.cjs');
++const PUBLISH_ACCOUNT_IDS = ACCOUNTS.map(([id]) => id);
+ const ACCOUNT_MAP = {
++  ...Object.fromEntries(ACCOUNTS.map(([id, name]) => [name, id])),
+   '雷鸭': 'nishuihan-leiya',
+-  '雷鸭Fist': 'nishuihan-leiya',
+-  '游点慌': 'nishuihan-youdianhuang',
+-  '饭十七': 'nishuihan-fanshiqii',
+-  '逆水寒-饭十七': 'nishuihan-fanshiqii',
+-  '游侠蹦蹦': 'youxia-bengbeng'
++  '逆水寒-饭十七': 'nishuihan-fanshiqii'
+ };
+@@ -75,3 +74,3 @@
+   if (!s || s === '未发布账号') return '';
+-  if (ACCOUNT_MAP[s]) return ACCOUNT_MAP[s];
++  if (Object.hasOwn(ACCOUNT_MAP, s)) return ACCOUNT_MAP[s];
+   for (const [k, v] of Object.entries(ACCOUNT_MAP)) {
+@@ -102,2 +101,4 @@
+   const pn = String(productName || '');
++  // Earlier gift orders used the ordinary chisel preset. Use their product ID.
++  if (/1\s*[+＋]\s*1\s*绑凿/.test(pn) || /[?&]id=3860852774707265716(?:[&"\\]|$)/.test(optionsJson || '')) return '1+1绑凿礼盒';
+   if (/1\s*[+＋]\s*1|随心配/.test(pn)) return '1+1礼盒';
+@@ -1611,5 +1612,5 @@
+        FROM video_publish_jobs
+-       WHERE platform_id='douyin' AND account_id IN ('nishuihan-leiya','nishuihan-youdianhuang','nishuihan-fanshiqii','youxia-bengbeng')
++       WHERE platform_id='douyin' AND account_id IN (${PUBLISH_ACCOUNT_IDS.map(() => '?').join(',')})
+        ORDER BY id DESC LIMIT ?`,
+-      [Math.min(80, Math.max(5, Number(limit) || 30))]
++      [...PUBLISH_ACCOUNT_IDS, Math.min(80, Math.max(5, Number(limit) || 30))]
+     ),
+@@ -1626,3 +1627,4 @@
+       const url = opt.raw?.commerce?.productUrl || '';
+-      if (url.includes('3858236561858625962')) productLabel = '1+1礼盒';
++      if (url.includes('3860852774707265716')) productLabel = '1+1绑凿礼盒';
++      else if (url.includes('3858236561858625962')) productLabel = '1+1随心配礼盒';
+       else if (url.includes('3853790531981279860')) productLabel = '绑凿';
+@@ -1653,2 +1655,5 @@
+ module.exports = {
++  PUBLISH_ACCOUNT_IDS,
++  resolveAccountId,
++  canonicalProductCategory,
+   normalizeTitle,
+--- a/output/nishuihan-workbench-v2/prodHandler.cjs
++++ b/output/nishuihan-workbench-v2/prodHandler.cjs
+@@ -17,3 +17,4 @@
+   syncLivePhase4Sheet,
+-  getRecentPublishJobs
++  getRecentPublishJobs,
++  PUBLISH_ACCOUNT_IDS
+ } = require('./materialService.cjs');
+@@ -635,3 +636,3 @@
+       const data = await proxyProdPublish('accounts/list', { includeProfiles: false });
+-      const douyin = (data.accounts || []).filter(a => a.platform_id === 'douyin' && ['nishuihan-leiya', 'nishuihan-youdianhuang', 'nishuihan-fanshiqii', 'youxia-bengbeng'].includes(a.account_id));
++      const douyin = (data.accounts || []).filter(a => a.platform_id === 'douyin' && PUBLISH_ACCOUNT_IDS.includes(a.account_id));
+       return sendJson(res, 200, { ok: true, accounts: douyin });
+--- a/output/nishuihan-workbench-v2/db.cjs
++++ b/output/nishuihan-workbench-v2/db.cjs
+@@ -10,2 +10,3 @@
+ 
++const { one_plus_one_chisel: gift } = require('../../src/modules/nishuihanProducts.json');
+ const INITIAL_PRESETS = [
+@@ -18,2 +19,10 @@
+     tags_raw: '#逆水寒手游 #逆水寒新世界 #欧气 #逆水寒凿子'
++  },
++  {
++    id: gift.id,
++    name: gift.name,
++    category_label: gift.category,
++    product_url: gift.productUrl,
++    product_text: gift.productText,
++    tags_raw: gift.tags
+   },

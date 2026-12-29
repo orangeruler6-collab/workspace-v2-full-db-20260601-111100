@@ -1,0 +1,25 @@
+{
+  "files": [
+    {
+      "path": "server/routes/videoPublish.cjs",
+      "before": "4e37194f7fb15f303ca19996f2cb11d356eb8167b87efd19b9520afc5d2f3ebe",
+      "after": "ccae2d2e619fd160f54ace4372d8bbd612d9f0c11b6eae1b753f7f5ca8470f5d"
+    },
+    {
+      "path": "output/nishuihan-workbench-v2/materialService.cjs",
+      "before": "3183702dfbc75b8257a30e911f768861e56106f5333820e5b49b1c743bd2e366",
+      "after": "991999f65524342803d446fa0fd2027c536a62f9c2b4d14d9434eb5af879fd11"
+    },
+    {
+      "path": "output/nishuihan-workbench-v2/prodHandler.cjs",
+      "before": "d69fa1cfa3651e42094827a5284e72db395c056bd1b1499095cc02a7f9645794",
+      "after": "2bc822680bdb9270307cde7256307f9a9478dae8abb9c420c4594d394cdde0c8"
+    },
+    {
+      "path": "output/nishuihan-workbench-v2/db.cjs",
+      "before": "47b7acafc79584f7723d7b64c6556fa587be2a7c57d08788360e02878540509c",
+      "after": "58ee2968183a4f54f17f511aa66831f17beed3cf9ea283adf22ece973ea567dc"
+    }
+  ],
+  "sha256": "2d9264823e8f41dce9fb5cf0467364ecbb1cb67f74834647602e4f48d7f56b3d"
+}

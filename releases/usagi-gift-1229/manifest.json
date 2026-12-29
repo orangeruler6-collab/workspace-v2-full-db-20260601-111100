@@ -1,0 +1,51 @@
+{
+  "name": "usagi-gift-1229",
+  "before": {
+    "indexSHA256": "61f472a2c1250ff412539f0a3bef6d6d4d158b1de94e8cfc8a1d264cb35b19e3",
+    "sourceSHA256": "3055892a985d5b0d49d75cdc0bf20d90c2d2fcea8035cd3a50748523d2b0bd8e",
+    "numFiles": 471
+  },
+  "after": {
+    "indexSHA256": "3443698124a6906c04f46252263ff5be8a66c09d1172442f146c4179367a8f8d",
+    "sourceSHA256": "7ecb0a940c8772571704a486ba64d8fbd8e6afa8a600ec2e831d16a973fdb73f",
+    "numFiles": 471
+  },
+  "patchSHA256": "176bd76f7446ede4ec3f51c545f203387638921db34061f095535d544bbe9be6",
+  "files": [
+    {
+      "path": "src/modules/delivery-v2/MaterialDrawer.vue",
+      "before": "b471b1ef54edb03bb10987055a6c28917f295ec94ee1e9f9a48133c6c409cde3",
+      "after": "9c2f4418237a8de56db36a0e47fdfd0ce78a06910587ccf105fc1d40b4c7fae2",
+      "rawSHA256": "9c2f4418237a8de56db36a0e47fdfd0ce78a06910587ccf105fc1d40b4c7fae2",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/delivery-v2/PresetsModal.vue",
+      "before": "fe77c934a3ea21f9a525c92000ee0c0b79e11813f75a92d774b1ab1d1aaaf7c2",
+      "after": "d55b63fdba3d1537ab06e08fd0aa0354d64f60e4cbe7f5c818bd8ab3fa4b5ea4",
+      "rawSHA256": "d55b63fdba3d1537ab06e08fd0aa0354d64f60e4cbe7f5c818bd8ab3fa4b5ea4",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/DeliveryDashboardModule.vue",
+      "before": "2f6037428bc981b2b5dd2b01538d64687b9b5a59d540f04f83e940b0ad3a9756",
+      "after": "b7b64b2c09470bfafa19b7e5007089f3bbf4e33494fb01437bcb02dd13cde62b",
+      "rawSHA256": "b7b64b2c09470bfafa19b7e5007089f3bbf4e33494fb01437bcb02dd13cde62b",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/nishuihanProducts.json",
+      "before": "7de3b0a9e807b04f0486f336f412f7ab1059fdd824dd165be635d13ae62cf981",
+      "after": "2c79e58737f13f82272d8edc88fa9217be836a69648e8c4e8d37706f18669234",
+      "rawSHA256": "2c79e58737f13f82272d8edc88fa9217be836a69648e8c4e8d37706f18669234",
+      "crlf": false
+    },
+    {
+      "path": "src/modules/VideoPublishModule.vue",
+      "before": "9a5ba18718e49f4c6a7b1716d0d1b91e12ab8db279175f818cc48257ba41666c",
+      "after": "58aeec0a436d30f1f2d74fcad0d2dcf3f444840710f66a766f877c0fe1e43934",
+      "rawSHA256": "58aeec0a436d30f1f2d74fcad0d2dcf3f444840710f66a766f877c0fe1e43934",
+      "crlf": false
+    }
+  ]
+}
