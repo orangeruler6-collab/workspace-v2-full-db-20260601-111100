@@ -1,0 +1,2287 @@
+{
+  "name": "usagi-desktop-170",
+  "version": "1.7.0",
+  "patchSHA256": "256cc230321f4391486e42449021ea477b4eba22c21f810c18174b40c190fad5",
+  "files": [
+    {
+      "path": "apps/usagi-desktop/.gitignore",
+      "group": "version",
+      "source": "patch",
+      "before": {
+        "sha256": "fed764a7a894325503875576cf263dea9e25b683212210c3492368dd354a489f",
+        "rawSHA256": "fed764a7a894325503875576cf263dea9e25b683212210c3492368dd354a489f"
+      },
+      "after": {
+        "sha256": "1f9c4b82005d51c3f16920e8e6767fadeb8d51e437771faff5e19bb0ea0bcbf7",
+        "rawSHA256": "1f9c4b82005d51c3f16920e8e6767fadeb8d51e437771faff5e19bb0ea0bcbf7"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/package-lock.json",
+      "group": "version",
+      "source": "patch",
+      "before": {
+        "sha256": "82b3c9038d6f7fac1bb8a7d97acea190f0dc3a91ed383413b65fd4be0a26d500",
+        "rawSHA256": "6eae3f33bae17ea34064065561c016958ef598cbb232e26c695db37091489ec3",
+        "crlf": true
+      },
+      "after": {
+        "sha256": "80077288167bc972623673d70ab20c433be5528275a3a95100b6c8ba68291c73",
+        "rawSHA256": "d73e4fb8f44782bb2624de5f663b5c94dc64146d465584d9f23f8e8c7aa4cd10",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/package.json",
+      "group": "version",
+      "source": "patch",
+      "before": {
+        "sha256": "25943859a205257bb993e5f0f8f3be47eb518a69074c08cdc6ab0ebd2e68e3be",
+        "rawSHA256": "25943859a205257bb993e5f0f8f3be47eb518a69074c08cdc6ab0ebd2e68e3be"
+      },
+      "after": {
+        "sha256": "91d632ca8255607b65e4bebcbe0de06763707d17c66bff8a69897e2295924536",
+        "rawSHA256": "91d632ca8255607b65e4bebcbe0de06763707d17c66bff8a69897e2295924536"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/scripts/build-shortpath.cjs",
+      "group": "version",
+      "source": "patch",
+      "before": {
+        "sha256": "5aec8c818251eb717158c75b92fd15dc31645e955d61db0ef60378f33ddbe157",
+        "rawSHA256": "5aec8c818251eb717158c75b92fd15dc31645e955d61db0ef60378f33ddbe157"
+      },
+      "after": {
+        "sha256": "a74c4cc1b7a43dca924e7227118e562cf3f4141f5c91cd2c74d60d6c43adf39a",
+        "rawSHA256": "a74c4cc1b7a43dca924e7227118e562cf3f4141f5c91cd2c74d60d6c43adf39a"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/main/agy-bridge.js",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "8fc9478abfbf618656cbe330c8c51bb02570a5ba9128ddb0c83741e2505449a3",
+        "rawSHA256": "15103bb68bc04b732dacfea213e06a1e627ff18bab1ed45cfb0054801dbfe2e7",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/main/auth-manager.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "82fa5929df79fe5a29501b22001653b05cf814a15e4fa6b97f74848ad18f3766",
+        "rawSHA256": "82fa5929df79fe5a29501b22001653b05cf814a15e4fa6b97f74848ad18f3766"
+      },
+      "after": {
+        "sha256": "8878a750f9b576cf2da7b0630c52c7078693c87e518eb894385bcc1132924a11",
+        "rawSHA256": "8878a750f9b576cf2da7b0630c52c7078693c87e518eb894385bcc1132924a11"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/main/index.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "42671d38a321b1bbaa9d9fe9db5622b191a526eebeef6e23647bdfcd0e553596",
+        "rawSHA256": "42671d38a321b1bbaa9d9fe9db5622b191a526eebeef6e23647bdfcd0e553596"
+      },
+      "after": {
+        "sha256": "6e83de4767c3c5d54ce6cd5c6a3b7dd716e9e786ca15be7b8196cea874c55cd1",
+        "rawSHA256": "6e83de4767c3c5d54ce6cd5c6a3b7dd716e9e786ca15be7b8196cea874c55cd1"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/main/reminders-wordcount.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "a66edfacc22df886774ca2bcb24904f15a24c1ac94630c7777bff1d1459b9774",
+        "rawSHA256": "a66edfacc22df886774ca2bcb24904f15a24c1ac94630c7777bff1d1459b9774"
+      },
+      "after": {
+        "sha256": "76b5046f08157f36d93ce38c18bf29755712b6424f26bf1c9c348c5f0cb3845e",
+        "rawSHA256": "76b5046f08157f36d93ce38c18bf29755712b6424f26bf1c9c348c5f0cb3845e"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/main/update-relauncher.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "d886ee62a5477031a929c9a267bf4a2e7e18173a0f7874f31d4e4922151ccbcb",
+        "rawSHA256": "d886ee62a5477031a929c9a267bf4a2e7e18173a0f7874f31d4e4922151ccbcb"
+      },
+      "after": {
+        "sha256": "0318f0670260b17eb4dbe3f98b26d66bc0211a293a62499fde5f4793b667536d",
+        "rawSHA256": "3589c688eeb28facbb8c5be55be9d528ddbc81b284dcae3792e0e0e761674d26",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/main/window-manager.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "0a779b29dcea4ee6e1c19a5ec2b61964c02c17701599551de876ca336d52d39c",
+        "rawSHA256": "0a779b29dcea4ee6e1c19a5ec2b61964c02c17701599551de876ca336d52d39c"
+      },
+      "after": {
+        "sha256": "41c28c5673a4e6617c9f3e459ac8ca367c408ce9b825239fd28509adcb95ee13",
+        "rawSHA256": "03eb4a08f526b260a76a11ee551298a148ce83e7779450c4d8ba56cd45e67fc6",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/media/clipboard-radar.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "e3cab59f330cc29ff6c2e18fdffa75835ce6f0f4a515e101c148cd93cdd2f480",
+        "rawSHA256": "e3cab59f330cc29ff6c2e18fdffa75835ce6f0f4a515e101c148cd93cdd2f480"
+      },
+      "after": {
+        "sha256": "461700067511b9b848f4ccb7dbb548e8abc631e58392a13f4eb87b535c747b0b",
+        "rawSHA256": "461700067511b9b848f4ccb7dbb548e8abc631e58392a13f4eb87b535c747b0b"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/media/download-manager.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "15f39d63b111f5b9afc6b51d0a6f13de9fe8eaa6df7c2a22aee288e403c2bc28",
+        "rawSHA256": "15f39d63b111f5b9afc6b51d0a6f13de9fe8eaa6df7c2a22aee288e403c2bc28"
+      },
+      "after": {
+        "sha256": "a2234349cbc66342c0c83486747b2a2924f34ae2aab11cdfd38887ed57983bb4",
+        "rawSHA256": "e39fb166360e8cf2d9b5161ad857101556e63b7a728b5d5c02f526b641e9b3ba",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/media/index.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "21c3d19c3997d6fca23c021f0a14a06202804b1984c27e50014095c7c5548e3d",
+        "rawSHA256": "21c3d19c3997d6fca23c021f0a14a06202804b1984c27e50014095c7c5548e3d"
+      },
+      "after": {
+        "sha256": "b8be3d50f826dac76f8f4788913bee6381be2697ba1272e8662b9aa26627ab87",
+        "rawSHA256": "880ad49150fa9bab6b3ee253256aa9c00aeec1de8733b4c77575cbb5a6aac1f2",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/media/link-parser.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "87af0610118aaa59159f4fc9596ea1f646ed17c4873dd0918f4b77f3e28ac15d",
+        "rawSHA256": "87af0610118aaa59159f4fc9596ea1f646ed17c4873dd0918f4b77f3e28ac15d"
+      },
+      "after": {
+        "sha256": "0a5088010918a30aeaf57880acbb8a80a5006001d40926c91368efd340b8be2d",
+        "rawSHA256": "0a5088010918a30aeaf57880acbb8a80a5006001d40926c91368efd340b8be2d"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/media/local-library.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "885bb645304fd8440f216eb7b7276892d1adf03bfcbd11fb52d9192ce71c7b9a",
+        "rawSHA256": "885bb645304fd8440f216eb7b7276892d1adf03bfcbd11fb52d9192ce71c7b9a"
+      },
+      "after": {
+        "sha256": "2f73c83ae4a4c0a2b3eaccc13f9a02c1e9ebd2d18c2aeb3fe4b65826664b0fac",
+        "rawSHA256": "dea8dd28d57dbf9da99a6f1cc02558fe8c81ee6796eb0b11c6334f443a937106",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/media/postprod-engine.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "9f1dbc51e6d36b173cd7e7c387f4675e3ddb9b1d1f8e74d6103cab850494a8cd",
+        "rawSHA256": "9f1dbc51e6d36b173cd7e7c387f4675e3ddb9b1d1f8e74d6103cab850494a8cd"
+      },
+      "after": {
+        "sha256": "d2f4bd0c900178157cfd4f1dee1f65f739d18621a01d158f5286ae41590aef99",
+        "rawSHA256": "4b6cb8c4c7cbe76035da54232929d0ad97816bd5d3b64253abdd257056bace70",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/media/source-meta.js",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "8050bdaa23fafccc7513a076b7315c49b138fe0ac7311d74271dbd7d6abe7669",
+        "rawSHA256": "c452e6b577cc1e76bb487e6b95b246f6f56d3822dd208a3e0c8f4e95845d1c83",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/hakimi3d/Hakimi.glb",
+      "group": "milestone",
+      "source": "internal",
+      "before": null,
+      "after": {
+        "sha256": "29672bcd954e8ec32dbfee81c1fcba4b7fefb0d779c318b60bda02c0498ad6a3",
+        "rawSHA256": "29672bcd954e8ec32dbfee81c1fcba4b7fefb0d779c318b60bda02c0498ad6a3"
+      },
+      "binary": true
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/hakimi3d/THREE-LICENSE.txt",
+      "group": "milestone",
+      "source": "internal",
+      "before": null,
+      "after": {
+        "sha256": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
+        "rawSHA256": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/hakimi3d/hakimi-3d-bundle.js",
+      "group": "milestone",
+      "source": "internal",
+      "before": null,
+      "after": {
+        "sha256": "0dca9fd540db1d5d04b9f72728e278c889a5d6b1e1a3ea51262d854f7079fda7",
+        "rawSHA256": "0dca9fd540db1d5d04b9f72728e278c889a5d6b1e1a3ea51262d854f7079fda7"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/hakimi3d/hakimi-idle-error.webp",
+      "group": "milestone",
+      "source": "internal",
+      "before": null,
+      "after": {
+        "sha256": "21391e301db24ee473504f0bfb1df8f6dd7dd45f2c95c469ef00ea12822290a6",
+        "rawSHA256": "21391e301db24ee473504f0bfb1df8f6dd7dd45f2c95c469ef00ea12822290a6"
+      },
+      "binary": true
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/hakimi3d/hakimi-idle-left.webp",
+      "group": "milestone",
+      "source": "internal",
+      "before": null,
+      "after": {
+        "sha256": "7f83399b1d0b6967dbbefe0a83e3ef4b571eb95d1d6418832a0414216516bcd2",
+        "rawSHA256": "7f83399b1d0b6967dbbefe0a83e3ef4b571eb95d1d6418832a0414216516bcd2"
+      },
+      "binary": true
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/hakimi3d/hakimi-idle-right.webp",
+      "group": "milestone",
+      "source": "internal",
+      "before": null,
+      "after": {
+        "sha256": "02dfbb09573bf0a3255a1f1b6c43f14235a67bcaf97f9cdba2f5bd39675d6530",
+        "rawSHA256": "02dfbb09573bf0a3255a1f1b6c43f14235a67bcaf97f9cdba2f5bd39675d6530"
+      },
+      "binary": true
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/hakimi3d/hakimi-idle.webp",
+      "group": "milestone",
+      "source": "internal",
+      "before": null,
+      "after": {
+        "sha256": "111ce6b4b9bfded20cf957fe8d972013c65700877c1f65e8fe4a8b2445bc0bea",
+        "rawSHA256": "111ce6b4b9bfded20cf957fe8d972013c65700877c1f65e8fe4a8b2445bc0bea"
+      },
+      "binary": true
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/hakimi3d/hakimi-rest.webp",
+      "group": "milestone",
+      "source": "internal",
+      "before": null,
+      "after": {
+        "sha256": "0030c81a4edc3e1d7f3aeac55875ee669a2836f189f86ddc27f653a91219d8d9",
+        "rawSHA256": "0030c81a4edc3e1d7f3aeac55875ee669a2836f189f86ddc27f653a91219d8d9"
+      },
+      "binary": true
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/hakimi3d/hakimi-review.webp",
+      "group": "milestone",
+      "source": "internal",
+      "before": null,
+      "after": {
+        "sha256": "d22a737ba2f42a90ba4c360a7b5a5a1b05a71811fc575d9f5ba8d631cb6deb1a",
+        "rawSHA256": "d22a737ba2f42a90ba4c360a7b5a5a1b05a71811fc575d9f5ba8d631cb6deb1a"
+      },
+      "binary": true
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/hakimi3d/hakimi-think.webp",
+      "group": "milestone",
+      "source": "internal",
+      "before": null,
+      "after": {
+        "sha256": "9cda2f751d3224df031e70e8bdb2ee97c1c1c996b66cfe441744e01abe5033e9",
+        "rawSHA256": "9cda2f751d3224df031e70e8bdb2ee97c1c1c996b66cfe441744e01abe5033e9"
+      },
+      "binary": true
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/hakimi3d/hakimi-transfer.webp",
+      "group": "milestone",
+      "source": "internal",
+      "before": null,
+      "after": {
+        "sha256": "717f1da3b7475840c3de4a0c32cae6f7e93c9c41bc96678d56a23235372a73c0",
+        "rawSHA256": "717f1da3b7475840c3de4a0c32cae6f7e93c9c41bc96678d56a23235372a73c0"
+      },
+      "binary": true
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/hakimi3d/hakimi-type.webp",
+      "group": "milestone",
+      "source": "internal",
+      "before": null,
+      "after": {
+        "sha256": "0c6c026d52c95258ee47ca09327c9a5081a57756287a694cfdf113139e95e185",
+        "rawSHA256": "0c6c026d52c95258ee47ca09327c9a5081a57756287a694cfdf113139e95e185"
+      },
+      "binary": true
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/hakimi3d/pet-pack.json",
+      "group": "milestone",
+      "source": "internal",
+      "before": null,
+      "after": {
+        "sha256": "6ff1253758d09331513859e95c805d4621bca0c9a5a12498759237718697e152",
+        "rawSHA256": "e414abbd1df3d91d0d66e20c5d2e687f15160ea1a1f4a3dfcd819e677540b129",
+        "crlf": [
+          22
+        ]
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/index.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "eb83ea1b54e380cf8b4d00803ead0d3816e691dec0a1db8155dc16d77d773ff3",
+        "rawSHA256": "eb83ea1b54e380cf8b4d00803ead0d3816e691dec0a1db8155dc16d77d773ff3"
+      },
+      "after": {
+        "sha256": "e5f16cc922a8afe37c021a30858a5f9ea160bc82f97351f5ad6ca7fbdb047c63",
+        "rawSHA256": "e5f16cc922a8afe37c021a30858a5f9ea160bc82f97351f5ad6ca7fbdb047c63"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/pet-controller.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "6f67bfd2b208a899e2d735567bb264044629dba1f22bf7fd840f6127da08bf68",
+        "rawSHA256": "6f67bfd2b208a899e2d735567bb264044629dba1f22bf7fd840f6127da08bf68"
+      },
+      "after": {
+        "sha256": "c052e43f4744956de583ce0bf4b2f9b82d440ab6068d65dcae54435b1a47cc3e",
+        "rawSHA256": "c052e43f4744956de583ce0bf4b2f9b82d440ab6068d65dcae54435b1a47cc3e"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/pet-pack-manager.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "01a24c562848f7f197db58222adb6c9b1ef2c412e1078f967907c76696894b1b",
+        "rawSHA256": "01a24c562848f7f197db58222adb6c9b1ef2c412e1078f967907c76696894b1b"
+      },
+      "after": {
+        "sha256": "77963a3cd9304e89c5ba5159af22311034bfaad1f06077185892306594a55479",
+        "rawSHA256": "77963a3cd9304e89c5ba5159af22311034bfaad1f06077185892306594a55479"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/renderer/context-menu.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "cf78e9cb8ed45138e268e665e208e81dca5bf3825bea51873e051746cfc01f45",
+        "rawSHA256": "cf78e9cb8ed45138e268e665e208e81dca5bf3825bea51873e051746cfc01f45"
+      },
+      "after": {
+        "sha256": "9e2919e7eee540c99353eb1b49ce3609cc6efdb79b0af79b399e9b9f434bb65a",
+        "rawSHA256": "e93e0bdaaa7db68243975526d223efc3fac82cb0658768546b03e30951f6ec79",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/renderer/pet-menu.css",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "72d3302a3d0a79867f8f8f5deb71f168c5bd12e208f73f9a09b3e4a367c5e1d6",
+        "rawSHA256": "b66bac6e9b7a5c13e67b224b19f7fe48bec611f2288d5a066ea82ec8fdf06065",
+        "crlf": [
+          128
+        ]
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/renderer/pet-menu.html",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "3ecc12727832136887476dbfbb910cb33a8daa007527867273cfd446e04a056f",
+        "rawSHA256": "3ecc12727832136887476dbfbb910cb33a8daa007527867273cfd446e04a056f"
+      },
+      "after": {
+        "sha256": "fe6eb8b05493f1620551dca530a6b04df94d2df309dafab799692c39f1bfc1af",
+        "rawSHA256": "bd8ea62cb5e79e91eb5bcebeb1d85fe81613d3b882d070ca6e3bd79083aa006f",
+        "crlf": [
+          87
+        ]
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/renderer/pet-model.js",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "1fdf03664efaf579f5997a62579963deaadb1153a07ac946266e9f3f5e182dba",
+        "rawSHA256": "1fdf03664efaf579f5997a62579963deaadb1153a07ac946266e9f3f5e182dba"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/renderer/pet.css",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "92f9e3475aae0ec3cdeebcb87bc451ed69d642eb0222c9e0c925f067ae403fdc",
+        "rawSHA256": "92f9e3475aae0ec3cdeebcb87bc451ed69d642eb0222c9e0c925f067ae403fdc"
+      },
+      "after": {
+        "sha256": "5ee212cfc2a6dd4f318f12824988c053ab8c4b69656d0768a64830908ed706f3",
+        "rawSHA256": "5ee212cfc2a6dd4f318f12824988c053ab8c4b69656d0768a64830908ed706f3"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/renderer/pet.html",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "fee80d650d8345deb425f3f0252f92c125fd3fcbe17a4043e1e57bcc4bd1bda2",
+        "rawSHA256": "fee80d650d8345deb425f3f0252f92c125fd3fcbe17a4043e1e57bcc4bd1bda2"
+      },
+      "after": {
+        "sha256": "da866597b9c8b56a130a9d60a78fbf143c87382cd8324d777c6245b7456e51d6",
+        "rawSHA256": "da866597b9c8b56a130a9d60a78fbf143c87382cd8324d777c6245b7456e51d6"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/renderer/pet.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "a52a794cb56438be748d30d3939f4b8f125b9c6bc2586fff23a3eedba74bbf2a",
+        "rawSHA256": "a52a794cb56438be748d30d3939f4b8f125b9c6bc2586fff23a3eedba74bbf2a"
+      },
+      "after": {
+        "sha256": "c8f8c6271746534bd974c88594aebc338c1ac0653bdf8877150fdf1f597ba6d6",
+        "rawSHA256": "c8f8c6271746534bd974c88594aebc338c1ac0653bdf8877150fdf1f597ba6d6"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/pet/renderer/tutorial.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "265843cb380001e721f36f0c073673ee77711717b2a7b9e41509fefddf45b941",
+        "rawSHA256": "265843cb380001e721f36f0c073673ee77711717b2a7b9e41509fefddf45b941"
+      },
+      "after": {
+        "sha256": "339466e005cd515ed81b6301a377e0ef4c27a58244455108ebaaac638b45755c",
+        "rawSHA256": "339466e005cd515ed81b6301a377e0ef4c27a58244455108ebaaac638b45755c"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/preload/web-bridge.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "da04465fa4deef9e6efae21928f0b477354eb87854aa55db9fabb5607ade941b",
+        "rawSHA256": "da04465fa4deef9e6efae21928f0b477354eb87854aa55db9fabb5607ade941b"
+      },
+      "after": {
+        "sha256": "f287e904279a89284a3e74cdbc57d70f1cd8481748ef30a2b1ea23a53cb68906",
+        "rawSHA256": "9e88e20e053e1e9a55f878620a4ebe6fe428c9ace08f1e3d29960fa49da3565c",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/command-palette/palette.js",
+      "group": "version",
+      "source": "patch",
+      "before": {
+        "sha256": "5ca0c7d5d624a5965dc324845207d4024cc188a72b72744e3d6173be731b6311",
+        "rawSHA256": "5ca0c7d5d624a5965dc324845207d4024cc188a72b72744e3d6173be731b6311"
+      },
+      "after": {
+        "sha256": "a6f1a944867ed507b162c89074ac2923d4c809ee5749a4d8ae124e4bac87d0d9",
+        "rawSHA256": "a6f1a944867ed507b162c89074ac2923d4c809ee5749a4d8ae124e4bac87d0d9"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/downloads/download.webp",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "d8b5cf838b9fd5ff3ee6a4a4e4567b11d68cc5c664d826077837e1a722704a2f",
+        "rawSHA256": "d8b5cf838b9fd5ff3ee6a4a4e4567b11d68cc5c664d826077837e1a722704a2f"
+      },
+      "binary": true
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/downloads/downloads.css",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "cc5a62f8f9888ecac6b419c58606340dfe1c39a39f1672a4353f0825f9f94f72",
+        "rawSHA256": "cc5a62f8f9888ecac6b419c58606340dfe1c39a39f1672a4353f0825f9f94f72"
+      },
+      "after": {
+        "sha256": "4d76e1d2dc7c3e929b72aff81be2c6e0c64e2d9c06f7486830896f5178f3df9b",
+        "rawSHA256": "8c2539ce9f8ba1e6830b821be18388f0938fd8df5841f9eab9aab071d6cb10ca",
+        "crlf": [
+          309,
+          310,
+          311,
+          312,
+          313,
+          314,
+          315,
+          316,
+          317,
+          318,
+          319,
+          320,
+          321,
+          322,
+          323,
+          324,
+          325,
+          326,
+          327
+        ]
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/downloads/downloads.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "43e2c2826b1d93961c294485992b6e0ab78aad0ff7a69be27031f660aa7fcc08",
+        "rawSHA256": "43e2c2826b1d93961c294485992b6e0ab78aad0ff7a69be27031f660aa7fcc08"
+      },
+      "after": {
+        "sha256": "f98f7712dae731ecf15c89108053caaf6fc123bed7793ab26966b2bdd7fd12d9",
+        "rawSHA256": "27ec12dc58e9c915df7f0080315e459bd12638ea5ab5a55b4bc112691f910a30",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/library/library.css",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "1702df5a1ce7aee825c0720b45ad9ce84c2c6d4aa615e0ce423ee38e67dabd3c",
+        "rawSHA256": "1702df5a1ce7aee825c0720b45ad9ce84c2c6d4aa615e0ce423ee38e67dabd3c"
+      },
+      "after": {
+        "sha256": "1ecf53425bec5f4d8643655ea1a9b43558ba158560f31c63f0cf329aaa4ef8ff",
+        "rawSHA256": "0a98a446ccf4c6d2c2808c0020ba7d7f6d0168fec70c70636099fb6bb2156a93",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/library/library.html",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "84690c56c3bf324e177b19c05f3efb4aedb57b97e560205d2923cd3036cdd1cb",
+        "rawSHA256": "84690c56c3bf324e177b19c05f3efb4aedb57b97e560205d2923cd3036cdd1cb"
+      },
+      "after": {
+        "sha256": "bdb21d4dd4f01fbba5ad71ee238c2a50e5aea08f929a6945bec6555a838aca69",
+        "rawSHA256": "0ac808dec2490aca4c02520db78706cba73deff985659baebc992f48c6c1ab3a",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/library/library.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "a32e5d945684118b1b7a012d6ca14d0e2663b89542e486ff349fb141c42ad0e4",
+        "rawSHA256": "a32e5d945684118b1b7a012d6ca14d0e2663b89542e486ff349fb141c42ad0e4"
+      },
+      "after": {
+        "sha256": "b85966a1ce6cf995984d85988ea367c3e7e4b22f24cbda2584e991a3c52baacf",
+        "rawSHA256": "ed884d3dda63910fff96bee77d38adc1c8d1da61f7194e1c64817d9e033a4de6",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/settings/apple.webp",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "5ae5e7a524429f9a649a9dd7babbcfe266e9a99d3a081dc8c80c501351fcc405",
+        "rawSHA256": "5ae5e7a524429f9a649a9dd7babbcfe266e9a99d3a081dc8c80c501351fcc405"
+      },
+      "binary": true
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/settings/settings.css",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "d1c50931ad4446c8f7f290a19e095391e84b2b6e8600ced52362298ecf9de278",
+        "rawSHA256": "d1c50931ad4446c8f7f290a19e095391e84b2b6e8600ced52362298ecf9de278"
+      },
+      "after": {
+        "sha256": "593af8215c685f118244c93a2b21eec1e2b1202b0be8cfb6ef948b9f41ec23b5",
+        "rawSHA256": "afc6a54ea0de5d64b2f436665e947a2ec44b13e23a1387989d3c6fb50108c1ae",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/settings/settings.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "7c9fdb122d86ee7a793469a27f389f129d90c2fdb4aaa7f48dcbb3394437c08b",
+        "rawSHA256": "7c9fdb122d86ee7a793469a27f389f129d90c2fdb4aaa7f48dcbb3394437c08b"
+      },
+      "after": {
+        "sha256": "5cf5e1e9ec744a43f37cd15152a3ae94c3a5d04cdb53fb8375c28ff7e7105353",
+        "rawSHA256": "d9fc78d3a9eff11087d5fdfffa93bd0f083e177c741f144845843e9680ff4e3c",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/settings/studio.webp",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "0fc5686b0ff7d18c5f5c5734f2afba0c8e2b0af3502c4c505375c00c68884934",
+        "rawSHA256": "0fc5686b0ff7d18c5f5c5734f2afba0c8e2b0af3502c4c505375c00c68884934"
+      },
+      "binary": true
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/settings/usagi.webp",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "f73de20e0c93b4dc6ad709b8bcfea9b9f7823eef3dec33dca853a9e8c41b591e",
+        "rawSHA256": "f73de20e0c93b4dc6ad709b8bcfea9b9f7823eef3dec33dca853a9e8c41b591e"
+      },
+      "binary": true
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/settings/violet.webp",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "89eeb3d7d3c613c8b976eef7bf9f62f0051a7f8dc84d7ee1cc6154fd1f223603",
+        "rawSHA256": "89eeb3d7d3c613c8b976eef7bf9f62f0051a7f8dc84d7ee1cc6154fd1f223603"
+      },
+      "binary": true
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/shared/bridge.js",
+      "group": "version",
+      "source": "patch",
+      "before": {
+        "sha256": "4c677523544622bdb587817388d41840d827d3c8cee99071895469d086b05d92",
+        "rawSHA256": "4c677523544622bdb587817388d41840d827d3c8cee99071895469d086b05d92"
+      },
+      "after": {
+        "sha256": "5c4f549cbe8dd86cb21d758bc16c084361bc802f0b3d2e612c28f8998d6111c7",
+        "rawSHA256": "5c4f549cbe8dd86cb21d758bc16c084361bc802f0b3d2e612c28f8998d6111c7"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/shared/theme.css",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "adadf93195e2c91a1e77f585b9c46b58fd5fa5e9cab11f22373d353eb2527d64",
+        "rawSHA256": "adadf93195e2c91a1e77f585b9c46b58fd5fa5e9cab11f22373d353eb2527d64"
+      },
+      "after": {
+        "sha256": "ad88653085017760e6df99a52714205af513defb1a4b4fb41ce7de9a7ae09d8d",
+        "rawSHA256": "c60ecc1d991d6b290f6a23176e9074a911fbe6038a1439fd745000bf0b679ac4",
+        "crlf": [
+          327,
+          328,
+          329,
+          330,
+          331,
+          332,
+          333,
+          334,
+          335,
+          336,
+          337,
+          338,
+          339,
+          340,
+          341,
+          342,
+          343,
+          344,
+          345
+        ]
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/studio/studio.css",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "f3a8f5af49d2a8de0a521bc7523f61791bf730b1e8a29f93b79f2893065bba5d",
+        "rawSHA256": "f3a8f5af49d2a8de0a521bc7523f61791bf730b1e8a29f93b79f2893065bba5d"
+      },
+      "after": {
+        "sha256": "556f421fde65557d20ed0e63e0aebd7c1c3b67485f7a8df12e37fb9c1850103f",
+        "rawSHA256": "d32c7843b7cbecd9831a146befec87e7cec88406eef92d1b1dc36e747f7b48c1",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/studio/studio.html",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "6e4b10b0359b37c45ecf70a7c18a5cae807ad33d00612a9df6db3a548bbdfaba",
+        "rawSHA256": "6e4b10b0359b37c45ecf70a7c18a5cae807ad33d00612a9df6db3a548bbdfaba"
+      },
+      "after": {
+        "sha256": "2a55c3819965bdbeec972453842375c8940d99ac84be9cb28e0dbb17c5a83fab",
+        "rawSHA256": "aa40ef9238a675949372ebcb02f88a01efd7cf5443bdc0d96aae7b901c791b6d",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/studio/studio.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "1f5436a7aa7aed3148a3cea846e5cdd563a59e926d1e3937aeff2dc1d32c499e",
+        "rawSHA256": "1f5436a7aa7aed3148a3cea846e5cdd563a59e926d1e3937aeff2dc1d32c499e"
+      },
+      "after": {
+        "sha256": "c2a4e2a2a71428ccec848801d0dc5f138a79067cad5bc30f80dfd2d0cb696f5d",
+        "rawSHA256": "8bf889b3f70306f5ac51f7004c984585b949e3ce1b817d25c8a858463adbe050",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/studio/transcript-layout.js",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "21186300923e077ddf039e7d2604d050525c4072b9fe10bcc989f823eda59848",
+        "rawSHA256": "21186300923e077ddf039e7d2604d050525c4072b9fe10bcc989f823eda59848"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/renderer/tools/tools.html",
+      "group": "version",
+      "source": "patch",
+      "before": {
+        "sha256": "4a88e3913ec6d04a3889a7c377e05f7cc24adcbd7740abb34ceb57149df04e48",
+        "rawSHA256": "4a88e3913ec6d04a3889a7c377e05f7cc24adcbd7740abb34ceb57149df04e48"
+      },
+      "after": {
+        "sha256": "f93bc8092af9088ffc8e87334bc2b4e629bc495bb350029581736f0f8518687d",
+        "rawSHA256": "f93bc8092af9088ffc8e87334bc2b4e629bc495bb350029581736f0f8518687d"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/src/shared/ipc-channels.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "4a284c912bf1596cb026a9ff7f20cd40c53f86297aec61a051dd9f6b41c4bf75",
+        "rawSHA256": "4a284c912bf1596cb026a9ff7f20cd40c53f86297aec61a051dd9f6b41c4bf75"
+      },
+      "after": {
+        "sha256": "9eb7d13faf66ac03cc1e0ba2dd801a8614518656a67dce8d884651a6db2fdeb3",
+        "rawSHA256": "bf28a410a21c38ee2bce0ae2e87850fbb7c5ec84a7801a99feb3db8f35b94a4b",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/tests/agy-bridge.test.cjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "ecbb1ea8d4e3b43476956fffd103d2a17ae03478578a28ffb87e3aa5a7050558",
+        "rawSHA256": "c68a5d276c43a02aa1ad22d83802fe18be2a39fd89161dfe9b5349258d066892",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/tests/media.test.cjs",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "2902b0374896c6f0a0c5549c0247f00ea31caa34f1e598e133b1006fdbdd7999",
+        "rawSHA256": "2902b0374896c6f0a0c5549c0247f00ea31caa34f1e598e133b1006fdbdd7999"
+      },
+      "after": {
+        "sha256": "d91ac290fbffb0f37b2c9cb7dcc9d14733bb2ad97f4b93033b4fd8dab50ed6cb",
+        "rawSHA256": "d91ac290fbffb0f37b2c9cb7dcc9d14733bb2ad97f4b93033b4fd8dab50ed6cb"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/tests/pet-sync17.test.cjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "7fdf88f135e414c5c6cc803e1c2bb912e3a76e6e68cbd45d1890887a621431b5",
+        "rawSHA256": "0ec1119d7cf990d93f4d9eb4e906cb6446895a940322762b54b76ac73ebd9f4f",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/tests/postprod-preview.test.cjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "fe425c4900acf69a47c78bec6feb3144879f02d9abb816297def869f00f8d5c7",
+        "rawSHA256": "fe425c4900acf69a47c78bec6feb3144879f02d9abb816297def869f00f8d5c7"
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/tests/studio15.test.cjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "730a59cd3ca957b1cfcd4a601b76ef8b8e19b3478ae9a21b86181b5bd3d390d9",
+        "rawSHA256": "b547a039e7e87db506e5bd60aa7b8c556a77ff5e12227d41f413462a3ac5743d",
+        "crlf": true
+      }
+    },
+    {
+      "path": "apps/usagi-desktop/tests/transcript-layout.test.cjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "e773b791a84702f50e533885011d5add086689d2ee902b3350278f88217d93aa",
+        "rawSHA256": "e773b791a84702f50e533885011d5add086689d2ee902b3350278f88217d93aa"
+      }
+    },
+    {
+      "path": "server/lib/assistantCatalog.cjs",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "eeef3cae6989a52ae6f7bc5e09ae4153cee0ae68c8c29e609a9cb2b15bdbee7e",
+        "rawSHA256": "ce789c9dfba0fb4af1b6e91b20e44854802564881f02419fc67d1fb25fcc4790",
+        "crlf": [
+          49
+        ]
+      },
+      "after": {
+        "sha256": "87a3d256865109306c765e892084fe2b27e1bd4ddbb81cde199c263c34138f2b",
+        "rawSHA256": "e6c3cf6287cad01b1635162f65774df7f04bedd53f9360d1df6b2ae1c7620b43",
+        "crlf": true
+      }
+    },
+    {
+      "path": "server/lib/assistantVideoDetails.cjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "c1b441c30e932e22ee3d03cd15cd5bb51b7b77f4cc3826e402ca32c68e4f1859",
+        "rawSHA256": "b3a04610143e1a0f3caafb02087f77b14b6e8a9a02ef42e149c7b805707e8559",
+        "crlf": true
+      }
+    },
+    {
+      "path": "server/lib/assistantVideoDetails.test.cjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "e0caddb8a6fd8efb5a6d75676e9d98fb50589deb2e84507533557af48acc8c35",
+        "rawSHA256": "0daa72a73ae52b78b084b912b097d3cf5317c04c25f2f3a56c32c94b290fa2a2",
+        "crlf": true
+      }
+    },
+    {
+      "path": "server/routes/desktopWorkbench.cjs",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "6f191a27fdbac39144207400c0e92a7d3717b6a69c4682b91354e3687a9358ed",
+        "rawSHA256": "6f191a27fdbac39144207400c0e92a7d3717b6a69c4682b91354e3687a9358ed"
+      },
+      "after": {
+        "sha256": "564acaeda0f46f069134685c11c3f4d368e6bfa630974fd604dadd55141f4f4c",
+        "rawSHA256": "6d8e6b118e5084bf264c59e0eb7dc1ee04e8146b694f4f1f77abd7a9723ed5ee",
+        "crlf": true
+      }
+    },
+    {
+      "path": "server/routes/tools.cjs",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "7fc1170db593a8978a616d1def844fab3b64e6cbc6d2d7bf4a613fc039d7e67b",
+        "rawSHA256": "7fc1170db593a8978a616d1def844fab3b64e6cbc6d2d7bf4a613fc039d7e67b"
+      },
+      "after": {
+        "sha256": "b10adcdedc896de3c15e3dc1ddfb6a4a2696fd59e9a4e71301a11ad31fbdfd32",
+        "rawSHA256": "855c429323116179f57d3a6946adced3cad0123f14acbdcb8b3a5d97d2db35ef",
+        "crlf": true
+      }
+    },
+    {
+      "path": "server/style-workbench/lib/assistant-research.ts",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "97a83fbdf7600e8cedec6fd7c97ba8c726008e28d39f40ea71f12aab9a9d46a1",
+        "rawSHA256": "97a83fbdf7600e8cedec6fd7c97ba8c726008e28d39f40ea71f12aab9a9d46a1"
+      },
+      "after": {
+        "sha256": "0e1a990f2ae1c1a22830dd1ee8683216f18e562dcf803429020c0d1f31c3c6c5",
+        "rawSHA256": "63f8c7a4d034ebb50ae8ad6be109063b9afe0e9ed6f7561b7736980b47bcca83",
+        "crlf": true
+      }
+    },
+    {
+      "path": "server/style-workbench/lib/opencli-douyin-scripts.ts",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "fa4f3401960ca3bf66d6a52d5a7c791bcb6753224ed2cf6b50fbf78106c0f333",
+        "rawSHA256": "fa4f3401960ca3bf66d6a52d5a7c791bcb6753224ed2cf6b50fbf78106c0f333"
+      },
+      "after": {
+        "sha256": "bb119a210209bf944e02b40d55fe6d24813cdda2530f8dab57a3852e43b41970",
+        "rawSHA256": "a81c48e3030fe7a87802794f50b7b3f647f5a6fc808ac17beaaa5cdb655226bb",
+        "crlf": true
+      }
+    },
+    {
+      "path": "server/style-workbench/lib/publish-copy-types.ts",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "7c5bab46c80f06087b7f4747fe32cdb7887e7fabe83112a465405c7fedf908ca",
+        "rawSHA256": "7c5bab46c80f06087b7f4747fe32cdb7887e7fabe83112a465405c7fedf908ca"
+      },
+      "after": {
+        "sha256": "e2680553c8fa17edb3594f9db1014cf952635b007a5c19cf7ac07c509220319a",
+        "rawSHA256": "dda62950e63dfd3179bec3504762805573dc3689705305167d00dff6912acaa0",
+        "crlf": true
+      }
+    },
+    {
+      "path": "src/api/agent.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "4cb1b2b57cb6ec83cd88f6ec775816fb31669cc8d83925a529e4832586ce90ed",
+        "rawSHA256": "4cb1b2b57cb6ec83cd88f6ec775816fb31669cc8d83925a529e4832586ce90ed"
+      },
+      "after": {
+        "sha256": "63e69e91dccb31f26c4ef5a3a26144706d0798540dabaced3c84da8d20d6c897",
+        "rawSHA256": "2a46b7fa2ae1e54ca9c7d56ac72256b93165a2b2b5dfd6e944bc47fda6b60078",
+        "crlf": true
+      }
+    },
+    {
+      "path": "src/api/desktopAgy.mjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "29cc581aea2494312db07028738aab1ba4a60a9dc79145533fee230a7accbf08",
+        "rawSHA256": "29cc581aea2494312db07028738aab1ba4a60a9dc79145533fee230a7accbf08"
+      }
+    },
+    {
+      "path": "src/api/desktopAgy.test.mjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "c4b3324b9dfded002522011bedcbbcd7b02a92b8dcc5ce86bd3e21228aca0f8b",
+        "rawSHA256": "c4b3324b9dfded002522011bedcbbcd7b02a92b8dcc5ce86bd3e21228aca0f8b"
+      }
+    },
+    {
+      "path": "src/api/tools.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "78b5b95100d34600c6ee0981fa10b34c05d879b0f830ce6704abd73256755d6e",
+        "rawSHA256": "78b5b95100d34600c6ee0981fa10b34c05d879b0f830ce6704abd73256755d6e"
+      },
+      "after": {
+        "sha256": "ed63d0c5c65ca6b8c075c5b1ef8eab1a51bc8e645c70b4bd29c573e5d8a07e98",
+        "rawSHA256": "6c2eed0a5c07d5faccac818ebb213c0895ca9bd8a57f35d2d21391d9ccbe9829",
+        "crlf": true
+      }
+    },
+    {
+      "path": "src/modules/PostProdModule.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "7dd3e8155b675e986d1ebff646cc6b545abc02c520c4216d09358c1899582325",
+        "rawSHA256": "7dd3e8155b675e986d1ebff646cc6b545abc02c520c4216d09358c1899582325"
+      },
+      "after": {
+        "sha256": "a4cd2be9f1caa1feb4550fab56463925368aa557d647855b61dd47363311d250",
+        "rawSHA256": "3125b907c822e35479074dbf621353f9b16836e1e67a323392609ead170fe3b0",
+        "crlf": true
+      }
+    },
+    {
+      "path": "src/modules/ProjectAgentModule.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "825a65c492120317e82e7857c614fb43dca206ce6a8f749c8993815ecde3fc9b",
+        "rawSHA256": "825a65c492120317e82e7857c614fb43dca206ce6a8f749c8993815ecde3fc9b"
+      },
+      "after": {
+        "sha256": "b43e596952e7de8d09638482aa9c2f5fe3380a8f1e98f1bc8ca980dfa18d6ad6",
+        "rawSHA256": "af215757bbc11fdf4dfecb41e8fb090adee8c8c8033914e11a84dbf3d92a6120",
+        "crlf": true
+      }
+    },
+    {
+      "path": "src/modules/postprod/CapcutNleWorkspace.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "fa422f16c1da3e7cf9acf8d71cd95e9af96159ca2008bb4edc9e13df110b9ce8",
+        "rawSHA256": "fa422f16c1da3e7cf9acf8d71cd95e9af96159ca2008bb4edc9e13df110b9ce8"
+      },
+      "after": {
+        "sha256": "1647dd7f0a1bc8b6da03dc4d785ce51dea8c2de15665cfa7b170ab4b5233d11d",
+        "rawSHA256": "9d1daf8f1bb306290bd61662cacb7827a670e675c9b45c739abd3487164b2e43",
+        "crlf": true
+      }
+    },
+    {
+      "path": "src/modules/postprod/adapter/timelineAdapter.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "9db9df9b832b4b72b5f038a75d084c4492e91aff3933a9d2dbd1eb868996e564",
+        "rawSHA256": "9db9df9b832b4b72b5f038a75d084c4492e91aff3933a9d2dbd1eb868996e564"
+      },
+      "after": {
+        "sha256": "7d683654c5ea389a5caf4d5011260ea18b82444973a3c5191670d2bfb45d9fbd",
+        "rawSHA256": "7d683654c5ea389a5caf4d5011260ea18b82444973a3c5191670d2bfb45d9fbd"
+      }
+    },
+    {
+      "path": "src/modules/postprod/canvas/StageCanvas.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "687dbe7ebb975a32f47a79e341a2cfae06893ee85a30c7098bcba641809f200e",
+        "rawSHA256": "687dbe7ebb975a32f47a79e341a2cfae06893ee85a30c7098bcba641809f200e"
+      },
+      "after": {
+        "sha256": "2a8c4cd7890bc6b1ba62f7836f3ce9b6be96a63e4a890641fdc7e0f3073df69c",
+        "rawSHA256": "2a8c4cd7890bc6b1ba62f7836f3ce9b6be96a63e4a890641fdc7e0f3073df69c"
+      }
+    },
+    {
+      "path": "src/modules/postprod/inspector/InspectorPanel.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "972f50b0bde2ef56e9df4aabef40713c8232d937aef6f191202d6ec3e0adf680",
+        "rawSHA256": "972f50b0bde2ef56e9df4aabef40713c8232d937aef6f191202d6ec3e0adf680"
+      },
+      "after": {
+        "sha256": "4380b6b960e2d9d24b5b15939404b1e8b96d061bcf6eb5b9412b729cb827db24",
+        "rawSHA256": "4380b6b960e2d9d24b5b15939404b1e8b96d061bcf6eb5b9412b729cb827db24"
+      }
+    },
+    {
+      "path": "src/modules/postprod/timeline/components/Ruler/index.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "c5364042829badcd5d76350812d7fc14dec9b376ffb3f4e8c2ccf60f454d98ea",
+        "rawSHA256": "fb2b3bd40f2fef06ba303b8694cdfdb51a7f5a47fc0c635abde0565c8cbde8d7",
+        "crlf": true
+      },
+      "after": {
+        "sha256": "c44bd9be42b61eb5750b0ec13ca73287c0eaa651c31dec2d5bf8d3f41b9cdf92",
+        "rawSHA256": "c44bd9be42b61eb5750b0ec13ca73287c0eaa651c31dec2d5bf8d3f41b9cdf92"
+      }
+    },
+    {
+      "path": "src/modules/postprod/timeline/components/ToolsBar/index.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "6ffcc5792ced55bf3fffd61bd5cff727968961ab7c8a803ec742b0b7da5b63f4",
+        "rawSHA256": "b299426fb76336ce179694c2ef25edd5ac923c9b28fea37afd074e86686305a1",
+        "crlf": true
+      },
+      "after": {
+        "sha256": "31b0eddcb14d09bf9c7ccfd898c16fb9c3b5c4ba837e61097340c8d9a089fccd",
+        "rawSHA256": "31b0eddcb14d09bf9c7ccfd898c16fb9c3b5c4ba837e61097340c8d9a089fccd"
+      }
+    },
+    {
+      "path": "src/modules/postprod/timeline/components/Tracks/ClipItem.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "ffa0812634a9b27562c8b8a879c297f959b2f87c7ae9106f8a24b99df5a0f99a",
+        "rawSHA256": "fbc39dfd86b5cc0574fe9df584bf683bd24ca15d77aa5642593988adabb6e93b",
+        "crlf": true
+      },
+      "after": {
+        "sha256": "1d51baddf2bc9cbfc9a22c16df022597e57c7a6fb0081c4ca0129040fe82241a",
+        "rawSHA256": "1d51baddf2bc9cbfc9a22c16df022597e57c7a6fb0081c4ca0129040fe82241a"
+      }
+    },
+    {
+      "path": "src/modules/postprod/timeline/components/Tracks/Clips/AudioClip.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "4e9a8bf76792b62dd90b182a8f5a6e617da645ebf004a025c7238c467ada785d",
+        "rawSHA256": "2ab0649d87998fadee655f06d2f04eaec881fee2de6261898d428c0b73882383",
+        "crlf": true
+      },
+      "after": {
+        "sha256": "0ce6e3d2e1e369c8c3b7c398d647398504dd81610df51a9787c0e089b2b43029",
+        "rawSHA256": "0ce6e3d2e1e369c8c3b7c398d647398504dd81610df51a9787c0e089b2b43029"
+      }
+    },
+    {
+      "path": "src/modules/postprod/timeline/components/Tracks/Clips/EffectClip.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "9636cbfc5d841bf3917c9b3a784cb6e51a80fb08417d0cf6ca1304311fb02dcb",
+        "rawSHA256": "472f97bbd2ab85e017cb83290307176c5b515f676dfddd41e73182f0c75aadc2",
+        "crlf": true
+      },
+      "after": {
+        "sha256": "4b991bcdd1f99b5d5b601580377e190a8cb5451cfc2206353fbf30c7306ffbb0",
+        "rawSHA256": "4b991bcdd1f99b5d5b601580377e190a8cb5451cfc2206353fbf30c7306ffbb0"
+      }
+    },
+    {
+      "path": "src/modules/postprod/timeline/components/Tracks/Clips/VideoClip.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "5e8ef26fc1528c537959bbb1bc670eaeba162c215cda45303112a4d43525a56b",
+        "rawSHA256": "68327971e8f4f952e1e258e0f7e45c05998096774b97318bcb1a382bf532f90d",
+        "crlf": true
+      },
+      "after": {
+        "sha256": "1f717dfe2b74a20597036b0194eea40d59b2a3cf0af1fa2be15ec8bf384ec780",
+        "rawSHA256": "1f717dfe2b74a20597036b0194eea40d59b2a3cf0af1fa2be15ec8bf384ec780"
+      }
+    },
+    {
+      "path": "src/modules/postprod/timeline/components/Tracks/TrackArea.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "753d4f9f65626a7f68c511418fda11acbb994cbeed0da2304147d770bd8ed69c",
+        "rawSHA256": "0f0a384902f28ebdc3a293d40fc3155978cd36b60282da486bd63cd5de71b42f",
+        "crlf": true
+      },
+      "after": {
+        "sha256": "4db98107e0f9e14a45d67d9fefedd4b6499b9f85166781eaa952718c184a58fa",
+        "rawSHA256": "4db98107e0f9e14a45d67d9fefedd4b6499b9f85166781eaa952718c184a58fa"
+      }
+    },
+    {
+      "path": "src/modules/postprod/timeline/components/Tracks/TrackControl.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "beead92ba4308dbcf43f0b3cdcea3d8d113841aaa19511bf05c3c5332a37fe46",
+        "rawSHA256": "650f2dcf3788072041c7dbd2afa4cfe3a3e3ae6cbb8b7bc2a56053a9ea1a3954",
+        "crlf": true
+      },
+      "after": {
+        "sha256": "44008f33faa95fcdd947838128c2942deb40aa760f003461f3f65b7bb6d6578d",
+        "rawSHA256": "44008f33faa95fcdd947838128c2942deb40aa760f003461f3f65b7bb6d6578d"
+      }
+    },
+    {
+      "path": "src/modules/postprod/timeline/components/Tracks/index.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "134aac00e48c6d43213d5a7551b67f98775cbc9ceec528bfbd0ff7b181d978df",
+        "rawSHA256": "300f001e4e4b84d3034ae0a4676db676c2fe35e1919507e8e4183d3fc7c188c5",
+        "crlf": true
+      },
+      "after": {
+        "sha256": "f37ea5431e0da90aa5702bd415392bf458f3c2d33c29d54f517d7510bd8a8d9c",
+        "rawSHA256": "f37ea5431e0da90aa5702bd415392bf458f3c2d33c29d54f517d7510bd8a8d9c"
+      }
+    },
+    {
+      "path": "src/modules/postprod/timeline/components/index.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "48e64d4fd0b47d073ebd6510097ae7196c0d31ae23c195e901080d364657783c",
+        "rawSHA256": "8c190eae2b4a1691909f47b42355f0f18640aff7670ce183248c886b679aba48",
+        "crlf": true
+      },
+      "after": {
+        "sha256": "e9e0b76e8c682d6e664b826e429d98cd92bb9c58d55fa66fbb75447b0d11807c",
+        "rawSHA256": "e9e0b76e8c682d6e664b826e429d98cd92bb9c58d55fa66fbb75447b0d11807c"
+      }
+    },
+    {
+      "path": "src/modules/postprod/timeline/composables/useKeyboard.ts",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "d413769a4e6e0696b71ba127df83238f1c4293225df7dbe1b274466acdaa1d4a",
+        "rawSHA256": "5f34b886a51afdd17f88d76b638b1edd8173281fbe7f3f8b2d631df00bf9ad1c",
+        "crlf": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67,
+          68,
+          69,
+          70,
+          71,
+          72,
+          73,
+          74,
+          75,
+          76,
+          77,
+          78,
+          79,
+          80,
+          81,
+          82,
+          83,
+          84,
+          85,
+          86,
+          87,
+          88,
+          89,
+          90,
+          91,
+          92,
+          93,
+          94,
+          95,
+          96,
+          97,
+          98,
+          99,
+          100,
+          101,
+          102,
+          103,
+          104,
+          105,
+          106,
+          107,
+          108,
+          109,
+          110,
+          111,
+          112,
+          113,
+          114,
+          115,
+          116,
+          117,
+          118,
+          119,
+          120,
+          121,
+          122,
+          123,
+          124,
+          125,
+          126,
+          127,
+          128,
+          129,
+          130,
+          131,
+          132,
+          133,
+          134,
+          135,
+          136,
+          137,
+          138,
+          139,
+          140,
+          141,
+          142,
+          143,
+          144,
+          145,
+          146,
+          147,
+          148,
+          149,
+          150,
+          151,
+          152,
+          153,
+          154,
+          155,
+          156,
+          157,
+          158,
+          159,
+          160,
+          161,
+          162,
+          163,
+          164,
+          165,
+          166,
+          167,
+          168,
+          169,
+          170,
+          171,
+          172,
+          173,
+          174,
+          175,
+          176,
+          177,
+          178,
+          179,
+          180,
+          181,
+          182,
+          183,
+          184,
+          185,
+          186,
+          187,
+          188,
+          189,
+          190,
+          191,
+          192,
+          193,
+          194,
+          195,
+          196,
+          197,
+          198,
+          199,
+          200,
+          201,
+          202,
+          203,
+          204,
+          205,
+          206,
+          207,
+          208,
+          209,
+          210,
+          211,
+          212,
+          213,
+          214,
+          215,
+          216,
+          217,
+          218,
+          219,
+          220,
+          221,
+          222,
+          223,
+          224,
+          225,
+          226,
+          227,
+          228,
+          229,
+          230,
+          231,
+          232,
+          233,
+          234,
+          235,
+          236,
+          237,
+          238,
+          239,
+          240,
+          241,
+          242,
+          243,
+          244,
+          245,
+          246,
+          247,
+          248,
+          249,
+          250,
+          251,
+          252,
+          253,
+          254,
+          255,
+          256,
+          257,
+          258,
+          259,
+          260,
+          261,
+          262,
+          263,
+          264,
+          265,
+          266,
+          267,
+          268,
+          269,
+          270,
+          271,
+          272,
+          273,
+          274,
+          275,
+          276,
+          277,
+          278,
+          279,
+          280,
+          281,
+          282,
+          283,
+          284,
+          285,
+          286,
+          287,
+          288,
+          289,
+          290,
+          291,
+          292,
+          293,
+          294,
+          295,
+          296,
+          297,
+          298,
+          299,
+          300,
+          301,
+          302,
+          303,
+          304,
+          305,
+          306,
+          307,
+          308,
+          309,
+          310,
+          311,
+          312,
+          313,
+          314,
+          315,
+          316,
+          317,
+          318,
+          319,
+          320,
+          321,
+          322,
+          323,
+          324,
+          325,
+          326,
+          327,
+          328
+        ]
+      },
+      "after": {
+        "sha256": "664131154065b9acfdd90550c29d2dd8981e4adf0d5f7ea4b84867451b4b22ec",
+        "rawSHA256": "664131154065b9acfdd90550c29d2dd8981e4adf0d5f7ea4b84867451b4b22ec"
+      }
+    },
+    {
+      "path": "src/modules/postprod/timeline/stores/playback.ts",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "9358df62e577633807e58d8c41e50e57a9e36a25ce399dbe2b649880a50a6dea",
+        "rawSHA256": "0743dfcc67c75879dbc06b3fde3c26fd76e82a4257e2479cf2f49ece375f050f",
+        "crlf": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67,
+          68,
+          69,
+          70,
+          71,
+          72,
+          73,
+          74,
+          75,
+          76,
+          77,
+          78,
+          79,
+          80,
+          81,
+          82,
+          83,
+          84,
+          85,
+          86,
+          87,
+          88,
+          89,
+          90,
+          91,
+          92,
+          93,
+          94,
+          95,
+          96,
+          97,
+          98,
+          99,
+          100,
+          101,
+          102,
+          103,
+          104,
+          105,
+          106,
+          107,
+          108,
+          109,
+          110,
+          111,
+          112,
+          113,
+          114,
+          115,
+          116,
+          117,
+          118,
+          119,
+          120,
+          121,
+          122,
+          123,
+          124,
+          125,
+          126,
+          127,
+          128,
+          129,
+          130,
+          131,
+          132,
+          133,
+          134,
+          135,
+          136,
+          137,
+          138,
+          139,
+          140,
+          141,
+          142,
+          143,
+          144,
+          145,
+          146,
+          147,
+          148,
+          149,
+          150,
+          151,
+          152,
+          153,
+          154
+        ]
+      },
+      "after": {
+        "sha256": "e395ad3e19ede2f50a39682096c0421e737a419fdd3852b945fcdd2e7147d610",
+        "rawSHA256": "e395ad3e19ede2f50a39682096c0421e737a419fdd3852b945fcdd2e7147d610"
+      }
+    },
+    {
+      "path": "src/modules/postprod/timeline/types/track.ts",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "50cdeca2794d0dabaaea0dbd67d51427fd0cc77d39ecb3a73dad0af6c82ace6f",
+        "rawSHA256": "67aebd7c7e4b230773b4dba598b2a5aa3ae641b926b5ec6bb894dbfbb07f1952",
+        "crlf": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25
+        ]
+      },
+      "after": {
+        "sha256": "3b30ff4f1d7914f0de5207310658ec4e107828e06421261139ede2de805ab056",
+        "rawSHA256": "3b30ff4f1d7914f0de5207310658ec4e107828e06421261139ede2de805ab056"
+      }
+    },
+    {
+      "path": "src/modules/postprod/timelineAdapter.test.mjs",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "59920099160bf1dff8755599b349025f9ed603c87df557c5f53b0d4bb8ed13de",
+        "rawSHA256": "59920099160bf1dff8755599b349025f9ed603c87df557c5f53b0d4bb8ed13de"
+      },
+      "after": {
+        "sha256": "c60c886d5fb3c8e0da0939560591abd169d4063b9263aedc0dea67f5acc0df9d",
+        "rawSHA256": "c60c886d5fb3c8e0da0939560591abd169d4063b9263aedc0dea67f5acc0df9d"
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/GuideReply.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "1692783760b6c4f8529b9880fdde46b30b2527e815a526f3ee9f921413f354f8",
+        "rawSHA256": "1692783760b6c4f8529b9880fdde46b30b2527e815a526f3ee9f921413f354f8"
+      },
+      "after": {
+        "sha256": "7c6404132ac56cccc2570fae39f177336c159865b7bd8d5afcd7b58326dcc69f",
+        "rawSHA256": "c5de494ab6149290500434b7de3c559250a8b7dd4ac4079dc71c9dc94205147b",
+        "crlf": true
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/HitLibrary.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "26909969525c0bbc866f247e30c07f36b0b9f567c10cc198963ffcbc4da5c7d8",
+        "rawSHA256": "26909969525c0bbc866f247e30c07f36b0b9f567c10cc198963ffcbc4da5c7d8"
+      },
+      "after": {
+        "sha256": "d8787cac39ce22c091fc9ce119b3fa91181db10f8a273e8b83f6531822c56456",
+        "rawSHA256": "350b6bed166708459434eb69c6d22133a55ec97655c485cc66912837f93c06c9",
+        "crlf": true
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/MaterialLibrary.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "bcb065171a468d1ce3bec1dc7206d35dc2f185ce99fd9b56e0ed35f164c28170",
+        "rawSHA256": "bcb065171a468d1ce3bec1dc7206d35dc2f185ce99fd9b56e0ed35f164c28170"
+      },
+      "after": {
+        "sha256": "e0d7e2cbc1092dcb24d6b296a2635d267e0f516db92bff7bbf2387e34e9a59c7",
+        "rawSHA256": "819a0d7a54970f858f68835b097ace731d029da3876d9ab9221aedde201f1830",
+        "crlf": true
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/PostProdChatPane.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "046400fdbce21f900677e5658b7cd8d283d9a4eb0701b04bd060e02f8b1a40d5",
+        "rawSHA256": "046400fdbce21f900677e5658b7cd8d283d9a4eb0701b04bd060e02f8b1a40d5"
+      },
+      "after": {
+        "sha256": "a595babea42cadfe950c5cbbd4e5febed19ceab61f1170c59c5140442f5f2436",
+        "rawSHA256": "e9ea45b9c92661dba627595e1715ee82df2e35ef56702eba6b9d01159dc13f7e",
+        "crlf": true
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/SampleList.vue",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "2a8d200aafddf3b1b99da43d421c7a3ae90b33cd9365fd3b8e095bc00697adfe",
+        "rawSHA256": "3a38205d030bda663f9cdac9392590361e32ea4d8530137a821f2b54564a6d32",
+        "crlf": [
+          89
+        ]
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/SamplePlayer.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "614f0dd27b0c2a429749310366f2a2b828435496845246667a17461e0ddf8a60",
+        "rawSHA256": "614f0dd27b0c2a429749310366f2a2b828435496845246667a17461e0ddf8a60"
+      },
+      "after": {
+        "sha256": "2eed23f7eecfb65b1cd9b5021538073436912e8eb666486237812c9f2c18b9cd",
+        "rawSHA256": "1dca2cfe9c4dffd4d888254889866a4ad0eae82218ffe1491da102f7b2013976",
+        "crlf": true
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/StudioLanding.vue",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "7a401638f9c547266cb57cc2dd7344d798fc88117575ce67ac7130a357cc0574",
+        "rawSHA256": "7a401638f9c547266cb57cc2dd7344d798fc88117575ce67ac7130a357cc0574"
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/WorkStudio.vue",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "4c38addd9082e893d2a5fb737bb96f253c0c8ed4eab7ecba561579dd4e8d1a9e",
+        "rawSHA256": "4c38addd9082e893d2a5fb737bb96f253c0c8ed4eab7ecba561579dd4e8d1a9e"
+      },
+      "after": {
+        "sha256": "7b30e0b557e10a636103c17c45d59740157cc22bfdc601411692a7a06b627582",
+        "rawSHA256": "c96527b9bb9deac1ac6e200fa69b903b9cd9443a8c95106bc3cae597a47187bd",
+        "crlf": true
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/authoring.mjs",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "83b7f2585cbea9f5c0a6db598fa25e87ff615593321bd9c40f5a83bc2afb7cba",
+        "rawSHA256": "fde804bc2eb26b96b42d1f0752864e130d42b6aa47c548e643c421367e098b72",
+        "crlf": [
+          110
+        ]
+      },
+      "after": {
+        "sha256": "69e6b62412d801c9616f1b5f83e036a1bd0b3a43dca1bc550f94cf8fa6e341ce",
+        "rawSHA256": "69e6b62412d801c9616f1b5f83e036a1bd0b3a43dca1bc550f94cf8fa6e341ce"
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/delivery.css",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "0deac0d0188f152980e203d313adf6f03437796d676bcad6b6ca738d869086f6",
+        "rawSHA256": "72498edc2ec76ed0e70aff2bf7fca1423dd7a508e78d8dccc2fa2964ced36af8",
+        "crlf": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          70
+        ]
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/desktopStage.test.mjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "a3a48ff00b4fab14ceb6486410bdc8a6eeaf794571736688ecc187fb97ef2cce",
+        "rawSHA256": "a3a48ff00b4fab14ceb6486410bdc8a6eeaf794571736688ecc187fb97ef2cce"
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/desktopStudio.css",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "2fefab9f49fbafe7331c283fcc70617c24e64730af5b533dd7c321c48c331970",
+        "rawSHA256": "2fefab9f49fbafe7331c283fcc70617c24e64730af5b533dd7c321c48c331970"
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/guidedCopy.mjs",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "643b8a22f7442797f05b92e54c0044566f25db8b4b3a14cd40e5264cf2f3c3f3",
+        "rawSHA256": "643b8a22f7442797f05b92e54c0044566f25db8b4b3a14cd40e5264cf2f3c3f3"
+      },
+      "after": {
+        "sha256": "4312573a5d8b6e795b50bf009973208df37023dcf0d5189dd450dee62f42037c",
+        "rawSHA256": "4312573a5d8b6e795b50bf009973208df37023dcf0d5189dd450dee62f42037c"
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/model.mjs",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "a116edba9eba7a7c4b69e5d6e7e8165acecae6b9b2ead01ae185ab27aba55290",
+        "rawSHA256": "a116edba9eba7a7c4b69e5d6e7e8165acecae6b9b2ead01ae185ab27aba55290"
+      },
+      "after": {
+        "sha256": "614d703420290d5ceed4c0e564753277c420bcb5feeee11e488df1093a7842ac",
+        "rawSHA256": "415733a502593339ac3a9bc9cf8228ee9f115cde372454f4102b87baed01ad30",
+        "crlf": true
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/postprodEdits.mjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "486278fe7a04151e259049928185c7b9b0ee8ac7d076be9cf152b297896a3175",
+        "rawSHA256": "486278fe7a04151e259049928185c7b9b0ee8ac7d076be9cf152b297896a3175"
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/postprodEdits.test.mjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "7175830d57fc304d1a4796136b30b81a903ceb71565bc0c49d62d18db4d2e771",
+        "rawSHA256": "7175830d57fc304d1a4796136b30b81a903ceb71565bc0c49d62d18db4d2e771"
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/postprodSession.mjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "5f9ecff214037b18835a93ef4fb0f8f414956a86479a6572443bbc697deff693",
+        "rawSHA256": "5f9ecff214037b18835a93ef4fb0f8f414956a86479a6572443bbc697deff693"
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/references.mjs",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "8aef5fe399f20b2020b58b38f39bc7c0b716207737bb3f007b5438a9a5d3be5e",
+        "rawSHA256": "8aef5fe399f20b2020b58b38f39bc7c0b716207737bb3f007b5438a9a5d3be5e"
+      },
+      "after": {
+        "sha256": "2ec2121185d57dd2fa6189cd6749ee536398767b7f3f71deea5ec2a43a3f2f1e",
+        "rawSHA256": "2ec2121185d57dd2fa6189cd6749ee536398767b7f3f71deea5ec2a43a3f2f1e"
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/skills.mjs",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "0d1a56b0f1acb7ac1a9e50be3db952e7ed629ba4849599ce2f0937835757f516",
+        "rawSHA256": "0d1a56b0f1acb7ac1a9e50be3db952e7ed629ba4849599ce2f0937835757f516"
+      },
+      "after": {
+        "sha256": "470b2d8422b530bc725ab6aa4fe4c1843d3b65f690159948705a93617435d93f",
+        "rawSHA256": "470b2d8422b530bc725ab6aa4fe4c1843d3b65f690159948705a93617435d93f"
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/theatre.css",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "8d429415e926782d3fd975ec32576543d2bce1c2d8f25e305dee8abdbf633f7a",
+        "rawSHA256": "4d2175e00a2ad574b9992c8c86ba0890aa1461d8da7cebc4b44bd63f6c5e5d0a",
+        "crlf": [
+          117,
+          118,
+          119,
+          120,
+          121,
+          122,
+          123,
+          124,
+          140
+        ]
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/theatre.mjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "48f4c18dbfd20eae813e5397f1b4df4ce44742ea143786b1623cd44878850442",
+        "rawSHA256": "73de0bac85388ff8c2fa6c035a7cbdba2465436689c42d89a3b19ff92aa4a67b",
+        "crlf": true
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/theatre.test.mjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "8cdbee4c92b63ed7cd55375fccee24359da84146fd3b126d0559a5e6fe1d6393",
+        "rawSHA256": "bac7b8f0e4436eb640448e46aebd18b683be39a44433eb22e47d44810afbe88e",
+        "crlf": [
+          48
+        ]
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/transcriptLayout.mjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "6880b3f34919d51bddeb994fc64b37a3bf1ffa951d9185502905a89be8e71aef",
+        "rawSHA256": "2d334ec7249ee700e2e2b741cc79a84f892536c216d02e0ef1c554096b8bf9b5",
+        "crlf": [
+          56
+        ]
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/transcriptLayout.test.mjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "de3b63db57bd6921dca1530d1ac65a569082cc22cad99e00ffc8fa9058548928",
+        "rawSHA256": "506151693e235bde53eb589cac3ef91f9b9f0e4ab9c672c9f2ea2e00237069dd",
+        "crlf": [
+          26
+        ]
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/useAuthoring.js",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "438b47f8e8153310571290a019bba0a3f758d83c632299784c7d21fddf77e2bb",
+        "rawSHA256": "438b47f8e8153310571290a019bba0a3f758d83c632299784c7d21fddf77e2bb"
+      },
+      "after": {
+        "sha256": "1ba23664ce23aad421e1fdf14dd88424ed42b90d7f82d35695b664a544aa66f2",
+        "rawSHA256": "1ba23664ce23aad421e1fdf14dd88424ed42b90d7f82d35695b664a544aa66f2"
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/useSampleMedia.js",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "9dff953d0888be271854e876d05a76229f9c652c1c40fb4e310eec29dc8cae62",
+        "rawSHA256": "55cc5cd1ee3e97a8ae5bc6a4c0eaaee7b6a78382ddcdd1def3b3c70214043a98",
+        "crlf": true
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/videoDetails.mjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "0c3113dfe50caa3b1ded5e657393128ba3ec89ea4e7349d981922a1ef52e3a5a",
+        "rawSHA256": "e2fec5f69c53cc62383aaac26145abc5a355fc38481860b15f452843d147ed58",
+        "crlf": true
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/workflow.mjs",
+      "group": "milestone",
+      "source": "patch",
+      "before": {
+        "sha256": "662354ad96691521c31f025f9b6a3aa5153e3f09935f9a2b6f082c88787fda75",
+        "rawSHA256": "662354ad96691521c31f025f9b6a3aa5153e3f09935f9a2b6f082c88787fda75"
+      },
+      "after": {
+        "sha256": "ab8b292faa2714b61fc1d80a0cfe0ed8a89b8ee00120ef0e85468455c1f23917",
+        "rawSHA256": "ab8b292faa2714b61fc1d80a0cfe0ed8a89b8ee00120ef0e85468455c1f23917"
+      }
+    },
+    {
+      "path": "src/modules/project-agent/studio/writingFlow15.test.mjs",
+      "group": "milestone",
+      "source": "added",
+      "before": null,
+      "after": {
+        "sha256": "807201ad12383af03c0a0f5a46343431cc7276a3046a1034a9d1bca9dd58c0ca",
+        "rawSHA256": "807201ad12383af03c0a0f5a46343431cc7276a3046a1034a9d1bca9dd58c0ca"
+      }
+    }
+  ]
+}
